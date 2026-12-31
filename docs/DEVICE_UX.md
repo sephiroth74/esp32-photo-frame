@@ -138,6 +138,7 @@ Empty battery and NEXT for 20 seconds apply to every screen.
 | If this happens | What you see | The frame |
 |---|---|---|
 | A photo is damaged or in an unreadable format | The photo after it | Skips it and reports it on the Photos page. Does not try it again until the file changes |
+| A JPEG is too large for the board (see [below](#photos-the-board-can-convert)) | The photo after it | As above |
 | A `.pfr1` photo is for another panel | The photo after it | As above |
 | All the photos were deleted | No photos | |
 | The SD card was removed or cannot be read | The photo stays. After 3 attempts the icon appears | Tries again at the next change |
@@ -238,7 +239,7 @@ The bar takes a white strip at the top and covers that part of the photo. The ti
 |---|---|---|---|
 | `SD-01` | SD card not found | The source is the SD card and it is not inserted | Insert it and press NEXT |
 | `SD-02` | The SD card can't be read | Unsupported format or faulty card | Check it on a computer: it needs the FAT32 format |
-| `IMG-01` | I can't open the photos | There are files, none is readable | They must be JPEG or PNG. Convert them with the app |
+| `IMG-01` | I can't open the photos | There are files, none is readable | They must be JPEG or PNG. Convert them with the app. On boards that [do not convert photos](#photos-the-board-can-convert): this frame needs photos prepared with the app |
 | `NET-01` | Home Wi-Fi can't be reached | Drive is needed, no photo already downloaded, no WiFi | Check the router, then press NEXT |
 | `DRV-01` | Google Drive needs a new sign-in | Sign-in expired or revoked, no photo already downloaded | Hold NEXT and sign in again from your phone |
 | `DRV-02` | Google Drive isn't responding | WiFi works but Drive does not, no photo already downloaded | I'll retry in an hour |
@@ -302,6 +303,18 @@ The bar takes a white strip at the top and covers that part of the photo. The ti
 | The power goes out while erasing | Welcome at the restart | Resumes and completes the erasing |
 
 ---
+
+## Photos the board can convert
+
+Photos sent from the web page or the apps arrive already converted, so they have no limits here. JPEG files found on the SD card or on Google Drive are converted by the board, which has little memory. For every board and panel, `platformio.ini` sets:
+
+| Setting | Meaning | ProS3-D with the 7.3" panel |
+|---|---|---|
+| `JPEG_ENABLED` | 0 = the board converts nothing and only shows `.pfr1` files | 1 |
+| `JPEG_MOST_BYTES` | Larger files are skipped | 20 MB |
+| `JPEG_MOST_PIXELS` | Photos with more pixels are skipped | 52 megapixels |
+
+A photo within the limits is skipped too, if the free memory is not enough when its turn comes.
 
 ## Faults without a screen of their own
 

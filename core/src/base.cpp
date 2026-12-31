@@ -55,6 +55,8 @@ const char *to_string(Status status) {
   case Status::BadPixel: return "invalid pixel value";
   case Status::Truncated: return "truncated file";
   case Status::WrongPanel: return "image made for a different panel";
+  case Status::BadPhoto: return "damaged photo";
+  case Status::UnsupportedPhoto: return "unsupported kind of photo";
   }
   return "?";
 }

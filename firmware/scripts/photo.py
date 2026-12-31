@@ -3,7 +3,7 @@
 custom_photos       photos to embed, one pattern per line; those that do not exist are skipped
 custom_photo_size   for example 4000x3000: changes the size of the photos
 
-Plain JPEG files are embedded as they are. Progressive ones are converted, because the decoder on the board cannot read them.
+JPEG files are embedded as they are, unless their size changes.
 """
 import subprocess
 import sys
@@ -18,7 +18,7 @@ from PIL import Image, ImageOps
 Image.MAX_IMAGE_PIXELS = None
 source, target, size = sys.argv[1:]
 photo = Image.open(source)
-if photo.format == "JPEG" and "progressive" not in photo.info and not size:
+if photo.format == "JPEG" and not size:
     shutil.copyfile(source, target)
 else:
     photo = ImageOps.exif_transpose(photo).convert("RGB")

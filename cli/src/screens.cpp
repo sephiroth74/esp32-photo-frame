@@ -15,6 +15,7 @@ struct Example {
   Link link;
   Problem problem;
   uint8_t badges;
+  bool converts = true;
 };
 
 const Example kExamples[] = {
@@ -29,6 +30,7 @@ const Example kExamples[] = {
     {"5-problem-sd-01", Screen::Problem, Link::Home, Problem::CardMissing, 0},
     {"5-problem-sd-02", Screen::Problem, Link::Home, Problem::CardUnreadable, 0},
     {"5-problem-img-01", Screen::Problem, Link::Home, Problem::PhotosUnreadable, 0},
+    {"5-problem-img-01-prepared-only", Screen::Problem, Link::Home, Problem::PhotosUnreadable, 0, false},
     {"5-problem-net-01", Screen::Problem, Link::Home, Problem::Network, 0},
     {"5-problem-drv-01", Screen::Problem, Link::Home, Problem::DriveLogin, 0},
     {"5-problem-drv-02", Screen::Problem, Link::Home, Problem::DriveUnreachable, 0},
@@ -116,6 +118,7 @@ int command_screens(const Args &args) {
     content.locale = locale.c_str();
     content.link = e.link;
     content.problem = e.problem;
+    content.converts = e.converts;
     content.network = "PhotoFrame-A7";
     content.password = "k7m2-p9xd";
     content.url = "http://192.168.1.87/?c=482913";

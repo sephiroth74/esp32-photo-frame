@@ -37,6 +37,7 @@
     "problem.card_unreadable.fix": "Controllala al computer: serve il formato FAT32",
     "problem.photos_unreadable": "Non riesco ad aprire le foto",
     "problem.photos_unreadable.fix": "Servono file JPEG o PNG. Convertile con l'app, poi premi {button}",
+    "problem.photos_unreadable.fix_prepared": "Questa cornice usa foto preparate con l'app. Convertile, poi premi {button}",
     "problem.network": "WiFi di casa non raggiungibile",
     "problem.network.fix": "Controlla il router, poi premi {button}",
     "problem.drive_login": "Google Drive va ricollegato",

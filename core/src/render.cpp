@@ -67,6 +67,11 @@ static Rect stored_rect(Rect r, Size up, uint8_t exif) {
   }
 }
 
+Rect source_crop(Size stored, Size target, const RenderOptions &options) {
+  const Size upright = upright_size(stored, options.exif);
+  return stored_rect(cover_crop(upright, target, options.focus), upright, options.exif);
+}
+
 RenderOptions suggested_options(const Panel &panel) {
   RenderOptions options;
   if (panel.mode == ColorMode::SixColor) // chosen on a real GDEP073E01: its inks are darker than those of a screen
@@ -103,7 +108,6 @@ Status Renderer::begin(const Panel &panel, Size stored, const RenderOptions &opt
       frame.width() != native_.w || frame.height() != native_.h || frame.format() != pixel_format(panel.mode))
     return Status::BadArgument;
 
-  const Size upright = upright_size(stored, options_.exif);
   const Size target = {dest.w, dest.h};
   scan_ = options_.exif >= 5 ? Size{dest.h, dest.w} : target;
 
@@ -116,8 +120,7 @@ Status Renderer::begin(const Panel &panel, Size stored, const RenderOptions &opt
   const Status status = ditherer_.begin(scan_.w, scan_.h, palette, dither, on_inks, this);
   if (status != Status::Ok)
     return status;
-  const Rect crop = stored_rect(cover_crop(upright, target, options_.focus), upright, options_.exif);
-  return resampler_.begin(stored, crop, scan_, on_row, this);
+  return resampler_.begin(stored, source_crop(stored, target, options_), scan_, on_row, this);
 }
 
 Point Renderer::place(int x, int y) const {

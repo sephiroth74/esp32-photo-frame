@@ -9,6 +9,7 @@
 //                        A * before the method uses the real colors of the inks instead of the pure ones.
 //                        Without PHOTO/ it is the same photo as before.
 //                        Example: show 005/atkinson:1.5:1.2 *floyd-steinberg
+//   convert PANEL PHOTO/LOOK   only converts a photo, for any panel of core/src/panel.cpp, and tells time and memory
 //   frame                sends the image shown, as raw data
 #include "../display/display.h"
 #include "../jpeg.h"
@@ -64,7 +65,7 @@ static bool draw_photo(const Look &look, Rect area) {
   options.dest = area;
   const JpegStatus status = render_jpeg(look.photo->data, look.photo->bytes, panel, options, frame);
   if (status != JpegStatus::Ok)
-    Serial.printf("  the photo cannot be converted: error %d\n", int(status));
+    Serial.printf("  photo skipped: %s\n", to_string(status));
   return status == JpegStatus::Ok;
 }
 
@@ -166,18 +167,44 @@ static void show_command(char *arguments) {
   refresh(draw_looks(looks, count), from);
 }
 
+// The display does not change.
+static void convert_command(char *arguments) {
+  const char *id = strtok(arguments, " ");
+  char *word = strtok(nullptr, " ");
+  const Panel *other = id ? find_panel(id) : nullptr;
+  Look look;
+  if (!other || !word || !parse_look(word, look)) {
+    Serial.println("not understood: unknown panel, photo or method");
+    return;
+  }
+  look.options.rotation = rotation_for(*other, true);
+  Frame result;
+  const size_t before = memory_in_use();
+  memory_reset_peak();
+  const uint32_t from = millis();
+  JpegStatus status = JpegStatus::OutOfMemory;
+  if (result.create(*other) == Status::Ok)
+    status = render_jpeg(look.photo->data, look.photo->bytes, *other, look.options, result);
+  Serial.printf("%s for %s: %s, %u ms, %u KB, CRC 0x%08X, free PSRAM %u KB, free internal memory %u KB\n", look.photo->name,
+                other->id, to_string(status), unsigned(millis() - from), unsigned((memory_peak() - before) / 1024),
+                unsigned(crc32(result.data(), result.bytes())), unsigned(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024),
+                unsigned(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024));
+}
+
 static void run(char *line) {
   automatic = false; // whoever sends commands decides what to show
   if (!strcmp(line, "next")) {
     show_next();
   } else if (!strncmp(line, "show ", 5)) {
     show_command(line + 5);
+  } else if (!strncmp(line, "convert ", 8)) {
+    convert_command(line + 8);
   } else if (!strcmp(line, "frame")) {
     Serial.printf("frame %dx%d, %u bytes\n", frame.width(), frame.height(), unsigned(frame.bytes()));
     Serial.write(frame.data(), frame.bytes());
     Serial.println("\nend of frame");
   } else {
-    Serial.println("commands: next, show PHOTO/LOOK..., frame");
+    Serial.println("commands: next, show PHOTO/LOOK..., convert PANEL PHOTO/LOOK, frame");
   }
 }
 

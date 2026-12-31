@@ -79,6 +79,8 @@ int main() {
           ScreenContent c = sample(locale, Link::Home);
           c.problem = Problem(i);
           check(c, Screen::Problem, *panel, rotation);
+          c.converts = false;
+          check(c, Screen::Problem, *panel, rotation);
         }
         check(sample(locale, Link::Home), Screen::Battery, *panel, rotation);
         check(sample(locale, Link::Home), Screen::ConfirmReset, *panel, rotation);

@@ -16,7 +16,9 @@ enum class Status : uint8_t {
   BadPayloadCrc,
   BadPixel,
   Truncated,
-  WrongPanel, // the image is for a panel with a different size or different colors
+  WrongPanel,       // the image is for a panel with a different size or different colors
+  BadPhoto,         // damaged, or not a photo
+  UnsupportedPhoto, // a kind of JPEG that this decoder does not read
 };
 
 const char *to_string(Status status);

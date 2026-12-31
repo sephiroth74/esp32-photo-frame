@@ -24,6 +24,16 @@ Measured on 31 December 2026: ESP32-S3 at 240 MHz, 8 MB of PSRAM, Floyd-Steinber
 - The 7.09" times come from the ProS3-D too: the board made for that panel has not been measured yet.
 - Drawing the Connect screen takes 88 ms.
 
+Progressive JPEGs, like those sent by WhatsApp, must stay in memory until the end of the file. Measured with `convert` in [the display test](../display_test/main.cpp), at full panel size:
+
+| Progressive photo | 7.3" (800x480) | 7.09" (1200x1600) |
+| --- | --- | --- |
+| 1200x1600 | 2.1 s, 1.7 MB | 8.3 s, 7.0 MB |
+| 1500x2000 to 1532x2048 | 3.3 to 3.6 s, 2.5 to 2.8 MB | 11.1 to 11.6 s, 6.9 to 7.4 MB |
+
+- Memory includes the frame. The results are identical to those made on a computer.
+- On the 7.09" panel the larger portrait photos would need up to 8.9 MB: the decoder keeps less detail until they fit. Only 0.4 MB of PSRAM is left, so nothing else can use it meanwhile.
+
 | Reading files from the SD card | Speed | A 3.3 MB photo |
 | --- | --- | --- |
 | **SDMMC, one data line** | **1.2 MB/s** | 2.7 s |
@@ -38,5 +48,6 @@ Measured on 31 December 2026: ESP32-S3 at 240 MHz, 8 MB of PSRAM, Floyd-Steinber
 
 - **Convert each photo once** and keep the `.pfr1` file.
 - **Decode the JPEG at half size** when the photo is at least twice as large as the area to fill. A 12 MP photo qualifies on the 7.3" panel, not on the 7.09" one.
+- **Skip photos beyond the limits of the board**, set in `platformio.ini` (see [`src/jpeg.h`](../jpeg.h)). Where memory is too small, `JPEG_ENABLED=0` leaves the decoders out of the firmware.
 - **Read the SD card over SDMMC**, and fall back to SPI if the card does not answer, for example after using another firmware.
 - **Put blocks up to 64 KB in internal memory.** This is more than twice as fast as using only PSRAM on the 7.3" panel. It takes up to 187 KB of internal memory, so convert with the WiFi off.

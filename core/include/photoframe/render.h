@@ -27,6 +27,9 @@ Size upright_size(Size stored, uint8_t exif);
 // Crop with the proportions of target, centered or moved so that it contains focus. Coordinates of the upright photo.
 Rect cover_crop(Size upright, Size target, const RectF &focus);
 
+// The same crop in the coordinates of the photo as it is stored, turned according to options.exif.
+Rect source_crop(Size stored, Size target, const RenderOptions &options);
+
 // Largest area, centered on the screen, where the whole photo fits.
 Rect contain_rect(Size viewer, Size upright);
 

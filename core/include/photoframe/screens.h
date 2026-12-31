@@ -33,6 +33,7 @@ struct ScreenContent {
   int until_hour = -1, until_minute = 0; // closing time; -1 = clock not set yet
   int minutes = Flow::kIdleSeconds / 60;
   bool card = true;                // the frame has an SD slot
+  bool converts = true;            // the frame can convert photos; otherwise it only shows .pfr1 files
   Problem problem = Problem::Internal;
 };
 

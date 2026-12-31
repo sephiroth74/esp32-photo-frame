@@ -1,4 +1,18 @@
 #include "jpeg.h"
+
+const char *to_string(JpegStatus status) {
+  switch (status) {
+  case JpegStatus::Ok: return "ok";
+  case JpegStatus::Unreadable: return "damaged, or not a JPEG";
+  case JpegStatus::TooLarge: return "too large for this board";
+  case JpegStatus::OutOfMemory: return "not enough memory";
+  case JpegStatus::Disabled: return "this board only shows .pfr1 files";
+  }
+  return "?";
+}
+
+#if JPEG_ENABLED
+#include "photoframe/progressive.h"
 #include <JPEGDEC.h>
 #include <algorithm>
 #include <esp_heap_caps.h>
@@ -46,9 +60,27 @@ struct Decoder {
   }
 };
 
-} // namespace
+struct Memory {
+  const uint8_t *data;
+  size_t left;
+  static size_t read(void *context, uint8_t *to, size_t bytes) {
+    Memory &self = *static_cast<Memory *>(context);
+    bytes = std::min(bytes, self.left);
+    memcpy(to, self.data, bytes);
+    self.data += bytes, self.left -= bytes;
+    return bytes;
+  }
+};
 
-JpegStatus render_jpeg(const uint8_t *data, size_t bytes, const Panel &panel, RenderOptions options, Frame &frame) {
+JpegStatus from(Status status) {
+  if (status == Status::Ok)
+    return JpegStatus::Ok;
+  return status == Status::OutOfMemory ? JpegStatus::OutOfMemory : JpegStatus::Unreadable;
+}
+
+// Plain JPEGs, sent from top to bottom. Progressive ones are left to the other decoder.
+JpegStatus render_plain(const uint8_t *data, size_t bytes, const Panel &panel, RenderOptions options, Frame &frame,
+                        bool &progressive) {
   Decoder decoder;
   Rows rows;
   if (!decoder.jpeg)
@@ -56,12 +88,16 @@ JpegStatus render_jpeg(const uint8_t *data, size_t bytes, const Panel &panel, Re
   JPEGDEC &jpeg = *decoder.jpeg;
   if (!jpeg.openFLASH(data, int(bytes), Rows::draw))
     return JpegStatus::Unreadable;
-  if (jpeg.getJPEGType() == JPEG_MODE_PROGRESSIVE)
-    return JpegStatus::Progressive;
+  const Size stored = {jpeg.getWidth(), jpeg.getHeight()};
+  if (int64_t(stored.w) * stored.h > JPEG_MOST_PIXELS)
+    return JpegStatus::TooLarge;
+  progressive = jpeg.getJPEGType() == JPEG_MODE_PROGRESSIVE;
+  if (progressive)
+    return JpegStatus::Ok;
 
   const int orientation = jpeg.getOrientation();
   options.exif = orientation >= 1 && orientation <= 8 ? uint8_t(orientation) : 1;
-  const Size stored = {jpeg.getWidth(), jpeg.getHeight()}, upright = upright_size(stored, options.exif);
+  const Size upright = upright_size(stored, options.exif);
   const Size target = options.dest.empty() ? panel.viewer(options.rotation) : Size{options.dest.w, options.dest.h};
   // Decoding at half size is much faster, and loses nothing visible when the photo has to shrink that much anyway.
   const bool half = upright.w >= target.w * 2 && upright.h >= target.h * 2;
@@ -72,10 +108,29 @@ JpegStatus render_jpeg(const uint8_t *data, size_t bytes, const Panel &panel, Re
                             ? rows.renderer.begin(panel, {rows.width, rows.height}, options, frame)
                             : Status::OutOfMemory;
   if (status != Status::Ok)
-    return status == Status::OutOfMemory ? JpegStatus::OutOfMemory : JpegStatus::Unreadable;
+    return from(status);
   jpeg.setPixelType(RGB8888);
   jpeg.setUserPointer(&rows);
   const bool decoded = jpeg.decode(0, 0, half ? JPEG_SCALE_HALF : 0);
   jpeg.close();
   return decoded && rows.renderer.complete() ? JpegStatus::Ok : JpegStatus::Unreadable;
 }
+
+} // namespace
+
+JpegStatus render_jpeg(const uint8_t *data, size_t bytes, const Panel &panel, RenderOptions options, Frame &frame) {
+  if (bytes > JPEG_MOST_BYTES)
+    return JpegStatus::TooLarge;
+  bool progressive = false;
+  const JpegStatus status = render_plain(data, bytes, panel, options, frame, progressive);
+  if (!progressive)
+    return status;
+  Memory file = {data, bytes};
+  return from(render_progressive(Memory::read, &file, panel, options, frame));
+}
+
+#else
+
+JpegStatus render_jpeg(const uint8_t *, size_t, const pf::Panel &, pf::RenderOptions, pf::Frame &) { return JpegStatus::Disabled; }
+
+#endif

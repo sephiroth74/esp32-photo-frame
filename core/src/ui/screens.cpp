@@ -383,11 +383,13 @@ struct ProblemText {
   Text title, fix;
 };
 
-ProblemText problem_text(Problem problem) {
-  switch (problem) {
+ProblemText problem_text(const ScreenContent &content) {
+  switch (content.problem) {
   case Problem::CardMissing: return {Icon::Card, Text::problem_card_missing, Text::problem_card_missing_fix};
   case Problem::CardUnreadable: return {Icon::Card, Text::problem_card_unreadable, Text::problem_card_unreadable_fix};
-  case Problem::PhotosUnreadable: return {Icon::Photo, Text::problem_photos_unreadable, Text::problem_photos_unreadable_fix};
+  case Problem::PhotosUnreadable:
+    return {Icon::Photo, Text::problem_photos_unreadable,
+            content.converts ? Text::problem_photos_unreadable_fix : Text::problem_photos_unreadable_fix_prepared};
   case Problem::Network: return {Icon::Wifi, Text::problem_network, Text::problem_network_fix};
   case Problem::DriveLogin: return {Icon::Cloud, Text::problem_drive_login, Text::problem_drive_login_fix};
   case Problem::DriveUnreachable: return {Icon::Cloud, Text::problem_drive_unreachable, Text::problem_drive_unreachable_fix};
@@ -421,7 +423,7 @@ bool draw_screen(Screen screen, const ScreenContent &content, const Panel &panel
   if (screen == Screen::ConfirmReset)
     shown.minutes = Flow::kConfirmSeconds / 60;
   if (screen == Screen::Problem) { // the bar does not repeat the problem that the screen already explains
-    const Icon icon = problem_text(content.problem).icon;
+    const Icon icon = problem_text(content).icon;
     shown.status.badges &= ~(icon == Icon::Cloud ? kBadgeDrive : (icon == Icon::Wifi ? 0 : kBadgeCard));
   }
   Layout layout(shown, panel, rotation, frame);
@@ -465,7 +467,7 @@ bool draw_screen(Screen screen, const ScreenContent &content, const Panel &panel
   }
 
   case Screen::Problem: {
-    const ProblemText text = problem_text(content.problem);
+    const ProblemText text = problem_text(content);
     layout.alert();
     layout.icon(text.icon, text.icon != Icon::Warning);
     layout.title(text.title);

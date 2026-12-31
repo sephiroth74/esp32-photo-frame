@@ -37,6 +37,7 @@
     "problem.card_unreadable.fix": "Check it on a computer: it needs the FAT32 format",
     "problem.photos_unreadable": "I can't open the photos",
     "problem.photos_unreadable.fix": "They must be JPEG or PNG. Convert them with the app, then press {button}",
+    "problem.photos_unreadable.fix_prepared": "This frame needs photos prepared with the app. Convert them, then press {button}",
     "problem.network": "Home Wi-Fi can't be reached",
     "problem.network.fix": "Check the router, then press {button}",
     "problem.drive_login": "Google Drive needs a new sign-in",
