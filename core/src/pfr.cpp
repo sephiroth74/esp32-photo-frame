@@ -49,7 +49,9 @@ void pfr_write_header(const PfrHeader &h, uint8_t out[kPfrV2HeaderSize]) {
   out[12] = uint8_t(h.mode);
   put32(out + 13, h.payload_len);
   out[17] = uint8_t(h.format);
-  // 18 = flags, 19..27 = reserved
+  // 18 = flags
+  put32(out + 19, h.origin);
+  // 23..27 = reserved
   put32(out + 28, crc32(out, 28));
 }
 
@@ -82,6 +84,7 @@ Status pfr_read_header(const uint8_t *data, size_t len, PfrHeader &h) {
   h.height = get16(data + 9);
   h.rotation = data[11];
   h.payload_len = get32(data + 13);
+  h.origin = h.version == 1 ? 0 : get32(data + 19);
   if (h.width == 0 || h.height == 0 || h.rotation > 3 || data[12] > 1)
     return Status::BadHeader;
   h.mode = ColorMode(data[12]);

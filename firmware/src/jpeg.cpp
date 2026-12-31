@@ -1,16 +1,5 @@
 #include "jpeg.h"
 
-const char *to_string(JpegStatus status) {
-  switch (status) {
-  case JpegStatus::Ok: return "ok";
-  case JpegStatus::Unreadable: return "damaged, or not a JPEG";
-  case JpegStatus::TooLarge: return "too large for this board";
-  case JpegStatus::OutOfMemory: return "not enough memory";
-  case JpegStatus::Disabled: return "this board only shows .pfr1 files";
-  }
-  return "?";
-}
-
 #if JPEG_ENABLED
 #include "photoframe/progressive.h"
 #include <JPEGDEC.h>
@@ -60,40 +49,35 @@ struct Decoder {
   }
 };
 
-struct Memory {
-  const uint8_t *data;
-  size_t left;
-  static size_t read(void *context, uint8_t *to, size_t bytes) {
-    Memory &self = *static_cast<Memory *>(context);
-    bytes = std::min(bytes, self.left);
-    memcpy(to, self.data, bytes);
-    self.data += bytes, self.left -= bytes;
-    return bytes;
-  }
-};
-
-JpegStatus from(Status status) {
-  if (status == Status::Ok)
-    return JpegStatus::Ok;
-  return status == Status::OutOfMemory ? JpegStatus::OutOfMemory : JpegStatus::Unreadable;
+int32_t read_file(JPEGFILE *file, uint8_t *to, int32_t bytes) {
+  const size_t count = bytes > 0 ? static_cast<Reader *>(file->fHandle)->read(to, size_t(bytes)) : 0;
+  file->iPos += int32_t(count);
+  return int32_t(count);
 }
 
+int32_t seek_file(JPEGFILE *file, int32_t position) {
+  if (position < 0 || !static_cast<Reader *>(file->fHandle)->seek(size_t(position)))
+    return -1;
+  return file->iPos = position;
+}
+
+void close_file(void *) {} // whoever opened the file closes it
+
 // Plain JPEGs, sent from top to bottom. Progressive ones are left to the other decoder.
-JpegStatus render_plain(const uint8_t *data, size_t bytes, const Panel &panel, RenderOptions options, Frame &frame,
-                        bool &progressive) {
+Status render_plain(Reader &file, const Panel &panel, RenderOptions options, Frame &frame, bool &progressive) {
   Decoder decoder;
   Rows rows;
   if (!decoder.jpeg)
-    return JpegStatus::OutOfMemory;
+    return Status::OutOfMemory;
   JPEGDEC &jpeg = *decoder.jpeg;
-  if (!jpeg.openFLASH(data, int(bytes), Rows::draw))
-    return JpegStatus::Unreadable;
+  if (!jpeg.open(&file, int(file.size()), close_file, read_file, seek_file, Rows::draw))
+    return Status::BadPhoto;
   const Size stored = {jpeg.getWidth(), jpeg.getHeight()};
   if (int64_t(stored.w) * stored.h > JPEG_MOST_PIXELS)
-    return JpegStatus::TooLarge;
+    return Status::PhotoTooLarge;
   progressive = jpeg.getJPEGType() == JPEG_MODE_PROGRESSIVE;
   if (progressive)
-    return JpegStatus::Ok;
+    return Status::Ok;
 
   const int orientation = jpeg.getOrientation();
   options.exif = orientation >= 1 && orientation <= 8 ? uint8_t(orientation) : 1;
@@ -108,29 +92,30 @@ JpegStatus render_plain(const uint8_t *data, size_t bytes, const Panel &panel, R
                             ? rows.renderer.begin(panel, {rows.width, rows.height}, options, frame)
                             : Status::OutOfMemory;
   if (status != Status::Ok)
-    return from(status);
+    return status;
   jpeg.setPixelType(RGB8888);
   jpeg.setUserPointer(&rows);
   const bool decoded = jpeg.decode(0, 0, half ? JPEG_SCALE_HALF : 0);
   jpeg.close();
-  return decoded && rows.renderer.complete() ? JpegStatus::Ok : JpegStatus::Unreadable;
+  return decoded && rows.renderer.complete() ? Status::Ok : Status::BadPhoto;
 }
 
 } // namespace
 
-JpegStatus render_jpeg(const uint8_t *data, size_t bytes, const Panel &panel, RenderOptions options, Frame &frame) {
-  if (bytes > JPEG_MOST_BYTES)
-    return JpegStatus::TooLarge;
+Status render_jpeg(Reader &file, const Panel &panel, const RenderOptions &options, Frame &frame) {
+  if (file.size() > JPEG_MOST_BYTES)
+    return Status::PhotoTooLarge;
   bool progressive = false;
-  const JpegStatus status = render_plain(data, bytes, panel, options, frame, progressive);
+  const Status status = render_plain(file, panel, options, frame, progressive);
   if (!progressive)
     return status;
-  Memory file = {data, bytes};
-  return from(render_progressive(Memory::read, &file, panel, options, frame));
+  return file.seek(0) ? render_progressive(file, panel, options, frame) : Status::ReadFailed;
 }
 
 #else
 
-JpegStatus render_jpeg(const uint8_t *, size_t, const pf::Panel &, pf::RenderOptions, pf::Frame &) { return JpegStatus::Disabled; }
+pf::Status render_jpeg(pf::Reader &, const pf::Panel &, const pf::RenderOptions &, pf::Frame &) {
+  return pf::Status::UnsupportedPhoto;
+}
 
 #endif

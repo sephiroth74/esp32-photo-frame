@@ -6,6 +6,10 @@
 
 namespace pf {
 
+// To be raised when the same photo and options start giving a different result, like the fingerprints in tests/golden.h:
+// the frame then converts its photos again.
+constexpr int kConversionVersion = 1;
+
 struct RenderOptions {
   uint8_t rotation = 0;             // how the frame is viewed, quarter turns
   uint8_t exif = 1;                 // EXIF orientation of the photo, 1..8

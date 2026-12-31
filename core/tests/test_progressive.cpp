@@ -7,18 +7,6 @@ using namespace pf;
 
 constexpr int kWidth = 97, kHeight = 61;
 
-struct Source {
-  const std::vector<uint8_t> &data;
-  size_t at = 0;
-  static size_t read(void *context, uint8_t *to, size_t bytes) {
-    Source &self = *static_cast<Source *>(context);
-    bytes = std::min(bytes, self.data.size() - self.at);
-    std::copy_n(self.data.begin() + long(self.at), bytes, to);
-    self.at += bytes;
-    return bytes;
-  }
-};
-
 static std::vector<uint8_t> photo(const char *name) { return read_file(std::string(TEST_DATA "/jpeg/") + name); }
 
 // The part of the photo inside the crop.
@@ -27,9 +15,9 @@ static Status decode(const std::vector<uint8_t> &file, int detail, Rect crop, st
     std::vector<uint8_t> &rgb;
     Rect crop;
   } rows = {rgb, crop};
-  Source source{file};
+  MemoryReader source(file.data(), file.size());
   ProgressiveJpeg jpeg;
-  Status status = jpeg.open(Source::read, &source);
+  Status status = jpeg.open(source);
   if (status == Status::Ok && (status = jpeg.reserve(detail, crop)) == Status::Ok)
     status = jpeg.decode(
         [](void *context, const uint8_t *row) {
@@ -55,9 +43,9 @@ static void test_pixels() {
   };
   for (const auto &c : cases) {
     const std::vector<uint8_t> file = photo((std::string(c.name) + ".jpg").c_str()), expected = photo((std::string(c.name) + ".rgb").c_str());
-    Source source{file};
+    MemoryReader source(file.data(), file.size());
     ProgressiveJpeg jpeg;
-    CHECK(jpeg.open(Source::read, &source) == Status::Ok);
+    CHECK(jpeg.open(source) == Status::Ok);
     CHECK((jpeg.size() == Size{kWidth, kHeight}));
     CHECK(jpeg.orientation() == c.orientation);
     CHECK((jpeg.scaled(5) == Size{61, 39}));
@@ -113,11 +101,11 @@ static Status render(const std::vector<uint8_t> &file, const char *panel_id, uin
   const Panel &panel = *find_panel(panel_id);
   RenderOptions options = suggested_options(panel);
   options.rotation = rotation;
-  Source source{file};
+  MemoryReader source(file.data(), file.size());
   Frame frame;
   Status status = frame.create(panel);
   if (status == Status::Ok)
-    status = render_progressive(Source::read, &source, panel, options, frame);
+    status = render_progressive(source, panel, options, frame);
   crc = status == Status::Ok ? crc32(frame.data(), frame.bytes()) : 0;
   return status;
 }

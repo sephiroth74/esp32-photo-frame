@@ -18,7 +18,9 @@ enum class Status : uint8_t {
   Truncated,
   WrongPanel,       // the image is for a panel with a different size or different colors
   BadPhoto,         // damaged, or not a photo
-  UnsupportedPhoto, // a kind of JPEG that this decoder does not read
+  UnsupportedPhoto, // a kind of file that this frame does not read
+  PhotoTooLarge,    // beyond the limits of the board
+  ReadFailed,       // the file is missing, or the card does not respond
 };
 
 const char *to_string(Status status);

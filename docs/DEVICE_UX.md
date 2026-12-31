@@ -316,6 +316,16 @@ Photos sent from the web page or the apps arrive already converted, so they have
 
 A photo within the limits is skipped too, if the free memory is not enough when its turn comes.
 
+## Photos on the SD card
+
+- **Where:** anywhere on the card, also inside folders, up to eight levels deep. Hidden files and folders are ignored.
+- **Which:** JPEG and `.pfr1` files. If there are only other pictures, for example HEIC, NEXT shows `IMG-01`.
+- **Converted only once:** the frame keeps a copy of every converted photo in the hidden folder `.photoframe` of the card. From then on the photo is ready in less than a second, plus the refresh. A copy takes 192 KB for the 7.3" panel and 960 KB for the 7.09" one.
+- **Always up to date:** if you replace a photo, or change how photos are converted, the copy is made again. Copies of deleted photos are deleted a few at a time.
+- **Card full or write-protected:** the photos are shown all the same, but converted every time.
+- **Your photos are never changed or deleted.** The folder `.photoframe` can be deleted at any time.
+- **Order:** adding or deleting photos does not start the round again. New photos may appear in this round or in the next one.
+
 ## Faults without a screen of their own
 
 | If this happens | What you see | The frame |

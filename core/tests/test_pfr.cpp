@@ -99,6 +99,12 @@ static void test_damaged() {
   CHECK(decode(bad, copy) == Status::BadPixel);
   bad = good, bad.back() ^= 1;
   CHECK(decode(bad, copy) == Status::BadPayloadCrc);
+  PfrHeader header;
+  CHECK(pfr_read_header(good.data(), good.size(), header) == Status::Ok && header.origin == 0);
+  header.origin = 0xC0FFEE42;
+  uint8_t start[kPfrV2HeaderSize];
+  pfr_write_header(header, start);
+  CHECK(pfr_read_header(start, sizeof(start), header) == Status::Ok && header.origin == 0xC0FFEE42);
   bad = good, bad.push_back(0); // one extra byte at the end does no harm
   CHECK(decode(bad, copy) == Status::Ok);
 }

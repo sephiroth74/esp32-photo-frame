@@ -57,6 +57,8 @@ const char *to_string(Status status) {
   case Status::WrongPanel: return "image made for a different panel";
   case Status::BadPhoto: return "damaged photo";
   case Status::UnsupportedPhoto: return "unsupported kind of photo";
+  case Status::PhotoTooLarge: return "photo too large";
+  case Status::ReadFailed: return "the file cannot be read";
   }
   return "?";
 }

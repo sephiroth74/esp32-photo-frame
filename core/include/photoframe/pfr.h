@@ -17,6 +17,7 @@ struct PfrHeader {
   ColorMode mode = ColorMode::SixColor;
   PixelFormat format = PixelFormat::Color4;
   uint32_t payload_len = 0;
+  uint32_t origin = 0; // fingerprint of the photo it was made from and of how it was converted; 0 = unknown
 
   size_t file_size() const { return header_len + size_t(payload_len) + kPfrTrailerSize; }
   bool fits(const Panel &panel) const { return width == panel.width && height == panel.height && mode == panel.mode; }

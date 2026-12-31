@@ -1,19 +1,17 @@
 // Progressive JPEG photos, like those sent by WhatsApp. They arrive as a rough picture refined over the whole file, so the
 // picture must stay in memory until the end: only the part inside the crop is kept, with no more detail than needed.
 #pragma once
+#include "photoframe/reader.h"
 #include "photoframe/render.h"
 
 namespace pf {
-
-// Reads the file from start to end. It returns fewer bytes than requested only when the file ends.
-using ReadFn = size_t (*)(void *context, uint8_t *to, size_t bytes);
 
 class ProgressiveJpeg {
 public:
   using Sink = void (*)(void *context, const uint8_t *rgb);
 
   // Reads up to the start of the picture. UnsupportedPhoto if the JPEG is not progressive.
-  Status open(ReadFn read, void *context);
+  Status open(Reader &file);
   Size size() const { return size_; }
   uint8_t orientation() const { return orientation_; } // EXIF, 1..8
 
@@ -76,8 +74,7 @@ private:
   void draw_block(const Part &part, uint64_t filled, const int16_t *kept, uint8_t *out, int stride) const;
   Status draw(Sink sink, void *context);
 
-  ReadFn read_ = nullptr;
-  void *context_ = nullptr;
+  Reader *file_ = nullptr;
   uint8_t input_[1024];
   size_t input_at_ = 0, input_size_ = 0;
   bool ended_ = false;
@@ -104,6 +101,6 @@ private:
 
 // From the file to the frame, like Renderer. The orientation written in the photo replaces options.exif.
 // With little memory the photo loses some detail, up to half; OutOfMemory if it does not fit even so.
-Status render_progressive(ReadFn read, void *context, const Panel &panel, RenderOptions options, Frame &frame);
+Status render_progressive(Reader &file, const Panel &panel, RenderOptions options, Frame &frame);
 
 } // namespace pf

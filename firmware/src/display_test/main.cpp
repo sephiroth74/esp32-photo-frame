@@ -63,10 +63,11 @@ static bool draw_photo(const Look &look, Rect area) {
   RenderOptions options = look.options;
   options.rotation = rotation;
   options.dest = area;
-  const JpegStatus status = render_jpeg(look.photo->data, look.photo->bytes, panel, options, frame);
-  if (status != JpegStatus::Ok)
+  MemoryReader file(look.photo->data, look.photo->bytes);
+  const Status status = render_jpeg(file, panel, options, frame);
+  if (status != Status::Ok)
     Serial.printf("  photo skipped: %s\n", to_string(status));
-  return status == JpegStatus::Ok;
+  return status == Status::Ok;
 }
 
 // From left to right: black, white, red, yellow, green, blue.
@@ -182,9 +183,10 @@ static void convert_command(char *arguments) {
   const size_t before = memory_in_use();
   memory_reset_peak();
   const uint32_t from = millis();
-  JpegStatus status = JpegStatus::OutOfMemory;
-  if (result.create(*other) == Status::Ok)
-    status = render_jpeg(look.photo->data, look.photo->bytes, *other, look.options, result);
+  MemoryReader file(look.photo->data, look.photo->bytes);
+  Status status = result.create(*other);
+  if (status == Status::Ok)
+    status = render_jpeg(file, *other, look.options, result);
   Serial.printf("%s for %s: %s, %u ms, %u KB, CRC 0x%08X, free PSRAM %u KB, free internal memory %u KB\n", look.photo->name,
                 other->id, to_string(status), unsigned(millis() - from), unsigned((memory_peak() - before) / 1024),
                 unsigned(crc32(result.data(), result.bytes())), unsigned(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024),

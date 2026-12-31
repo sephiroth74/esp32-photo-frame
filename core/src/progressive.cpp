@@ -22,7 +22,7 @@ static int ceil_div(int a, int b) { return (a + b - 1) / b; }
 
 int ProgressiveJpeg::byte() {
   if (input_at_ == input_size_) {
-    input_size_ = ended_ ? 0 : read_(context_, input_, sizeof(input_));
+    input_size_ = ended_ ? 0 : file_->read(input_, sizeof(input_));
     input_at_ = 0;
     if (input_size_ == 0) {
       ended_ = true;
@@ -182,9 +182,8 @@ Status ProgressiveJpeg::read_frame(int length) {
   return Status::Ok;
 }
 
-Status ProgressiveJpeg::open(ReadFn read, void *context) {
-  read_ = read;
-  context_ = context;
+Status ProgressiveJpeg::open(Reader &file) {
+  file_ = &file;
   if (word() != (0xFF00 | kStart))
     return Status::BadPhoto;
   if (!tables_.resize(8))
@@ -608,9 +607,9 @@ Status ProgressiveJpeg::decode(Sink sink, void *context) {
   return draw(sink, context);
 }
 
-Status render_progressive(ReadFn read, void *context, const Panel &panel, RenderOptions options, Frame &frame) {
+Status render_progressive(Reader &file, const Panel &panel, RenderOptions options, Frame &frame) {
   ProgressiveJpeg jpeg;
-  Status status = jpeg.open(read, context);
+  Status status = jpeg.open(file);
   if (status != Status::Ok)
     return status;
   options.exif = jpeg.orientation();

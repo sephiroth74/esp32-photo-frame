@@ -4,20 +4,11 @@
 //   JPEG_MOST_BYTES    larger files and photos are skipped
 //   JPEG_MOST_PIXELS
 #pragma once
+#include "photoframe/reader.h"
 #include "photoframe/render.h"
 
 constexpr bool kJpegEnabled = JPEG_ENABLED;
 
-enum class JpegStatus : uint8_t {
-  Ok,
-  Unreadable, // damaged, or not a JPEG
-  TooLarge,   // beyond the limits of the board
-  OutOfMemory,
-  Disabled,
-};
-
-const char *to_string(JpegStatus status);
-
 // Draws the photo on a frame already created for the panel. The orientation written in the photo replaces options.exif.
 // Whatever goes wrong, the photo has to be skipped and the frame drawn again.
-JpegStatus render_jpeg(const uint8_t *data, size_t bytes, const pf::Panel &panel, pf::RenderOptions options, pf::Frame &frame);
+pf::Status render_jpeg(pf::Reader &file, const pf::Panel &panel, const pf::RenderOptions &options, pf::Frame &frame);

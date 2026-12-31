@@ -24,6 +24,8 @@ Measured on 31 December 2026: ESP32-S3 at 240 MHz, 8 MB of PSRAM, Floyd-Steinber
 - The 7.09" times come from the ProS3-D too: the board made for that panel has not been measured yet.
 - Drawing the Connect screen takes 88 ms.
 
+A 50 MP photo (8160x6144, 7.5 MB) takes 22 s and 0.5 MB on the 7.3" panel, 36 s and 1.4 MB on the 7.09" one.
+
 Progressive JPEGs, like those sent by WhatsApp, must stay in memory until the end of the file. Measured with `convert` in [the display test](../display_test/main.cpp), at full panel size:
 
 | Progressive photo | 7.3" (800x480) | 7.09" (1200x1600) |
@@ -43,6 +45,19 @@ Progressive JPEGs, like those sent by WhatsApp, must stay in memory until the en
 - All three use the same wires. Speeds come from one card; the time for a photo is calculated from them.
 - **A card used over SPI must lose power before it answers over SDMMC.** To measure SDMMC again, disconnect both USB and battery first: this program ends with the SPI tests.
 - Consecutive sectors, without files, reach 1.7 MB/s over SPI.
+
+Photos found on the card, measured with [the card test](../card_test/main.cpp) on the 7.3" panel. The card holds 786 photos, and is read over SDMMC at 40 MHz: large files reach about 3 MB/s.
+
+| From the card to the photo ready, saving the copy | Time |
+| --- | --- |
+| Sent by WhatsApp, 1 to 3 MP | 2.6 to 4.3 s |
+| 12 MP | 7 to 9 s |
+| 36 MP, 13 MB | 33 s |
+| 50 MP, 7 to 10 MB | 25 to 27 s |
+| **Any of them, already converted** | **0.45 s** |
+
+- About 0.3 s of these are spent looking for the next photo.
+- Starting the card takes 50 ms.
 
 ## What the firmware should do
 

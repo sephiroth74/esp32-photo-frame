@@ -43,15 +43,18 @@ The first 17 bytes are the same in both versions.
 |---|---|---|---|
 | 17 | 1 | Pixel format | 0 = 1 bit, 1 = 4 bits. Must match the Colors field |
 | 18 | 1 | Flags | reserved: written as 0, ignored by readers |
-| 19 | 9 | Reserved | as above |
+| 19 | 4 | Origin | fingerprint of the photo and of the settings it was converted with; 0 = unknown |
+| 23 | 5 | Reserved | as the flags |
 | 28 | 4 | Header CRC32 | computed on bytes 0 to 27 |
 
 Example, an 800x480 file with 6 colors:
 
 ```
 31 52 46 50  02  20 00  20 03  e0 01  00  01  00 ee 02 00  01  00  00 00 00 00 00 00 00 00 00  1a 5a 2b a3
-signature    v2  32     800    480    rot col 192000       fmt flg reserved                    CRC32
+signature    v2  32     800    480    rot col 192000       fmt flg origin      reserved        CRC32
 ```
+
+The origin tells the frame whether a copy it converted by itself is still up to date. Other programs can write 0 and ignore it.
 
 ## Rotation
 

@@ -1,4 +1,4 @@
-foreach(name engine golden pfr progressive c_api flow ui)
+foreach(name engine golden pfr progressive library c_api flow ui)
   add_executable(test_${name} test_${name}.cpp)
   target_link_libraries(test_${name} PRIVATE photoframe_core)
   target_compile_definitions(test_${name} PRIVATE TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data"
