@@ -1,4 +1,4 @@
-// Comportamento della cornice. Ogni riga delle tabelle di docs/DEVICE_UX.md ha qui il suo controllo.
+// Behaviour of the frame. Every row of the tables in docs/DEVICE_UX.md is checked here.
 #include "photoframe/flow.h"
 #include "test_util.h"
 
@@ -6,23 +6,23 @@ using namespace pf;
 using C = Command;
 using S = Screen;
 
-static const char *const kNames[] = {"Prossima", "Stessa",   "Benvenuto",  "Collegati", "NessunaFoto", "Problema",   "Batteria", "Conferma",
-                                     "WiFiCasa", "ReteMia",  "SpegniRete", "Ok",        "Errore",      "Elimina",    "Dormi"};
+static const char *const kNames[] = {"Next",     "Same",    "Welcome", "Connect", "NoPhotos", "Problem", "Battery", "Confirm",
+                                     "JoinHome", "Hotspot", "WiFiOff", "Ok",      "Error",    "Erase",   "Sleep"};
 
-// Al posto della scheda: esegue i comandi e tiene il conto.
+// Stands in for the board: runs the commands and keeps track.
 struct Frame_ {
   Flow flow;
   uint32_t now = 1000;
   std::string log;
-  // Come rispondono foto e rete.
+  // How photos and network answer.
   Problem photo = Problem::None;
-  bool copy = false; // la foto corrente si può ridisegnare anche senza la sorgente
+  bool copy = false; // the current photo can be redrawn even without the source
   bool no_photos = false, source_down = false, home = true, same_address = true, panel_ok = true;
   int refreshes = 0;
 
   explicit Frame_(const FlowState &state = {}, const FlowConfig &config = {}) : flow(state, config) {}
 
-  // Esegue i comandi in coda finché ce ne sono. hold = fermati a refresh iniziato.
+  // Runs the queued commands while there are any. hold = stop once a refresh has started.
   std::string run(bool hold = false) {
     log.clear();
     C c;
@@ -71,7 +71,7 @@ struct Frame_ {
     flow.gesture(g, now);
     return run();
   }
-  // Sveglia da pulsante e gesto.
+  // Button wake-up and gesture.
   std::string wake(Gesture g, BatteryLevel level = BatteryLevel::Ok, bool usb = false) {
     flow.boot(Boot::Button, level, usb, now);
     const std::string before = run();
@@ -105,7 +105,7 @@ static void expect(const std::string &got, const std::string &wanted, int line) 
   g_checks++;
   if (got != wanted) {
     g_failures++;
-    std::printf("  FALLITO riga %d\n    atteso:   %s\n    ottenuto: %s\n", line, wanted.c_str(), got.c_str());
+    std::printf("  FAILED line %d\n    expected: %s\n    got:      %s\n", line, wanted.c_str(), got.c_str());
   }
 }
 #define EXPECT(got, wanted) expect(got, wanted, __LINE__)
@@ -119,7 +119,7 @@ static Gesture hold_for(uint32_t ms) {
 }
 
 static void test_button() {
-  CHECK(hold_for(10) == Gesture::None); // rimbalzo
+  CHECK(hold_for(10) == Gesture::None); // bounce
   CHECK(hold_for(100) == Gesture::Short);
   CHECK(hold_for(2999) == Gesture::Short);
   CHECK(hold_for(3000) == Gesture::Long);
@@ -135,18 +135,18 @@ static void test_button() {
   CHECK(b.led(2999) == Led::Off && b.led(3000) == Led::Blue && b.led(9999) == Led::Blue);
   CHECK(b.led(10000) == Led::RedBlink && b.led(19999) == Led::RedBlink && b.led(20000) == Led::Red);
   CHECK(b.poll(20000) == Gesture::Reset);
-  CHECK(b.poll(20001) == Gesture::None && b.release(21000) == Gesture::None); // una volta sola
-  b.press(0xFFFFFF00u); // il contatore dei millisecondi riparte da zero ogni 49 giorni
+  CHECK(b.poll(20001) == Gesture::None && b.release(21000) == Gesture::None); // only once
+  b.press(0xFFFFFF00u); // the millisecond counter restarts from zero every 49 days
   CHECK(b.release(3000) == Gesture::Long);
 }
 
 static void test_schedule() {
-  FlowConfig c; // ogni 4 ore, notte 23-7
+  FlowConfig c; // every 4 hours, night 23-7
   CHECK(seconds_to_next_photo(c, 8 * 60) == 4 * 3600);
   CHECK(seconds_to_next_photo(c, 18 * 60 + 59) == 4 * 3600);
-  CHECK(seconds_to_next_photo(c, 19 * 60) == 12 * 3600); // cadrebbe alle 23: si passa alle 7
+  CHECK(seconds_to_next_photo(c, 19 * 60) == 12 * 3600); // it would fall at 23: it moves to 7
   CHECK(seconds_to_next_photo(c, 22 * 60) == 9 * 3600);
-  CHECK(seconds_to_next_photo(c, 3 * 60) == 4 * 3600); // alle 7 in punto si può
+  CHECK(seconds_to_next_photo(c, 3 * 60) == 4 * 3600); // 7 o'clock sharp is allowed
   CHECK(seconds_to_next_photo(c, 2 * 60) == 5 * 3600);
   CHECK(seconds_to_next_photo(c, -1) == 4 * 3600);
   c.night_start = 60, c.night_end = 6 * 60;
@@ -162,133 +162,133 @@ static void test_schedule() {
 
 static void test_first_start() {
   Frame_ f;
-  EXPECT(f.boot(Boot::PowerOn), "ReteMia Benvenuto");
+  EXPECT(f.boot(Boot::PowerOn), "Hotspot Welcome");
   EXPECT(f.wait(599), "");
-  EXPECT(f.wait(1), "SpegniRete Dormi");
+  EXPECT(f.wait(1), "WiFiOff Sleep");
   CHECK(f.flow.sleep_seconds() == 0 && f.shown() == S::Welcome);
-  // Breve e lungo riaccendono la rete senza ridisegnare.
-  EXPECT(f.wake(Gesture::Short), "ReteMia Ok");
-  EXPECT(f.wait(600), "SpegniRete Dormi");
-  EXPECT(f.wake(Gesture::Long), "ReteMia Ok");
-  // Configurazione con il WiFi di casa, poi foto.
+  // Short and long turn the network back on without redrawing.
+  EXPECT(f.wake(Gesture::Short), "Hotspot Ok");
+  EXPECT(f.wait(600), "WiFiOff Sleep");
+  EXPECT(f.wake(Gesture::Long), "Hotspot Ok");
+  // Setup with home WiFi, then photos.
   f.flow.setup_done(true, f.now);
-  EXPECT(f.run(), "Collegati");
+  EXPECT(f.run(), "Connect");
   CHECK(f.flow.link() == Link::Home);
   f.flow.photos_added(f.now);
   EXPECT(f.run(), "");
   f.flow.close_requested(f.now);
-  EXPECT(f.run(), "SpegniRete Prossima Dormi");
+  EXPECT(f.run(), "WiFiOff Next Sleep");
   CHECK(f.shown() == S::Photo);
 
-  Frame_ g; // senza WiFi di casa e senza foto
+  Frame_ g; // without home WiFi and without photos
   g.boot(Boot::PowerOn);
   g.no_photos = true;
   g.flow.setup_done(false, g.now);
-  EXPECT(g.run(), "Stessa NessunaFoto");
+  EXPECT(g.run(), "Same NoPhotos");
   CHECK(g.flow.link() == Link::Hotspot);
 
-  Frame_ h; // configurazione completata mentre il display sta ancora disegnando
+  Frame_ h; // setup completed while the display is still drawing
   h.flow.boot(Boot::PowerOn, BatteryLevel::Ok, false, h.now);
-  EXPECT(h.run(true), "ReteMia Benvenuto");
+  EXPECT(h.run(true), "Hotspot Welcome");
   h.flow.setup_done(true, h.now);
   EXPECT(h.run(), "");
   h.flow.drawn(h.now += 27);
-  EXPECT(h.run(), "Collegati");
+  EXPECT(h.run(), "Connect");
 }
 
 static void test_photo() {
   Frame_ f(at(S::Photo));
-  EXPECT(f.boot(Boot::Timer), "Prossima Dormi");
+  EXPECT(f.boot(Boot::Timer), "Next Sleep");
   CHECK(f.flow.sleep_seconds() == 4 * 3600);
-  EXPECT(f.wake(Gesture::Short), "Prossima Dormi");
-  EXPECT(f.wake(Gesture::None), "Dormi"); // pressione annullata
-  EXPECT(f.boot(Boot::PowerOn), "Stessa Dormi"); // RST
-  EXPECT(f.wake(Gesture::Long), "WiFiCasa Collegati");
-  EXPECT(f.gesture(Gesture::Short), "SpegniRete Stessa Dormi");
+  EXPECT(f.wake(Gesture::Short), "Next Sleep");
+  EXPECT(f.wake(Gesture::None), "Sleep"); // press cancelled
+  EXPECT(f.boot(Boot::PowerOn), "Same Sleep"); // RST
+  EXPECT(f.wake(Gesture::Long), "JoinHome Connect");
+  EXPECT(f.gesture(Gesture::Short), "WiFiOff Same Sleep");
   f.wake(Gesture::Long);
-  EXPECT(f.gesture(Gesture::Long), "SpegniRete Stessa Dormi");
+  EXPECT(f.gesture(Gesture::Long), "WiFiOff Same Sleep");
   f.wake(Gesture::Long);
   EXPECT(f.wait(599), "");
-  f.flow.activity(f.now); // qualcuno usa la pagina: il conto riparte
+  f.flow.activity(f.now); // someone is using the page: the countdown starts again
   EXPECT(f.wait(599), "");
-  EXPECT(f.wait(1), "SpegniRete Stessa Dormi");
-  // Finché il pulsante è premuto non ci si riaddormenta.
+  EXPECT(f.wait(1), "WiFiOff Same Sleep");
+  // While the button is held it does not go back to sleep.
   f.flow.boot(Boot::Button, BatteryLevel::Ok, false, f.now);
   EXPECT(f.wait(15), "");
-  EXPECT(f.gesture(Gesture::Short), "Prossima Dormi");
+  EXPECT(f.gesture(Gesture::Short), "Next Sleep");
 
-  Frame_ g(at(S::Photo, false)); // senza WiFi di casa
-  EXPECT(g.wake(Gesture::Long), "ReteMia Collegati");
+  Frame_ g(at(S::Photo, false)); // without home WiFi
+  EXPECT(g.wake(Gesture::Long), "Hotspot Connect");
   CHECK(g.flow.link() == Link::Hotspot);
 }
 
 static void test_connect() {
   Frame_ f(at(S::Photo));
   f.home = false;
-  EXPECT(f.wake(Gesture::Long), "WiFiCasa ReteMia Collegati");
+  EXPECT(f.wake(Gesture::Long), "JoinHome Hotspot Connect");
   CHECK(f.flow.link() == Link::HotspotHomeLost);
-  EXPECT(f.gesture(Gesture::Short), "SpegniRete Stessa Dormi");
+  EXPECT(f.gesture(Gesture::Short), "WiFiOff Same Sleep");
 
   f.home = true;
   f.wake(Gesture::Long);
-  f.flow.network_lost(f.now); // cade per un momento: stesso indirizzo, niente refresh
-  EXPECT(f.run(), "WiFiCasa Ok");
+  f.flow.network_lost(f.now); // down for a moment: same address, no refresh
+  EXPECT(f.run(), "JoinHome Ok");
   f.same_address = false;
   f.flow.network_lost(f.now);
-  EXPECT(f.run(), "WiFiCasa Collegati");
+  EXPECT(f.run(), "JoinHome Connect");
   f.home = false;
   f.flow.network_lost(f.now);
-  EXPECT(f.run(), "WiFiCasa ReteMia Collegati");
-  f.flow.setup_done(true, f.now); // nuova password impostata dal telefono
-  EXPECT(f.run(), "Collegati");
+  EXPECT(f.run(), "JoinHome Hotspot Connect");
+  f.flow.setup_done(true, f.now); // new password set from the phone
+  EXPECT(f.run(), "Connect");
   CHECK(f.flow.link() == Link::Home);
-  f.flow.photo_chosen(f.now); // "Mostra ora": la rete resta attiva
-  EXPECT(f.run(), "Stessa");
-  EXPECT(f.wait(600), "SpegniRete Dormi");
+  f.flow.photo_chosen(f.now); // "Show now": the network stays on
+  EXPECT(f.run(), "Same");
+  EXPECT(f.wait(600), "WiFiOff Sleep");
 }
 
 static void test_no_photos() {
   Frame_ f(at(S::Photo));
   f.no_photos = true;
-  EXPECT(f.boot(Boot::Timer), "Prossima WiFiCasa NessunaFoto");
-  EXPECT(f.wait(600), "SpegniRete Dormi");
+  EXPECT(f.boot(Boot::Timer), "Next JoinHome NoPhotos");
+  EXPECT(f.wait(600), "WiFiOff Sleep");
   CHECK(f.flow.sleep_seconds() == 4 * 3600);
-  EXPECT(f.boot(Boot::Timer), "Prossima Dormi"); // ricontrolla da sola, senza refresh
-  EXPECT(f.wake(Gesture::Short), "Prossima WiFiCasa Ok");
-  EXPECT(f.wait(600), "SpegniRete Dormi");
-  EXPECT(f.wake(Gesture::Long), "Prossima WiFiCasa Ok");
+  EXPECT(f.boot(Boot::Timer), "Next Sleep"); // it checks again by itself, without a refresh
+  EXPECT(f.wake(Gesture::Short), "Next JoinHome Ok");
+  EXPECT(f.wait(600), "WiFiOff Sleep");
+  EXPECT(f.wake(Gesture::Long), "Next JoinHome Ok");
   f.flow.upload(true, f.now);
   f.no_photos = false;
   f.flow.photos_added(f.now);
-  EXPECT(f.run(), ""); // si disegna a upload finito
+  EXPECT(f.run(), ""); // drawn once the upload is over
   EXPECT(f.wait(2000), "");
   f.flow.upload(false, f.now);
-  EXPECT(f.run(), "Prossima");
-  EXPECT(f.wait(600), "SpegniRete Dormi");
+  EXPECT(f.run(), "Next");
+  EXPECT(f.wait(600), "WiFiOff Sleep");
 
-  Frame_ g(at(S::NoPhotos)); // il router ha dato un altro indirizzo: il codice va ridisegnato
+  Frame_ g(at(S::NoPhotos)); // the router gave another address: the code must be redrawn
   g.no_photos = true;
   g.same_address = false;
-  EXPECT(g.wake(Gesture::Short), "Prossima WiFiCasa NessunaFoto");
+  EXPECT(g.wake(Gesture::Short), "Next JoinHome NoPhotos");
   Frame_ h(at(S::NoPhotos));
   h.no_photos = true;
   h.home = false;
-  EXPECT(h.wake(Gesture::Short), "Prossima WiFiCasa ReteMia NessunaFoto");
+  EXPECT(h.wake(Gesture::Short), "Next JoinHome Hotspot NoPhotos");
   CHECK(h.flow.state().shown_link == Link::HotspotHomeLost);
 }
 
 static void test_problem() {
   Frame_ f(at(S::Photo));
   f.photo = Problem::CardMissing;
-  EXPECT(f.wake(Gesture::Short), "Prossima Problema Dormi"); // chi preme vuole una spiegazione
+  EXPECT(f.wake(Gesture::Short), "Next Problem Sleep"); // whoever presses wants an explanation
   CHECK(f.flow.sleep_seconds() == 3600 && f.flow.state().problem == Problem::CardMissing);
-  EXPECT(f.boot(Boot::Timer), "Prossima Dormi"); // stesso problema: niente refresh
-  EXPECT(f.wake(Gesture::Short), "Prossima Errore Dormi"); // ma a chi preme si risponde con il LED
+  EXPECT(f.boot(Boot::Timer), "Next Sleep"); // same problem: no refresh
+  EXPECT(f.wake(Gesture::Short), "Next Error Sleep"); // but whoever presses gets an answer from the LED
   f.photo = Problem::PhotosUnreadable;
-  EXPECT(f.wake(Gesture::Short), "Prossima Problema Dormi");
-  EXPECT(f.wake(Gesture::Long), "WiFiCasa Collegati");
+  EXPECT(f.wake(Gesture::Short), "Next Problem Sleep");
+  EXPECT(f.wake(Gesture::Long), "JoinHome Connect");
   f.photo = Problem::None;
-  EXPECT(f.gesture(Gesture::Short), "SpegniRete Stessa Dormi");
+  EXPECT(f.gesture(Gesture::Short), "WiFiOff Same Sleep");
   CHECK(f.flow.state().problem == Problem::None);
 
   const char *const codes[] = {"", "SD-01", "SD-02", "IMG-01", "NET-01", "DRV-01", "DRV-02", "SYS-01"};
@@ -300,141 +300,141 @@ static void test_source_unreachable() {
   Frame_ f(at(S::Photo));
   f.source_down = true;
   f.photo = Problem::Network;
-  EXPECT(f.boot(Boot::Timer), "Prossima Dormi");
-  EXPECT(f.wake(Gesture::Short), "Prossima Errore Dormi");
+  EXPECT(f.boot(Boot::Timer), "Next Sleep");
+  EXPECT(f.wake(Gesture::Short), "Next Error Sleep");
   CHECK(f.flow.badges() == 0);
-  f.photo = Problem::None; // la stessa foto si può ridisegnare
+  f.photo = Problem::None; // the same photo can be redrawn
   f.flow.boot(Boot::Timer, BatteryLevel::Ok, false, f.now);
   Command c;
   CHECK(f.flow.next(c) && c == C::ShowNextPhoto);
   f.flow.source_unreachable(Problem::Network, f.now);
-  EXPECT(f.run(), "Stessa Dormi"); // terzo tentativo: compare l'icona
+  EXPECT(f.run(), "Same Sleep"); // third attempt: the icon appears
   CHECK(f.flow.badges() == kBadgeWifi);
   f.flow.boot(Boot::Timer, BatteryLevel::Ok, false, f.now);
   CHECK(f.flow.next(c));
   f.flow.source_unreachable(Problem::Network, f.now);
-  EXPECT(f.run(), "Dormi"); // l'icona c'è già
+  EXPECT(f.run(), "Sleep"); // the icon is already there
   f.flow.source_ok();
   CHECK(f.flow.badges() == 0);
 
-  Frame_ g(at(S::Photo)); // accesso a Drive scaduto: subito l'icona
+  Frame_ g(at(S::Photo)); // Drive sign-in expired: the icon appears at once
   g.flow.boot(Boot::Timer, BatteryLevel::Low, false, g.now);
   CHECK(g.flow.next(c));
   g.flow.source_unreachable(Problem::DriveLogin, g.now);
-  EXPECT(g.run(), "Stessa Dormi");
+  EXPECT(g.run(), "Same Sleep");
   CHECK(g.flow.badges() == (kBadgeDrive | kBadgeBattery));
 
-  Frame_ h(at(S::NoPhotos)); // niente da mostrare: diventa un problema
+  Frame_ h(at(S::NoPhotos)); // nothing to show: it becomes a problem
   h.source_down = true;
   h.photo = Problem::DriveUnreachable;
-  EXPECT(h.boot(Boot::Timer), "Prossima Problema Dormi");
+  EXPECT(h.boot(Boot::Timer), "Next Problem Sleep");
 }
 
 static void test_battery() {
   Frame_ f(at(S::Photo));
-  EXPECT(f.boot(Boot::Timer, BatteryLevel::Empty), "Batteria Dormi");
+  EXPECT(f.boot(Boot::Timer, BatteryLevel::Empty), "Battery Sleep");
   CHECK(f.flow.sleep_seconds() == 6 * 3600);
-  EXPECT(f.boot(Boot::Timer, BatteryLevel::Empty), "Dormi");
-  EXPECT(f.wake(Gesture::Short, BatteryLevel::Empty), "Errore Dormi");
-  EXPECT(f.wake(Gesture::Long, BatteryLevel::Empty), "Errore Dormi");
-  EXPECT(f.wake(Gesture::Short, BatteryLevel::Empty, true), "Stessa WiFiCasa"); // cavo collegato
+  EXPECT(f.boot(Boot::Timer, BatteryLevel::Empty), "Sleep");
+  EXPECT(f.wake(Gesture::Short, BatteryLevel::Empty), "Error Sleep");
+  EXPECT(f.wake(Gesture::Long, BatteryLevel::Empty), "Error Sleep");
+  EXPECT(f.wake(Gesture::Short, BatteryLevel::Empty, true), "Same JoinHome"); // cable plugged in
   Frame_ g(at(S::Battery));
-  EXPECT(g.boot(Boot::Timer, BatteryLevel::Ok), "Stessa Dormi");
-  Frame_ h(at(S::Photo)); // si scarica mentre Collegati è aperta
+  EXPECT(g.boot(Boot::Timer, BatteryLevel::Ok), "Same Sleep");
+  Frame_ h(at(S::Photo)); // it runs out while Connect is open
   h.wake(Gesture::Long);
   h.flow.battery(BatteryLevel::Empty, h.now);
-  EXPECT(h.run(), "Batteria SpegniRete Dormi");
+  EXPECT(h.run(), "Battery WiFiOff Sleep");
   Frame_ u;
   u.boot(Boot::PowerOn, BatteryLevel::Empty);
   CHECK(u.shown() == S::Battery);
-  EXPECT(u.boot(Boot::Timer, BatteryLevel::Ok), "ReteMia Benvenuto"); // non ancora configurata
+  EXPECT(u.boot(Boot::Timer, BatteryLevel::Ok), "Hotspot Welcome"); // not set up yet
 }
 
 static void test_usb() {
   Frame_ f(at(S::Photo));
   f.flow.clock(12 * 60);
-  EXPECT(f.wake(Gesture::None, BatteryLevel::Ok, true), "WiFiCasa"); // sveglia e raggiungibile, foto invariata
+  EXPECT(f.wake(Gesture::None, BatteryLevel::Ok, true), "JoinHome"); // awake and reachable, photo unchanged
   EXPECT(f.wait(3600), "");
-  EXPECT(f.wait(3 * 3600), "Prossima");
+  EXPECT(f.wait(3 * 3600), "Next");
   FlowConfig fast;
   fast.interval_s = 900;
   f.flow.configure(fast, f.now);
   EXPECT(f.wait(899), "");
-  EXPECT(f.wait(1), "Prossima");
-  EXPECT(f.gesture(Gesture::Long), "Collegati"); // la rete c'è già
-  EXPECT(f.wait(600), "Stessa");
+  EXPECT(f.wait(1), "Next");
+  EXPECT(f.gesture(Gesture::Long), "Connect"); // the network is already up
+  EXPECT(f.wait(600), "Same");
   f.flow.usb(false, f.now);
-  EXPECT(f.run(), "SpegniRete Dormi");
+  EXPECT(f.run(), "WiFiOff Sleep");
 
-  Frame_ g(at(S::Photo)); // il WiFi di casa manca: si riprova ogni 5 minuti
+  Frame_ g(at(S::Photo)); // home WiFi is missing: retry every 5 minutes
   g.home = false;
-  EXPECT(g.wake(Gesture::None, BatteryLevel::Ok, true), "WiFiCasa");
+  EXPECT(g.wake(Gesture::None, BatteryLevel::Ok, true), "JoinHome");
   EXPECT(g.wait(299), "");
-  EXPECT(g.wait(1), "WiFiCasa");
-  EXPECT(g.gesture(Gesture::Long), "WiFiCasa ReteMia Collegati");
+  EXPECT(g.wait(1), "JoinHome");
+  EXPECT(g.gesture(Gesture::Long), "JoinHome Hotspot Connect");
   g.home = true;
-  EXPECT(g.gesture(Gesture::Short), "Stessa SpegniRete"); // finito, si torna a cercare la rete di casa
-  EXPECT(g.wait(300), "WiFiCasa");
+  EXPECT(g.gesture(Gesture::Short), "Same WiFiOff"); // done, back to looking for the home network
+  EXPECT(g.wait(300), "JoinHome");
 
-  Frame_ h(at(S::Photo)); // gesto durante il collegamento in sottofondo
+  Frame_ h(at(S::Photo)); // gesture during the background connection
   h.flow.boot(Boot::Button, BatteryLevel::Ok, true, h.now);
   h.flow.gesture(Gesture::None, h.now);
-  EXPECT(h.run(true), "WiFiCasa");
+  EXPECT(h.run(true), "JoinHome");
   h.flow.gesture(Gesture::Short, h.now);
   EXPECT(h.run(), "");
   h.flow.home_joined(h.now, true);
-  EXPECT(h.run(), "Prossima");
+  EXPECT(h.run(), "Next");
 }
 
 static void test_queue_and_upload() {
   Frame_ f(at(S::Photo));
   f.flow.boot(Boot::Button, BatteryLevel::Ok, false, f.now);
   f.flow.gesture(Gesture::Short, f.now);
-  EXPECT(f.run(true), "Prossima");
-  f.flow.gesture(Gesture::Short, f.now); // tre pressioni durante il refresh: ne vale una
+  EXPECT(f.run(true), "Next");
+  f.flow.gesture(Gesture::Short, f.now); // three presses during the refresh: one counts
   f.flow.gesture(Gesture::Short, f.now);
   f.flow.gesture(Gesture::Short, f.now);
   EXPECT(f.run(), "");
   f.flow.drawn(f.now += 27);
-  EXPECT(f.run(), "Prossima Dormi");
+  EXPECT(f.run(), "Next Sleep");
 
   f.wake(Gesture::Long);
   f.flow.upload(true, f.now);
-  EXPECT(f.gesture(Gesture::Short), "Errore");
+  EXPECT(f.gesture(Gesture::Short), "Error");
   EXPECT(f.wait(1200), "");
   f.flow.upload(false, f.now);
   EXPECT(f.run(), "");
-  EXPECT(f.wait(600), "SpegniRete Stessa Dormi");
+  EXPECT(f.wait(600), "WiFiOff Same Sleep");
 }
 
-// Il messaggio aperto con NEXT resta un'ora, poi torna la foto.
+// The message opened with NEXT stays for an hour, then the photo comes back.
 static void test_photo_returns() {
   Frame_ f(at(S::NoPhotos));
-  f.wake(Gesture::Short); // ora c'è una foto corrente
+  f.wake(Gesture::Short); // now there is a current photo
   f.copy = true;
   f.photo = Problem::CardMissing;
-  EXPECT(f.wake(Gesture::Short), "Prossima Problema Dormi");
+  EXPECT(f.wake(Gesture::Short), "Next Problem Sleep");
   CHECK(f.flow.sleep_seconds() == 3600);
-  EXPECT(f.wake(Gesture::Short), "Prossima Errore Dormi"); // chi riprova lo rivede
-  EXPECT(f.boot(Boot::Timer), "Prossima Stessa Dormi");
+  EXPECT(f.wake(Gesture::Short), "Next Error Sleep"); // whoever tries again sees it again
+  EXPECT(f.boot(Boot::Timer), "Next Same Sleep");
   CHECK(f.shown() == S::Photo && f.flow.badges() == kBadgeCard);
-  EXPECT(f.boot(Boot::Timer), "Prossima Dormi");
+  EXPECT(f.boot(Boot::Timer), "Next Sleep");
   f.wake(Gesture::Short);
-  f.copy = false; // nemmeno la copia si legge: resta il problema, senza insistere
-  EXPECT(f.boot(Boot::Timer), "Prossima Stessa Dormi");
+  f.copy = false; // not even the copy can be read: the problem stays, without insisting
+  EXPECT(f.boot(Boot::Timer), "Next Same Sleep");
   CHECK(f.shown() == S::Problem);
-  EXPECT(f.boot(Boot::Timer), "Prossima Dormi");
+  EXPECT(f.boot(Boot::Timer), "Next Sleep");
 
-  Frame_ u(at(S::NoPhotos)); // lo stesso via USB
+  Frame_ u(at(S::NoPhotos)); // the same on USB power
   u.wake(Gesture::Short, BatteryLevel::Ok, true);
   u.copy = true;
   u.photo = Problem::CardMissing;
-  EXPECT(u.gesture(Gesture::Short), "Prossima Problema");
+  EXPECT(u.gesture(Gesture::Short), "Next Problem");
   EXPECT(u.wait(3599), "");
-  EXPECT(u.wait(1), "Prossima Stessa");
+  EXPECT(u.wait(1), "Next Same");
 }
 
-// SD tolta mentre c'è una foto: se il cambio parte da solo la foto resta, poi compare un'icona.
+// SD removed while there is a photo: if the change starts by itself the photo stays, then an icon appears.
 static void test_card_removed() {
   for (Problem p : {Problem::CardMissing, Problem::CardUnreadable, Problem::PhotosUnreadable}) {
     Frame_ f(at(S::Photo));
@@ -443,92 +443,92 @@ static void test_card_removed() {
       f.flow.boot(Boot::Timer, BatteryLevel::Ok, false, f.now);
       CHECK(f.flow.next(c) && c == C::ShowNextPhoto);
       f.flow.photo_failed(p, f.now);
-      EXPECT(f.run(), i == 3 ? "Stessa Dormi" : "Dormi");
+      EXPECT(f.run(), i == 3 ? "Same Sleep" : "Sleep");
       CHECK(f.shown() == S::Photo && f.flow.badges() == (i >= 3 ? kBadgeCard : 0));
     }
     f.photo = p;
-    EXPECT(f.wake(Gesture::Short), "Prossima Problema Dormi");
-    f.photo = Problem::None; // SD rimessa
+    EXPECT(f.wake(Gesture::Short), "Next Problem Sleep");
+    f.photo = Problem::None; // SD back in
     f.flow.source_ok();
-    EXPECT(f.wake(Gesture::Short), "Prossima Dormi");
+    EXPECT(f.wake(Gesture::Short), "Next Sleep");
     CHECK(f.flow.badges() == 0);
   }
 }
 
 static void test_reset() {
   for (S s : {S::Welcome, S::Photo, S::Connect, S::NoPhotos, S::Problem}) {
-    const std::string back = s == S::Welcome ? "ReteMia Benvenuto" : "Stessa Dormi";
+    const std::string back = s == S::Welcome ? "Hotspot Welcome" : "Same Sleep";
     Frame_ f(at(s));
-    EXPECT(f.wake(Gesture::Reset), "Conferma");
+    EXPECT(f.wake(Gesture::Reset), "Confirm");
     CHECK(f.shown() == S::ConfirmReset);
     EXPECT(f.wait(3), "");
-    EXPECT(f.gesture(Gesture::Long), "Elimina");
+    EXPECT(f.gesture(Gesture::Long), "Erase");
     CHECK(!f.flow.state().configured && f.shown() == S::None);
 
-    Frame_ g(at(s)); // breve annulla
+    Frame_ g(at(s)); // short cancels
     g.wake(Gesture::Reset);
     EXPECT(g.gesture(Gesture::Short), back);
 
-    Frame_ h(at(s)); // anche non fare nulla annulla
+    Frame_ h(at(s)); // doing nothing cancels too
     h.wake(Gesture::Reset);
     EXPECT(h.wait(119), "");
     EXPECT(h.wait(1), back);
 
-    Frame_ r(at(s)); // e anche RST
+    Frame_ r(at(s)); // and so does RST
     r.wake(Gesture::Reset);
     EXPECT(r.boot(Boot::PowerOn), back);
   }
   Frame_ f(at(S::Photo));
   f.flow.boot(Boot::Button, BatteryLevel::Ok, false, f.now);
   f.flow.gesture(Gesture::Reset, f.now);
-  EXPECT(f.run(true), "Conferma");
-  f.flow.gesture(Gesture::Long, f.now); // premuto prima di vedere la domanda: non vale
+  EXPECT(f.run(true), "Confirm");
+  f.flow.gesture(Gesture::Long, f.now); // pressed before seeing the question: it does not count
   f.flow.drawn(f.now += 27);
   EXPECT(f.run(), "");
   EXPECT(f.wait(2), "");
-  EXPECT(f.gesture(Gesture::Long), ""); // iniziato prima che la domanda fosse completa
-  EXPECT(f.gesture(Gesture::Reset), ""); // altri 20 secondi non eliminano nulla
-  EXPECT(f.gesture(Gesture::None), "");  // pressione annullata: la domanda resta
+  EXPECT(f.gesture(Gesture::Long), ""); // started before the question was complete
+  EXPECT(f.gesture(Gesture::Reset), ""); // another 20 seconds erase nothing
+  EXPECT(f.gesture(Gesture::None), "");  // press cancelled: the question stays
   CHECK(f.shown() == S::ConfirmReset && f.flow.state().configured);
-  f.flow.photos_added(f.now); // quello che arriva dal telefono aspetta
+  f.flow.photos_added(f.now); // what arrives from the phone waits
   f.flow.usb(true, f.now);
   EXPECT(f.run(), "");
-  EXPECT(f.gesture(Gesture::Short), "Stessa WiFiCasa");
+  EXPECT(f.gesture(Gesture::Short), "Same JoinHome");
 
-  Frame_ b(at(S::Battery)); // batteria esaurita: serve il cavo
-  EXPECT(b.wake(Gesture::Reset, BatteryLevel::Empty), "Errore Dormi");
-  EXPECT(b.wake(Gesture::Reset, BatteryLevel::Empty, true), "Conferma");
+  Frame_ b(at(S::Battery)); // empty battery: the cable is needed
+  EXPECT(b.wake(Gesture::Reset, BatteryLevel::Empty), "Error Sleep");
+  EXPECT(b.wake(Gesture::Reset, BatteryLevel::Empty, true), "Confirm");
 
-  Frame_ u(at(S::Photo)); // durante un upload no
+  Frame_ u(at(S::Photo)); // not during an upload
   u.wake(Gesture::Long);
   u.flow.upload(true, u.now);
-  EXPECT(u.gesture(Gesture::Reset), "Errore");
+  EXPECT(u.gesture(Gesture::Reset), "Error");
 
-  Frame_ q(at(S::Photo)); // chiesto durante un refresh, e non viene coperto da una pressione successiva
+  Frame_ q(at(S::Photo)); // requested during a refresh, and not overridden by a later press
   q.flow.boot(Boot::Timer, BatteryLevel::Ok, false, q.now);
   q.run(true);
   q.flow.gesture(Gesture::Reset, q.now);
   q.flow.gesture(Gesture::Short, q.now);
   q.flow.drawn(q.now += 27);
-  EXPECT(q.run(), "Conferma");
-  Frame_ j(at(S::Photo)); // chiesto mentre si collega al WiFi: Collegati non viene disegnata
+  EXPECT(q.run(), "Confirm");
+  Frame_ j(at(S::Photo)); // requested while joining the WiFi: Connect is not drawn
   j.flow.boot(Boot::Button, BatteryLevel::Ok, false, j.now);
   j.flow.gesture(Gesture::Long, j.now);
-  EXPECT(j.run(true), "WiFiCasa");
+  EXPECT(j.run(true), "JoinHome");
   j.flow.gesture(Gesture::Reset, j.now);
   j.flow.home_joined(j.now += 3, true);
-  EXPECT(j.run(), "Conferma");
+  EXPECT(j.run(), "Confirm");
 }
 
 static void test_faults() {
-  Frame_ f(at(S::Photo)); // il pannello non risponde
+  Frame_ f(at(S::Photo)); // the panel does not respond
   f.panel_ok = false;
-  EXPECT(f.boot(Boot::Timer), "Prossima Errore Dormi");
+  EXPECT(f.boot(Boot::Timer), "Next Error Sleep");
   CHECK(f.flow.sleep_seconds() == 3600);
   f.panel_ok = true;
-  EXPECT(f.boot(Boot::Timer), "Stessa Dormi");
+  EXPECT(f.boot(Boot::Timer), "Same Sleep");
 
-  FlowState s = at(S::Photo); // si riavvia sempre mentre carica la foto
+  FlowState s = at(S::Photo); // it always restarts while loading the photo
   std::string log;
   for (int i = 0; i < 3; i++) {
     Frame_ g(s);
@@ -536,18 +536,18 @@ static void test_faults() {
     log += g.run(true) + ";";
     s = g.flow.state();
   }
-  EXPECT(log, "Stessa;Stessa;Problema;");
+  EXPECT(log, "Same;Same;Problem;");
   Frame_ g(s);
-  EXPECT(g.boot(Boot::Crash), "Dormi"); // nemmeno Problema si è disegnato: un tentativo ogni ora
+  EXPECT(g.boot(Boot::Crash), "Sleep"); // not even Problem was drawn: one attempt per hour
   CHECK(g.flow.sleep_seconds() == 3600);
-  EXPECT(g.boot(Boot::Timer), "Prossima Dormi");
+  EXPECT(g.boot(Boot::Timer), "Next Sleep");
   CHECK(g.flow.state().crashes == 0);
 
-  FlowState u; // stesso guaio prima della configurazione
+  FlowState u; // same trouble before setup
   u.crashes = 2;
   Frame_ h(u);
-  EXPECT(h.boot(Boot::Crash), "Problema Dormi");
-  EXPECT(h.wake(Gesture::Long), "ReteMia Benvenuto");
+  EXPECT(h.boot(Boot::Crash), "Problem Sleep");
+  EXPECT(h.wake(Gesture::Long), "Hotspot Welcome");
 }
 
 int main() {

@@ -5,7 +5,7 @@ namespace pf {
 
 namespace {
 
-// Blocco TIFF dentro l'EXIF. Ogni lettura controlla i limiti: il file può essere rovinato o costruito apposta.
+// TIFF block inside EXIF. Every read checks the limits: the file may be damaged or crafted on purpose.
 struct Tiff {
   const uint8_t *data;
   size_t len;
@@ -19,7 +19,7 @@ struct Tiff {
       v |= uint32_t(data[at + i]) << (8 * (little ? i : bytes - 1 - i));
     return v;
   }
-  // Posizione della voce tag nella tabella che inizia in ifd; 0 se manca.
+  // Position of entry tag in the table starting at ifd; 0 if missing.
   size_t find(size_t ifd, uint16_t tag) const {
     const int count = ifd ? int(get(ifd, 2)) : 0;
     for (int i = 0; i < count; i++) {
@@ -66,7 +66,7 @@ ExifInfo read_tiff(const uint8_t *data, size_t len) {
     if (v >= 1 && v <= 8)
       info.orientation = uint8_t(v);
   }
-  if (const size_t entry = tiff.find(main, 0x8769)) // data dello scatto; quella di modifica (0x0132) può ingannare
+  if (const size_t entry = tiff.find(main, 0x8769)) // date taken; the modification date (0x0132) can be misleading
     read_date(tiff, tiff.find(tiff.get(entry + 8, 4), 0x9003), info);
   return info;
 }
@@ -80,7 +80,7 @@ ExifInfo read_exif(const uint8_t *data, size_t len) {
   while (at + 4 <= len && data[at] == 0xFF) {
     const uint8_t marker = data[at + 1];
     const size_t size = size_t(data[at + 2]) << 8 | data[at + 3];
-    if (marker == 0xDA || size < 2) // iniziano i pixel, o segmento rovinato
+    if (marker == 0xDA || size < 2) // the pixels start here, or damaged segment
       break;
     if (marker == 0xE1 && size >= 8 && at + 10 <= len && std::memcmp(data + at + 4, "Exif\0\0", 6) == 0) {
       const size_t end = at + 2 + size < len ? at + 2 + size : len;

@@ -1,9 +1,9 @@
-//! Scrive i dati di riferimento usati da core/tests, con il codice Rust originale.
+//! Writes the reference data used by core/tests, with the original Rust code.
 use image::{imageops, Rgb, RgbImage};
 use photoframe_lib::{apply_dithering, ColorMode, DitheringMethod};
 use std::fs;
 
-/// Immagine di prova fatta solo con numeri interi. Dev'essere identica a test_picture() in tests/test_util.h.
+/// Test picture made only of integers. It must be identical to test_picture() in tests/test_util.h.
 fn test_picture(w: u32, h: u32) -> RgbImage {
     RgbImage::from_fn(w, h, |x, y| {
         if y < h / 2 {
@@ -56,7 +56,7 @@ fn main() {
             }
         }
     }
-    // Come smart_crop.rs: ritaglio al centro, poi Lanczos3 (in piccolo e in grande).
+    // Like smart_crop.rs: crop at the center, then Lanczos3 (shrinking and enlarging).
     for (sw, sh, dw, dh) in [(500u32, 300u32, 160u32, 120u32), (100, 90, 160, 96)] {
         let src = test_picture(sw, sh);
         let (cw, ch) = if sw as f64 / sh as f64 > dw as f64 / dh as f64 {

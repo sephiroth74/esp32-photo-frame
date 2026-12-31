@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-// Opzioni nella forma --nome valore, più gli argomenti senza nome.
+// Options in the form --name value, plus the unnamed arguments.
 struct Args {
   std::map<std::string, std::string> options;
   std::vector<std::string> files;
@@ -16,7 +16,7 @@ struct Args {
   }
 };
 
-// Tre modi di mostrare una foto girata nel verso opposto alla cornice.
+// Three ways to show a photo turned the other way from the frame.
 enum class Fit { Crop, Whole, Pair };
 
 int command_convert(const Args &args);
@@ -24,5 +24,5 @@ int command_validate(const Args &args);
 int command_preview(const Args &args);
 int command_screens(const Args &args);
 
-// PNG di un frame, girato come lo vede chi guarda la cornice.
+// PNG of a frame, turned as the viewer of the frame sees it.
 bool write_png(const std::filesystem::path &file, const pf::Frame &frame, const pf::Panel &panel, uint8_t rotation);

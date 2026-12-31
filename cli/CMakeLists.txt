@@ -1,8 +1,8 @@
 cmake_minimum_required(VERSION 3.20)
 project(photoframe_cli C CXX)
 
-option(PF_PORTABLE "Usa stb_image anche su macOS, come sugli altri sistemi: niente HEIC né volti" OFF)
-set(CMAKE_CXX_STANDARD 17)
+option(PF_PORTABLE "Use stb_image on macOS too, as on other systems: no HEIC and no faces" OFF)
+set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE Release)

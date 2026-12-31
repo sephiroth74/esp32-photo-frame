@@ -1,10 +1,10 @@
-// Pannelli supportati e inchiostri. Per aggiungere un pannello basta una riga in panel.cpp.
+// Supported panels and inks. Adding a panel only takes one row in panel.cpp.
 #pragma once
 #include "photoframe/base.h"
 
 namespace pf {
 
-// Codici a 4 bit che i pannelli Spectra 6 ricevono così come sono.
+// 4-bit codes that Spectra 6 panels receive as they are.
 enum Ink : uint8_t { kBlack = 0, kWhite = 1, kYellow = 2, kRed = 3, kBlue = 5, kGreen = 6 };
 
 enum class ColorMode : uint8_t { BlackWhite = 0, SixColor = 1 };
@@ -20,7 +20,7 @@ struct InkColor {
 struct Palette {
   const InkColor *colors;
   uint8_t count;
-  // Colore di un inchiostro; nero se non c'è.
+  // Color of an ink; black if missing.
   const InkColor &find(uint8_t ink) const;
 };
 
@@ -28,23 +28,23 @@ extern const Palette kIdealSixColor;
 extern const Palette kIdealBlackWhite;
 
 struct Panel {
-  const char *id; // stesso nome del flag PANEL_... nel file .ini
+  const char *id; // also the value of custom_panel in platformio.ini
   const char *name;
-  uint16_t width, height; // ordine nativo di scansione
+  uint16_t width, height; // native scan order
   uint16_t ppi;
   ColorMode mode;
-  const Palette *ideal;    // colori puri
-  const Palette *measured; // colori reali dal datasheet, nullptr se sconosciuti
+  const Palette *ideal;    // pure colors
+  const Palette *measured; // real colors from the datasheet, nullptr if unknown
 
   Size native() const { return {width, height}; }
-  // Dimensioni viste da chi guarda. rotation: quarti di giro, come Adafruit_GFX.
+  // Size as seen by the viewer. rotation: quarter turns, like Adafruit_GFX.
   Size viewer(uint8_t rotation) const { return rotation & 1 ? Size{height, width} : native(); }
 };
 
 const Panel *find_panel(const char *id);
-const Panel *panel_at(size_t index); // nullptr oltre l'ultimo
+const Panel *panel_at(size_t index); // nullptr past the last one
 
-// Rotazione da usare per avere la cornice in verticale o in orizzontale.
+// Rotation to use for a portrait or landscape frame.
 uint8_t rotation_for(const Panel &panel, bool portrait, bool upside_down = false);
 
 } // namespace pf

@@ -1,4 +1,4 @@
-// Da foto a frame del pannello: ritaglio, ridimensionamento, colori, dithering, rotazione. Tutto a righe.
+// From photo to panel frame: crop, resize, colors, dithering, rotation. All row by row.
 #pragma once
 #include "photoframe/dither.h"
 #include "photoframe/frame.h"
@@ -7,37 +7,37 @@
 namespace pf {
 
 struct RenderOptions {
-  uint8_t rotation = 0;             // come guarda la cornice, quarti di giro
-  uint8_t exif = 1;                 // orientamento EXIF della foto, 1..8
-  Rect dest;                        // zona da riempire, vista da chi guarda; vuota = tutto lo schermo
-  RectF focus;                      // zona da non tagliare (i volti), sulla foto raddrizzata; vuota = centro
-  const Palette *palette = nullptr; // nullptr = palette ideale del pannello
+  uint8_t rotation = 0;             // how the frame is viewed, quarter turns
+  uint8_t exif = 1;                 // EXIF orientation of the photo, 1..8
+  Rect dest;                        // area to fill, as seen by the viewer; empty = whole screen
+  RectF focus;                      // area not to cut off (faces), on the upright photo; empty = center
+  const Palette *palette = nullptr; // nullptr = ideal palette of the panel
   Dither dither = Dither::FloydSteinberg;
   float strength = 1.0f;
-  float brightness = 1.0f, contrast = 1.0f, saturation = 1.0f; // 1 = invariato
+  float brightness = 1.0f, contrast = 1.0f, saturation = 1.0f; // 1 = unchanged
 };
 
-// Dimensioni di una foto dopo averla raddrizzata secondo l'EXIF.
+// Size of a photo once turned upright according to EXIF.
 Size upright_size(Size stored, uint8_t exif);
 
-// Ritaglio con le proporzioni di target, centrato oppure spostato perché contenga focus. Coordinate della foto raddrizzata.
+// Crop with the proportions of target, centered or moved so that it contains focus. Coordinates of the upright photo.
 Rect cover_crop(Size upright, Size target, const RectF &focus);
 
-// Zona più grande, centrata sullo schermo, in cui la foto entra intera.
+// Largest area, centered on the screen, where the whole photo fits.
 Rect contain_rect(Size viewer, Size upright);
 
 class Renderer {
 public:
-  // frame dev'essere già creato per il pannello: le zone fuori da options.dest non vengono toccate.
+  // frame must already be created for the panel: areas outside options.dest are left untouched.
   Status begin(const Panel &panel, Size stored, const RenderOptions &options, Frame &frame);
-  // Righe RGB della foto così com'è salvata, dall'alto al basso.
+  // RGB rows of the photo as it is stored, from top to bottom.
   void push(const uint8_t *rgb) { resampler_.push(rgb); }
   bool complete() const { return rows_ == scan_.h; }
 
 private:
   static void on_row(void *self, int y, const uint8_t *rgb);
   static void on_inks(void *self, int y, const uint8_t *inks);
-  Point place(int x, int y) const; // dalla scansione della foto al frame nativo
+  Point place(int x, int y) const; // from the photo scan to the native frame
   bool adjusts() const { return options_.brightness != 1.0f || options_.contrast != 1.0f || options_.saturation != 1.0f; }
 
   RenderOptions options_;
@@ -49,9 +49,9 @@ private:
   int rows_ = 0;
 };
 
-// Foto accoppiate: due foto girate nel verso opposto alla cornice riempiono metà schermo ciascuna.
+// Paired photos: two photos turned the other way from the frame fill half of the screen each.
 bool wants_pair(Size viewer, Size upright);
-// Metà numero index (0 o 1) dello schermo, con gap pixel in mezzo.
+// Half number index (0 or 1) of the screen, with gap pixels in between.
 Rect pair_slot(Size viewer, int index, int gap);
 
 } // namespace pf

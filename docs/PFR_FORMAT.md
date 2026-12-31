@@ -1,101 +1,101 @@
-# Formato `.pfr1`
+# `.pfr1` format
 
-Un file `.pfr1` contiene una sola foto, già convertita per un pannello preciso: dimensioni, colori e ordine dei pixel sono quelli che il pannello si aspetta. La cornice lo copia sul display senza elaborarlo.
+A `.pfr1` file holds a single photo, already converted for a specific panel: size, colors and pixel order are the ones the panel expects. The frame copies it to the display without processing it.
 
-Esistono due versioni con la stessa estensione. **Si scrive solo la 2; la 1 si può ancora leggere.** Il codice di riferimento è in [`core/src/pfr.cpp`](../core/src/pfr.cpp), i test in [`core/tests/test_pfr.cpp`](../core/tests/test_pfr.cpp).
+There are two versions with the same extension. **Only version 2 is written; version 1 can still be read.** The reference code is in [`core/src/pfr.cpp`](../core/src/pfr.cpp), the tests in [`core/tests/test_pfr.cpp`](../core/tests/test_pfr.cpp).
 
-## Struttura
+## Structure
 
-| Parte | Versione 2 | Versione 1 |
+| Part | Version 2 | Version 1 |
 |---|---|---|
-| Header | 32 byte | 21 byte |
-| Pixel | 4 bit per pixel a colori, 1 bit in bianco e nero | 1 byte per pixel |
-| CRC32 dei pixel | 4 byte | 4 byte |
+| Header | 32 bytes | 21 bytes |
+| Pixels | 4 bits per pixel in color, 1 bit in black and white | 1 byte per pixel |
+| CRC32 of the pixels | 4 bytes | 4 bytes |
 
-Tutti i numeri sono little-endian. Dimensioni dei file:
+All numbers are little-endian. File sizes:
 
-| Pannello | Versione 2 | Versione 1 |
+| Panel | Version 2 | Version 1 |
 |---|---|---|
-| 800x480, 6 colori | 192.036 byte | 384.025 byte |
-| 1200x1600, 6 colori | 960.036 byte | mai usata |
-| 800x480, bianco e nero | 48.036 byte | 384.025 byte |
+| 800x480, 6 colors | 192,036 bytes | 384,025 bytes |
+| 1200x1600, 6 colors | 960,036 bytes | never used |
+| 800x480, black and white | 48,036 bytes | 384,025 bytes |
 
 ## Header
 
-I primi 17 byte sono uguali nelle due versioni.
+The first 17 bytes are the same in both versions.
 
-| Posizione | Byte | Campo | Valori |
+| Offset | Bytes | Field | Values |
 |---|---|---|---|
-| 0 | 4 | Firma | `0x50465231`. Nel file si legge `31 52 46 50` |
-| 4 | 1 | Versione | 1 o 2 |
-| 5 | 2 | Lunghezza dell'header | 21 o 32, secondo la versione |
-| 7 | 2 | Larghezza | in pixel, nell'ordine nativo del pannello |
-| 9 | 2 | Altezza | come sopra |
-| 11 | 1 | Rotazione | da 0 a 3, vedi sotto |
-| 12 | 1 | Colori | 0 = bianco e nero, 1 = 6 colori |
-| 13 | 4 | Lunghezza dei pixel | in byte |
+| 0 | 4 | Signature | `0x50465231`. The file contains `31 52 46 50` |
+| 4 | 1 | Version | 1 or 2 |
+| 5 | 2 | Header length | 21 or 32, depending on the version |
+| 7 | 2 | Width | in pixels, in the panel's native order |
+| 9 | 2 | Height | as above |
+| 11 | 1 | Rotation | 0 to 3, see below |
+| 12 | 1 | Colors | 0 = black and white, 1 = 6 colors |
+| 13 | 4 | Pixel data length | in bytes |
 
-**Versione 1:** al byte 17 c'è il CRC32 dei primi 17 byte, poi iniziano i pixel.
+**Version 1:** byte 17 starts the CRC32 of the first 17 bytes, followed by the pixels.
 
-**Versione 2:**
+**Version 2:**
 
-| Posizione | Byte | Campo | Valori |
+| Offset | Bytes | Field | Values |
 |---|---|---|---|
-| 17 | 1 | Formato dei pixel | 0 = 1 bit, 1 = 4 bit. Deve corrispondere al campo Colori |
-| 18 | 1 | Flag | riservato: si scrive 0, chi legge lo ignora |
-| 19 | 9 | Riservati | come sopra |
-| 28 | 4 | CRC32 dell'header | calcolato sui byte da 0 a 27 |
+| 17 | 1 | Pixel format | 0 = 1 bit, 1 = 4 bits. Must match the Colors field |
+| 18 | 1 | Flags | reserved: written as 0, ignored by readers |
+| 19 | 9 | Reserved | as above |
+| 28 | 4 | Header CRC32 | computed on bytes 0 to 27 |
 
-Esempio, un file 800x480 a 6 colori:
+Example, an 800x480 file with 6 colors:
 
 ```
 31 52 46 50  02  20 00  20 03  e0 01  00  01  00 ee 02 00  01  00  00 00 00 00 00 00 00 00 00  1a 5a 2b a3
-firma        v2  32     800    480    rot col 192000       fmt flg riservati                   CRC32
+signature    v2  32     800    480    rot col 192000       fmt flg reserved                    CRC32
 ```
 
-## Rotazione
+## Rotation
 
-I pixel sono sempre nell'ordine di scansione del pannello, quindi per mostrare la foto non serve ruotare nulla. La rotazione dice come è girata la cornice per chi guarda, in quarti di giro e con la convenzione di `setRotation()` di Adafruit GFX. Serve per disegnare scritte e icone nel verso giusto e per l'anteprima sul computer.
+Pixels are always in the scan order of the panel, so showing the photo needs no rotation. This field tells how the frame is turned for the viewer, in quarter turns and with the convention of Adafruit GFX `setRotation()`. It is used to draw texts and icons the right way up and to preview the photo on a computer.
 
-## Pixel
+## Pixels
 
-Le righe vanno dall'alto in basso, i pixel da sinistra a destra. Ogni riga della versione 2 inizia con un byte nuovo.
+Rows go from top to bottom, pixels from left to right. In version 2 every row starts on a new byte.
 
-- **6 colori, versione 2:** due pixel per byte, il primo nei 4 bit alti.
-- **Bianco e nero, versione 2:** otto pixel per byte, il primo nel bit più alto. 1 = bianco.
-- **Versione 1:** un pixel per byte, anche in bianco e nero.
+- **6 colors, version 2:** two pixels per byte, the first one in the high 4 bits.
+- **Black and white, version 2:** eight pixels per byte, the first one in the highest bit. 1 = white.
+- **Version 1:** one pixel per byte, in black and white too.
 
-| Colore | Versione 2 | Versione 1 |
+| Color | Version 2 | Version 1 |
 |---|---|---|
-| Nero | 0 | `0x00` |
-| Bianco | 1 | `0xFF` |
-| Giallo | 2 | `0xFC` |
-| Rosso | 3 | `0xE0` |
-| Blu | 5 | `0x03` |
-| Verde | 6 | `0x1C` |
+| Black | 0 | `0x00` |
+| White | 1 | `0xFF` |
+| Yellow | 2 | `0xFC` |
+| Red | 3 | `0xE0` |
+| Blue | 5 | `0x03` |
+| Green | 6 | `0x1C` |
 
-I codici della versione 2 sono quelli che i pannelli Spectra 6 ricevono così come sono. Gli altri valori non sono validi.
+The version 2 codes are the ones Spectra 6 panels receive as they are. Any other value is invalid.
 
 ## CRC32
 
-È quello comune di zlib, PNG e ZIP (in Python `zlib.crc32`). Il testo `123456789` dà `0xCBF43926`. Il CRC finale copre tutti i pixel, senza l'header.
+It is the common one used by zlib, PNG and ZIP (`zlib.crc32` in Python). The text `123456789` gives `0xCBF43926`. The final CRC covers all the pixels, without the header.
 
-## Controlli in lettura
+## Checks when reading
 
-Un file si rifiuta se:
+A file is rejected if:
 
-- la firma, la versione o la lunghezza dell'header non sono quelle previste;
-- uno dei due CRC non torna;
-- la lunghezza dei pixel non corrisponde a dimensioni e colori;
-- la rotazione è maggiore di 3 o un pixel ha un valore non valido;
-- il file finisce prima del previsto;
-- dimensioni o colori non sono quelli del pannello collegato. Questo controllo lo fa la cornice, non l'anteprima.
+- the signature, the version or the header length is not the expected one;
+- one of the two CRCs does not match;
+- the pixel data length does not match size and colors;
+- the rotation is greater than 3 or a pixel has an invalid value;
+- the file ends too early;
+- size or colors are not those of the connected panel. The frame makes this check, the preview does not.
 
-I byte in più dopo la fine si ignorano. L'header va controllato prima di usare le sue dimensioni per riservare memoria.
+Extra bytes after the end are ignored. Check the header before using its size to allocate memory.
 
-Per controllare un file dal computer:
+To check a file on a computer:
 
 ```bash
-photoframe validate foto.pfr1
-photoframe preview foto.pfr1 --output foto.png
+photoframe validate photo.pfr1
+photoframe preview photo.pfr1 --output photo.png
 ```

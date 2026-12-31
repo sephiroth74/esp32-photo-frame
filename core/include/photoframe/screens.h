@@ -1,4 +1,4 @@
-// Le schermate della cornice, disegnate con lo stesso codice sulla board e nel simulatore.
+// The screens of the frame, drawn by the same code on the board and in the simulator.
 #pragma once
 #include "photoframe/canvas.h"
 #include "photoframe/flow.h"
@@ -6,53 +6,53 @@
 namespace pf {
 
 struct Date {
-  int year = 0, month = 0, day = 0, weekday = 0; // month 1-12, 0 = sconosciuta; weekday 0 = domenica
+  int year = 0, month = 0, day = 0, weekday = 0; // month 1-12, 0 = unknown; weekday 0 = Sunday
 };
 
-// La barra in alto. Vale per il momento in cui la schermata viene disegnata.
+// The bar at the top. It describes the moment when the screen is drawn.
 struct StatusBar {
-  Date date; // month 0 = orologio non ancora impostato
+  Date date; // month 0 = clock not set yet
   int hour = 0, minute = 0;
-  int wifi = -1;    // tacche da 1 a 3; 0 = WiFi di casa irraggiungibile; -1 = non configurato o spento
-  int battery = -1; // percentuale; -1 = sconosciuta
+  int wifi = -1;    // bars from 1 to 3; 0 = home WiFi unreachable; -1 = not configured or off
+  int battery = -1; // percentage; -1 = unknown
   bool usb = false;
-  uint8_t badges = 0; // altri problemi in corso, combinazione di Badge
+  uint8_t badges = 0; // other current problems, combination of Badge
 };
 
 struct ScreenContent {
   StatusBar status;
-  const char *locale = nullptr;    // nullptr = l'unica lingua del firmware
-  const char *button = "NEXT";     // nome stampato sul pulsante
-  Link link = Link::Home;          // per Connect e NoPhotos
-  const char *network = "";        // rete creata dalla cornice
+  const char *locale = nullptr;    // nullptr = the only language in the firmware
+  const char *button = "NEXT";     // name printed on the button
+  Link link = Link::Home;          // for Connect and NoPhotos
+  const char *network = "";        // network created by the frame
   const char *password = "";
-  const char *url = "";            // indirizzo con il codice, finisce nel QR
-  const char *address = "";        // indirizzo da leggere: photoframe.local, oppure 192.168.4.1 sulla rete della cornice
-  const char *home_network = "";   // WiFi di casa a cui è collegata
-  const char *code = "";           // sei cifre
-  int until_hour = -1, until_minute = 0; // ora di chiusura; -1 = orologio non ancora impostato
+  const char *url = "";            // address with the code, goes into the QR
+  const char *address = "";        // address to read: photoframe.local, or 192.168.4.1 on the frame's network
+  const char *home_network = "";   // home WiFi the frame is connected to
+  const char *code = "";           // six digits
+  int until_hour = -1, until_minute = 0; // closing time; -1 = clock not set yet
   int minutes = Flow::kIdleSeconds / 60;
-  bool card = true;                // la cornice ha il lettore SD
+  bool card = true;                // the frame has an SD slot
   Problem problem = Problem::Internal;
 };
 
-// Disegna una schermata (non Photo) su un frame già creato. Restituisce false se qualcosa non ci sta.
+// Draws a screen (not Photo) on an existing frame. Returns false if something does not fit.
 bool draw_screen(Screen screen, const ScreenContent &content, const Panel &panel, uint8_t rotation, Frame &frame);
 
-// Icone nell'angolo in basso a destra della foto. badges = combinazione di Badge. Restituisce la larghezza occupata.
+// Icons in the bottom right corner of the photo. badges = combination of Badge. Returns the width used.
 int draw_badges(uint8_t badges, const Panel &panel, uint8_t rotation, Frame &frame);
 
-// Testi sopra la foto. Sono impostazioni: di partenza c'è solo draw_badges().
+// Texts over the photo. They are settings: by default there is only draw_badges().
 struct PhotoOverlay {
   const char *locale = nullptr;
-  bool bar = false; // barra di stato; contiene già le icone dei problemi
+  bool bar = false; // status bar; it already contains the problem icons
   StatusBar status;
-  const char *name = ""; // nome della foto, vuoto = niente
-  Date taken;            // data dello scatto, year 0 = niente
+  const char *name = ""; // name of the photo, empty = nothing
+  Date taken;            // date taken, year 0 = nothing
 };
 bool draw_photo_overlay(const PhotoOverlay &overlay, const Panel &panel, uint8_t rotation, Frame &frame);
 
-// Contenuto del QR per collegarsi a una rete WiFi.
+// Content of the QR code to join a WiFi network.
 void wifi_qr(const char *network, const char *password, char *out, size_t size);
 
 } // namespace pf

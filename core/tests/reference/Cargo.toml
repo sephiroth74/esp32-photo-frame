@@ -4,7 +4,7 @@ version = "0.0.0"
 edition = "2021"
 publish = false
 
-# Genera i dati di riferimento con il vecchio codice Rust, che sta nel branch main (vedi README.md).
+# Generates the reference data with the old Rust code, which lives on the main branch (see README.md).
 [dependencies]
 photoframe-lib = { path = "/tmp/photoframe-main/rust/photoframe_lib" }
 image = "0.25"

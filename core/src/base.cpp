@@ -6,9 +6,9 @@ namespace pf {
 
 static AllocFn g_alloc = nullptr;
 static FreeFn g_free = nullptr;
-static std::atomic<size_t> g_in_use{0}, g_peak{0}; // sul computer si convertono più foto insieme
+static std::atomic<size_t> g_in_use{0}, g_peak{0}; // a computer converts several photos at once
 
-// La dimensione è salvata davanti al blocco; 16 byte conservano l'allineamento.
+// The size is stored in front of the block; 16 bytes keep the alignment.
 static constexpr size_t kPrefix = 16;
 
 void set_allocator(AllocFn alloc, FreeFn free) {

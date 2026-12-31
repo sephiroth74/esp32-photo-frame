@@ -1,27 +1,27 @@
 #include "commands.h"
 #include <iostream>
 
-static const char kUsage[] = R"(Uso: photoframe COMANDO [opzioni]
+static const char kUsage[] = R"(Usage: photoframe COMMAND [options]
 
-  convert    Converte foto e cartelle di foto in .pfr1, pronte per la cornice
-             FOTO...  --output CARTELLA  --panel ...  --orientation portrait|landscape
-             --opposite pair|whole|crop   foto girate nel verso opposto alla cornice: in coppia
-                                          (predefinito), intere con i bordi bianchi, ritagliate
-             --faces yes|no               non taglia i volti (solo macOS, predefinito yes)
+  convert    Converts photos and folders of photos to .pfr1, ready for the frame
+             PHOTO...  --output FOLDER  --panel ...  --orientation portrait|landscape
+             --opposite pair|whole|crop   photos turned the other way from the frame: in pairs
+                                          (default), whole with white borders, cropped
+             --faces yes|no               does not cut off faces (macOS only, default yes)
              --dither floyd-steinberg|atkinson|stucki|jarvis|ordered  --strength 0-2
-             --palette ideal|measured     colori puri o quelli reali del pannello, se noti
+             --palette ideal|measured     pure colors, or the real ones of the panel if known
              --brightness 1  --contrast 1  --saturation 1
-             --preview yes                salva anche un PNG  --jobs N  foto insieme
+             --preview yes                also saves a PNG  --jobs N  photos at the same time
 
-  validate   Controlla file .pfr1 (anche quelli della versione 1)
+  validate   Checks .pfr1 files (version 1 too)
              FILE...
 
-  preview    PNG di un file .pfr1
+  preview    PNG of a .pfr1 file
              FILE  --output FILE.png
 
-  screens    PNG di tutte le schermate della cornice
-             --panel GDEP073E01|GDEB0709E01|GDEY075T7  --locale it|en
-             --orientation portrait|landscape  --output CARTELLA
+  screens    PNG of every screen of the frame
+             --panel GDEP073E01|GDEB0709E01|GDEY075T7  --locale en|it
+             --orientation portrait|landscape  --output FOLDER
 )";
 
 int main(int argc, char **argv) {
@@ -38,7 +38,7 @@ int main(int argc, char **argv) {
     } else if (i + 1 < argc) {
       args.options[arg.substr(2)] = argv[++i];
     } else {
-      std::cerr << "Manca il valore di " << arg << "\n";
+      std::cerr << "Missing value for " << arg << "\n";
       return 2;
     }
   }

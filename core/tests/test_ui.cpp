@@ -1,4 +1,4 @@
-// Le schermate su tutti i pannelli, nelle due lingue e in tutte le rotazioni: niente deve uscire dai bordi.
+// The screens on every panel, in both languages and in every rotation: nothing may go past the edges.
 #include "pf_strings.h"
 #include "photoframe/screens.h"
 #include "test_util.h"
@@ -13,11 +13,11 @@ static ScreenContent sample(const char *locale, Link link) {
   c.password = "k7m2-p9xd";
   c.url = "http://192.168.100.187/?c=482913";
   c.address = link == Link::Home ? "photoframe-a7.local" : "192.168.4.1";
-  c.home_network = "Fibra-Casa-Bianchi-5GHz-Ospiti99"; // 32 caratteri, il massimo per una rete WiFi
+  c.home_network = "Fibra-Casa-Bianchi-5GHz-Ospiti99"; // 32 characters, the maximum for a WiFi network
   c.code = "482913";
   c.until_hour = 12;
   c.until_minute = 58;
-  c.status.date = {2026, 5, 28, 3}; // il caso più largo: tutte le icone, cavo collegato, batteria a tre cifre
+  c.status.date = {2026, 5, 28, 3}; // the widest case: all the icons, cable plugged in, three-digit battery
   c.status.hour = 12;
   c.status.minute = 48;
   c.status.wifi = link == Link::Home ? 2 : 0;
@@ -31,9 +31,9 @@ static void check(const ScreenContent &c, Screen screen, const Panel &panel, uin
   Frame frame;
   CHECK(frame.create(panel) == Status::Ok);
   const bool ok = draw_screen(screen, c, panel, rotation, frame);
-  CHECK_MSG(ok, "%s %s schermata %d, problema %d, rete %d, rotazione %d", panel.id, c.locale, int(screen), int(c.problem),
+  CHECK_MSG(ok, "%s %s screen %d, problem %d, network %d, rotation %d", panel.id, c.locale, int(screen), int(c.problem),
             int(c.link), rotation);
-  // Bordo di sicurezza: la cornice di legno copre qualche millimetro.
+  // Safety border: the wooden frame covers a few millimetres.
   const int edge = panel.ppi * 30 / 254;
   int dirty = 0, inked = 0;
   for (int y = 0; y < frame.height(); y++)
@@ -42,12 +42,12 @@ static void check(const ScreenContent &c, Screen screen, const Panel &panel, uin
         inked++;
         dirty += x < edge || y < edge || x >= frame.width() - edge || y >= frame.height() - edge;
       }
-  CHECK_MSG(dirty == 0 && inked > 1000, "%d pixel sul bordo, %d in tutto", dirty, inked);
+  CHECK_MSG(dirty == 0 && inked > 1000, "%d pixels on the border, %d in total", dirty, inked);
 }
 
 int main() {
   for (size_t p = 0; const Panel *panel = panel_at(p); p++) {
-    // Tutti i caratteri dei testi devono esistere nei font.
+    // Every character of the texts must exist in the fonts.
     const FontSet &fonts = fonts_for(panel->ppi);
     for (const char *locale : {"it", "en"})
       for (int i = 0; i < kTextCount; i++)
@@ -56,7 +56,7 @@ int main() {
           for (const Font *font : {fonts.title, fonts.body, fonts.small}) {
             bool found = false;
             font->glyph(c, &found);
-            CHECK_MSG(found, "manca U+%04X", unsigned(c));
+            CHECK_MSG(found, "missing U+%04X", unsigned(c));
           }
         }
     for (const char *locale : {"it", "en"})
@@ -85,7 +85,7 @@ int main() {
       }
   }
 
-  // Testi sulla foto, con un nome troppo lungo e con lettere accentate proprio dove viene tagliato.
+  // Texts over the photo, with a name that is too long and accented letters right where it gets cut.
   for (size_t p = 0; const Panel *panel = panel_at(p); p++)
     for (uint8_t rotation = 0; rotation < 4; rotation++)
       for (const char *name : {"", "Mare", "àèìòùàèìòùàèìòùàèìòùàèìòùàèìòùàèìòùàèìòùàèìòùàèìòùàèìòùàèìòùàèìòùàèìòù"})

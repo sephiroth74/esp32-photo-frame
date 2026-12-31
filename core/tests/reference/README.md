@@ -1,8 +1,8 @@
-# Dati di riferimento
+# Reference data
 
-I file `.bin` e `.rgb` in `core/tests/data` vengono dal codice Rust della versione precedente. I test controllano che il motore C++ dia lo stesso risultato: bit per bit per il dithering, con al massimo un livello di differenza per il ridimensionamento.
+The `.bin` and `.rgb` files in `core/tests/data` come from the Rust code of the previous version. The tests check that the C++ engine gives the same result: bit for bit for dithering, with a difference of at most one level for resizing.
 
-Sono già nel repo: rigenerarli serve solo se cambia l'immagine di prova. Il codice Rust sta nel branch `main`, quindi va estratto in una cartella temporanea:
+They are already in the repo: they only need to be generated again if the test picture changes. The Rust code lives on the `main` branch, so extract it to a temporary folder:
 
 ```bash
 git worktree add /tmp/photoframe-main main
@@ -11,4 +11,4 @@ CARGO_TARGET_DIR=/tmp/photoframe-reference cargo run --release
 git worktree remove /tmp/photoframe-main
 ```
 
-`default-v1.pfr1` è l'immagine predefinita del vecchio firmware: serve a controllare che i file della versione 1 si aprano ancora.
+`default-v1.pfr1` is the default image of the old firmware: it checks that version 1 files still open.

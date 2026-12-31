@@ -1,4 +1,4 @@
-// Motore immagini: confronto con il codice Rust originale, geometria, coppie, memoria.
+// Image engine: comparison with the original Rust code, geometry, pairs, memory.
 #include "test_util.h"
 #include <cmath>
 
@@ -21,7 +21,7 @@ static void collect_rgb(void *context, int y, const uint8_t *rgb) {
 }
 
 static void test_dither_matches_rust() {
-  std::printf("dithering identico al codice Rust\n");
+  std::printf("dithering identical to the Rust code\n");
   const Picture picture = test_picture(160, 96);
   for (Dither method : {Dither::FloydSteinberg, Dither::Atkinson, Dither::Stucki, Dither::Jarvis})
     for (bool color : {true, false})
@@ -39,16 +39,16 @@ static void test_dither_matches_rust() {
         for (size_t i = 0; i < out.data.size() && i / 2 < expected.size(); i++)
           different += out.data[i] != (i & 1 ? expected[i / 2] & 15 : expected[i / 2] >> 4);
 #ifdef PF_DITHER_SQRT
-        CHECK_MSG(different == 0, "%s: %d pixel diversi", name.c_str(), different);
+        CHECK_MSG(different == 0, "%s: %d different pixels", name.c_str(), different);
 #else
-        // Senza la radice cambiano solo i casi di parità: pochi puntini spostati, stessa immagine.
-        CHECK_MSG(different < picture.w * picture.h / 20, "%s: %d pixel diversi", name.c_str(), different);
+        // Without the square root only the ties change: a few dots move, same image.
+        CHECK_MSG(different < picture.w * picture.h / 20, "%s: %d different pixels", name.c_str(), different);
 #endif
       }
 }
 
 static void test_resample_matches_rust() {
-  std::printf("Lanczos3 come il codice Rust\n");
+  std::printf("Lanczos3 like the Rust code\n");
   const struct {
     Size source, target;
     const char *file;
@@ -69,13 +69,13 @@ static void test_resample_matches_rust() {
       worst = d > worst ? d : worst;
       off += d != 0;
     }
-    std::printf("  %dx%d -> %dx%d: differenza massima %d, valori diversi %zu su %zu\n", c.source.w, c.source.h, c.target.w,
+    std::printf("  %dx%d -> %dx%d: largest difference %d, %zu different values out of %zu\n", c.source.w, c.source.h, c.target.w,
                 c.target.h, worst, off, expected.size());
     CHECK(worst <= 1);
   }
 }
 
-// Frazione di pixel bianchi = luce media, per un grigio uniforme.
+// Fraction of white pixels = average light, for a uniform gray.
 static double white_share(Dither method, const Panel &panel, uint8_t gray) {
   const Picture picture = [&] {
     Picture p(200, 120);
@@ -97,32 +97,32 @@ static double white_share(Dither method, const Panel &panel, uint8_t gray) {
 }
 
 static void test_brightness() {
-  std::printf("luminosità media di un grigio al 50%% (attesa 0,216-0,220)\n");
+  std::printf("average light of a 50%% gray (expected 0.216-0.220)\n");
   for (const char *id : {"GDEP073E01", "GDEY075T7"})
     for (int m = 0; m < 5; m++) {
       const double light = white_share(Dither(m), *find_panel(id), 128);
       std::printf("  %s %-16s %.3f\n", id, to_string(Dither(m)), light);
       if (Dither(m) == Dither::Atkinson)
-        CHECK(light > 0.13 && light < 0.216); // più scuro per costruzione
+        CHECK(light > 0.13 && light < 0.216); // darker by design
       else
         CHECK(std::fabs(light - 0.2195) < 0.006);
     }
 }
 
 static void test_geometry() {
-  std::printf("rotazioni ed EXIF\n");
-  // Una foto con i quattro angoli di colore diverso deve apparire dritta in ogni combinazione.
+  std::printf("rotations and EXIF\n");
+  // A photo with four corners of different colors must appear upright in every combination.
   const Panel panel = {"T", "t", 40, 24, 100, ColorMode::SixColor, &kIdealSixColor, nullptr};
-  const uint8_t corner_ink[4] = {kRed, kGreen, kBlue, kYellow}; // alto-sx, alto-dx, basso-sx, basso-dx
+  const uint8_t corner_ink[4] = {kRed, kGreen, kBlue, kYellow}; // top left, top right, bottom left, bottom right
   const uint8_t rgb[7][3] = {{0, 0, 0}, {255, 255, 255}, {255, 255, 0}, {255, 0, 0}, {0, 0, 0}, {0, 0, 255}, {0, 255, 0}};
   for (uint8_t rotation = 0; rotation < 4; rotation++)
     for (uint8_t exif = 1; exif <= 8; exif++) {
       const Size viewer = panel.viewer(rotation);
-      const Size stored = upright_size(viewer, exif); // lo scambio dei lati è simmetrico
+      const Size stored = upright_size(viewer, exif); // swapping the sides is symmetric
       Picture photo(stored.w, stored.h);
       for (int y = 0; y < stored.h; y++)
         for (int x = 0; x < stored.w; x++) {
-          // Definizione EXIF: dove si trova l'angolo (riga 0, colonna 0) salvato nella foto dritta.
+          // EXIF definition: where the stored corner (row 0, column 0) sits in the upright photo.
           const int fx = x * 2 >= stored.w, fy = y * 2 >= stored.h;
           int right = 0, down = 0;
           switch (exif) {
@@ -150,19 +150,19 @@ static void test_geometry() {
       const Point corners[4] = {{0, 0}, {viewer.w - 1, 0}, {0, viewer.h - 1}, {viewer.w - 1, viewer.h - 1}};
       for (int i = 0; i < 4; i++) {
         const Point p = to_native(corners[i], panel.native(), rotation);
-        CHECK_MSG(frame.get(p.x, p.y) == corner_ink[i], "rotazione %d exif %d angolo %d", rotation, exif, i);
+        CHECK_MSG(frame.get(p.x, p.y) == corner_ink[i], "rotation %d exif %d corner %d", rotation, exif, i);
       }
     }
-  // Rotazione 1: l'angolo in alto a sinistra di chi guarda è in alto a destra nel pannello, come in Adafruit_GFX.
+  // Rotation 1: the viewer's top left corner is at the top right of the panel, as in Adafruit_GFX.
   const Point p = to_native({0, 0}, {800, 480}, 1);
   CHECK(p.x == 799 && p.y == 0);
 }
 
 static void test_crop() {
-  std::printf("ritaglio\n");
+  std::printf("crop\n");
   CHECK((cover_crop({4000, 3000}, {800, 480}, {}) == Rect{0, 300, 4000, 2400}));
   CHECK((cover_crop({4000, 3000}, {480, 800}, {}) == Rect{1100, 0, 1800, 3000}));
-  // Un volto in alto a sinistra sposta il ritaglio, che resta dentro la foto.
+  // A face at the top left moves the crop, which stays inside the photo.
   const Rect left = cover_crop({4000, 3000}, {480, 800}, {0.05f, 0.1f, 0.1f, 0.1f});
   CHECK(left.x == 0 && left.w == 1800);
   const Rect right = cover_crop({4000, 3000}, {480, 800}, {0.6f, 0.1f, 0.2f, 0.2f});
@@ -178,7 +178,7 @@ static void test_contain() {
 }
 
 static void test_pairs() {
-  std::printf("foto accoppiate\n");
+  std::printf("paired photos\n");
   CHECK(wants_pair({800, 480}, {3000, 4000}) && !wants_pair({800, 480}, {4000, 3000}));
   CHECK(wants_pair({480, 800}, {4000, 3000}) && !wants_pair({480, 800}, {3000, 3000}));
   for (const char *id : {"GDEP073E01", "GDEB0709E01"})
@@ -188,7 +188,7 @@ static void test_pairs() {
       const Rect a = pair_slot(viewer, 0, 6), b = pair_slot(viewer, 1, 6);
       CHECK(a.w == b.w && a.h == b.h);
       CHECK(viewer.w > viewer.h ? b.x - a.w == 6 && b.x + b.w == viewer.w : b.y - a.h == 6 && b.y + b.h == viewer.h);
-      // Due foto piene di rosso e blu: il divisorio resta bianco e nessuna invade l'altra.
+      // Two photos full of red and blue: the divider stays white and neither photo invades the other.
       Frame frame;
       CHECK(frame.create(panel) == Status::Ok);
       for (int i = 0; i < 2; i++) {
@@ -214,9 +214,9 @@ static void test_pairs() {
 }
 
 static void test_measured_palette() {
-  std::printf("palette misurata\n");
+  std::printf("measured palette\n");
   const Panel &panel = *find_panel("GDEB0709E01");
-  // Bianco e nero puri restano puri, e un grigio medio dà la stessa luce relativa della palette ideale.
+  // Pure black and white stay pure, and a mid gray gives the same relative light as the ideal palette.
   for (int gray : {0, 128, 255}) {
     std::vector<uint8_t> line(120 * 3, uint8_t(gray));
     Collect out{120, {}, {}};
@@ -233,14 +233,14 @@ static void test_measured_palette() {
       CHECK(black == out.data.size());
     if (gray == 255)
       CHECK(white == out.data.size());
-    CHECK(black + white == out.data.size()); // un grigio non deve contenere puntini colorati
-    std::printf("  grigio %d: nero %.0f%%, bianco %.0f%%\n", gray, 100.0 * black / out.data.size(), 100.0 * white / out.data.size());
+    CHECK(black + white == out.data.size()); // a gray must not contain colored dots
+    std::printf("  gray %d: black %.0f%%, white %.0f%%\n", gray, 100.0 * black / out.data.size(), 100.0 * white / out.data.size());
   }
 }
 
-// Media dei colori reali sul pannello contro il colore richiesto, per tinte che il pannello può riprodurre.
+// Average of the real colors on the panel against the requested color, for hues the panel can reproduce.
 static void test_measured_average() {
-  std::printf("colore medio con la palette misurata\n");
+  std::printf("average color with the measured palette\n");
   const Palette &palette = *find_panel("GDEB0709E01")->measured;
   auto linear = [](uint8_t v) { return std::pow(v / 255.0, 2.2); };
   const InkColor black = palette.find(kBlack), white = palette.find(kWhite);
@@ -248,7 +248,7 @@ static void test_measured_average() {
     const uint8_t v[3] = {c.r, c.g, c.b}, lo[3] = {black.r, black.g, black.b}, hi[3] = {white.r, white.g, white.b};
     return (linear(v[k]) - linear(lo[k])) / (linear(hi[k]) - linear(lo[k]));
   };
-  // Miscele di inchiostri (bianco, nero, tinta), quindi sicuramente riproducibili.
+  // Mixes of inks (white, black, hue), so they can certainly be reproduced.
   for (uint8_t ink : {kRed, kYellow, kGreen, kBlue}) {
     uint8_t rgb[3];
     double wanted[3];
@@ -271,13 +271,13 @@ static void test_measured_average() {
         mean += relative(palette.find(out.data[i]), k);
       worst = std::fmax(worst, std::fabs(mean / out.data.size() - wanted[k]));
     }
-    std::printf("  tinta %d: scarto massimo %.3f\n", ink, worst);
+    std::printf("  hue %d: largest deviation %.3f\n", ink, worst);
     CHECK(worst < 0.03);
   }
 }
 
 static void test_extreme_sizes() {
-  std::printf("dimensioni estreme e memoria di picco\n");
+  std::printf("extreme sizes and peak memory\n");
   const Panel &panel = *find_panel("GDEB0709E01");
   for (Size source : {Size{1, 1}, Size{3, 5000}, Size{64, 48}, Size{1201, 1600}, Size{2016, 1512}, Size{4032, 3024}}) {
     memory_reset_peak();
@@ -293,7 +293,7 @@ static void test_extreme_sizes() {
       renderer.push(line.data());
     CHECK_MSG(renderer.complete(), "%dx%d", source.w, source.h);
     const size_t peak = memory_peak() - before;
-    std::printf("  %4dx%-4d -> 1200x1600: picco %.2f MB (frame %.2f MB)\n", source.w, source.h, peak / 1048576.0,
+    std::printf("  %4dx%-4d -> 1200x1600: peak %.2f MB (frame %.2f MB)\n", source.w, source.h, peak / 1048576.0,
                 frame.bytes() / 1048576.0);
     CHECK(peak < 2 * 1048576);
   }

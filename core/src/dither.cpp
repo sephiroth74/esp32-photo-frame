@@ -14,7 +14,7 @@ struct Tap {
 };
 
 struct Kernel {
-  uint8_t depth; // righe successive raggiunte dall'errore
+  uint8_t depth; // following rows reached by the error
   uint8_t count;
   Tap taps[12];
 };
@@ -24,10 +24,10 @@ static constexpr float at(float n) { return n / 8.0f; }
 static constexpr float st(float n) { return n / 42.0f; }
 static constexpr float jj(float n) { return n / 48.0f; }
 
-// Indicizzata da Dither.
+// Indexed by Dither.
 static const Kernel kKernels[] = {
     {1, 4, {{1, 0, fs(7)}, {-1, 1, fs(3)}, {0, 1, fs(5)}, {1, 1, fs(1)}}},
-    // Atkinson propaga 6/8 dell'errore: più contrasto, ombre più scure.
+    // Atkinson propagates 6/8 of the error: more contrast, darker shadows.
     {2, 6, {{1, 0, at(1)}, {2, 0, at(1)}, {-1, 1, at(1)}, {0, 1, at(1)}, {1, 1, at(1)}, {0, 2, at(1)}}},
     {2, 12, {{1, 0, st(8)},  {2, 0, st(4)}, {-2, 1, st(2)}, {-1, 1, st(4)}, {0, 1, st(8)}, {1, 1, st(4)},
              {2, 1, st(2)}, {-2, 2, st(1)}, {-1, 2, st(2)}, {0, 2, st(4)},  {1, 2, st(2)}, {2, 2, st(1)}}},
@@ -61,8 +61,8 @@ Status Ditherer::begin(int width, int height, const Palette &palette, const Opti
   pushed_ = done_ = 0;
   depth_ = options.method == Dither::Ordered ? 0 : kKernels[size_t(options.method)].depth;
 
-  // I colori vengono riferiti al bianco e al nero del pannello: così una foto usa tutta la gamma disponibile.
-  // Con la palette ideale la trasformazione non cambia nulla.
+  // Colors are scaled to the panel's white and black, so a photo uses the whole available range.
+  // With the ideal palette the transformation changes nothing.
   colors_ = palette.count;
   const InkColor &black = palette.find(kBlack), &white = palette.find(kWhite);
   const float lo[3] = {kGamma[black.r], kGamma[black.g], kGamma[black.b]};
@@ -94,16 +94,16 @@ void Ditherer::load(const uint8_t *rgb, float *out) const {
 }
 
 int Ditherer::nearest(const float *color) const {
-  // L'inchiostro si sceglie sui colori puri, l'errore si calcola su quelli reali. Scegliendo sui colori reali un
-  // grigio verrebbe fatto di puntini verdi e blu, più vicini del nero ma ben visibili.
-  // Troncare a intero riproduce il motore Rust originale.
+  // The ink is chosen on the pure colors, the error is computed on the real ones. Choosing on the real colors would
+  // render a gray with green and blue dots, closer than black but clearly visible.
+  // Truncating to integers reproduces the original Rust engine.
   const float r = float(int(color[0])), g = float(int(color[1])), b = float(int(color[2]));
   int best = 0;
   float best_distance = 1e30f;
   for (int i = 0; i < colors_; i++) {
     const float dr = r - pure_[i][0], dg = g - pure_[i][1], db = b - pure_[i][2];
     float distance = dr * dr * 0.3f + dg * dg * 0.59f + db * db * 0.11f;
-#ifdef PF_DITHER_SQRT // solo per il test di equivalenza: arrotondando, la radice crea qualche parità in più
+#ifdef PF_DITHER_SQRT // only for the equivalence test: rounding makes the square root create a few more ties
     distance = sqrtf(distance);
 #endif
     if (distance < best_distance) {
@@ -140,12 +140,12 @@ void Ditherer::diffuse(int y) {
 }
 
 void Ditherer::ordered(const uint8_t *rgb) {
-  // Matrice di Bayer 8x8, applicata in luce lineare: il motore originale non lo faceva e schiariva troppo.
+  // 8x8 Bayer matrix, applied in linear light: the original engine did not do so and made images too light.
   static const uint8_t bayer[8][8] = {
       {0, 48, 12, 60, 3, 51, 15, 63}, {32, 16, 44, 28, 35, 19, 47, 31}, {8, 56, 4, 52, 11, 59, 7, 55},
       {40, 24, 36, 20, 43, 27, 39, 23}, {2, 50, 14, 62, 1, 49, 13, 61}, {34, 18, 46, 30, 33, 17, 45, 29},
       {10, 58, 6, 54, 9, 57, 5, 53}, {42, 26, 38, 22, 41, 25, 37, 21}};
-  // Ogni canale diventa 0 o 1; ciano e magenta non esistono e vanno al colore più vicino, verde e rosso.
+  // Each channel becomes 0 or 1; cyan and magenta do not exist and go to the closest color, green and red.
   static const uint8_t corners[8] = {kBlack, kBlue, kGreen, kGreen, kRed, kRed, kYellow, kWhite};
   const uint8_t *line = bayer[done_ & 7];
   for (int x = 0; x < width_; x++) {

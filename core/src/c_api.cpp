@@ -9,7 +9,7 @@ using namespace pf;
 struct pf_image {
   const Panel *panel;
   uint8_t rotation;
-  int width; // della foto in arrivo
+  int width; // of the incoming photo
   Frame frame;
   Renderer renderer;
   Buffer<uint8_t> row, out;
@@ -61,7 +61,7 @@ int pf_image_rows(pf_image *image, const uint8_t *pixels, int rows, int channels
     return int(Status::BadArgument);
   for (int y = 0; y < rows; y++, pixels += size_t(image->width) * channels) {
     const uint8_t *rgb = pixels;
-    if (channels == 4) { // le parti trasparenti diventano bianche, come la carta
+    if (channels == 4) { // transparent parts become white, like paper
       uint8_t *out = image->row.data();
       for (int x = 0; x < image->width; x++) {
         const uint8_t *p = pixels + size_t(x) * 4;

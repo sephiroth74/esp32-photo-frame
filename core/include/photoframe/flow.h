@@ -1,11 +1,11 @@
-// Comportamento della cornice: pulsante, schermate, tempi. Nessun codice hardware, così si prova sul computer.
-// La descrizione per chi usa la cornice è in docs/DEVICE_UX.md.
+// Behaviour of the frame: button, screens, timing. No hardware code, so it can be tested on a computer.
+// The description for people who use the frame is in docs/DEVICE_UX.md.
 #pragma once
 #include <cstdint>
 
 namespace pf {
 
-// --- Pulsante ---------------------------------------------------------------------------------------------------
+// --- Button -----------------------------------------------------------------------------------------------------
 
 enum class Gesture : uint8_t { None, Short, Long, Reset };
 enum class Led : uint8_t { Off, White, Blue, RedBlink, Red };
@@ -14,14 +14,14 @@ constexpr uint32_t kLongPressMs = 3000;
 constexpr uint32_t kCancelPressMs = 10000;
 constexpr uint32_t kResetPressMs = 20000;
 constexpr uint32_t kDebounceMs = 30;
-constexpr uint32_t kFlashMs = 150; // lampo che conferma la pressione
+constexpr uint32_t kFlashMs = 150; // flash that confirms the press
 
-// Riconosce i gesti da quanto resta premuto. Dopo un risveglio da pulsante si chiama press() con l'istante del risveglio.
+// Recognises gestures from how long the button is held. After a button wake-up call press() with the wake-up time.
 class Button {
 public:
   void press(uint32_t now_ms);
-  Gesture release(uint32_t now_ms); // Short o Long; None se troppo breve o annullato
-  Gesture poll(uint32_t now_ms);    // Reset, una volta sola, allo scadere dei 20 secondi: apre la schermata di conferma
+  Gesture release(uint32_t now_ms); // Short or Long; None if too short or cancelled
+  Gesture poll(uint32_t now_ms);    // Reset, only once, when the 20 seconds are up: opens the confirmation screen
   Led led(uint32_t now_ms) const;
   bool pressed() const { return pressed_; }
 
@@ -30,7 +30,7 @@ private:
   bool pressed_ = false, fired_ = false;
 };
 
-// --- Schermate --------------------------------------------------------------------------------------------------
+// --- Screens ----------------------------------------------------------------------------------------------------
 
 enum class Screen : uint8_t { None, Welcome, Photo, Connect, NoPhotos, Problem, Battery, ConfirmReset };
 
@@ -50,50 +50,50 @@ enum Badge : uint8_t { kBadgeBattery = 1, kBadgeWifi = 2, kBadgeDrive = 4, kBadg
 
 enum class BatteryLevel : uint8_t { Ok, Low, Empty };
 
-enum class Boot : uint8_t { PowerOn, Timer, Button, Crash }; // PowerOn anche dopo RST; Crash anche se manca corrente
+enum class Boot : uint8_t { PowerOn, Timer, Button, Crash }; // PowerOn also after RST; Crash also after a power cut
 
-// Come raggiungere la cornice: rete di casa, rete creata dalla cornice, o rete della cornice perché quella di casa manca.
+// How to reach the frame: home network, network created by the frame, or the frame's network because home is missing.
 enum class Link : uint8_t { Home, Hotspot, HotspotHomeLost };
 
 struct FlowConfig {
   uint32_t interval_s = 4 * 3600;
   bool night = true;
-  uint16_t night_start = 23 * 60, night_end = 7 * 60; // minuti dalla mezzanotte
+  uint16_t night_start = 23 * 60, night_end = 7 * 60; // minutes since midnight
 };
 
-// Secondi al prossimo cambio di foto; di notte si aspetta il mattino. minute_of_day < 0 = ora sconosciuta.
+// Seconds to the next photo change; at night it waits for the morning. minute_of_day < 0 = unknown time.
 uint32_t seconds_to_next_photo(const FlowConfig &config, int minute_of_day);
 
-// Quello che la cornice deve fare. Il firmware esegue i comandi in ordine e risponde con gli eventi.
+// What the frame must do. The firmware runs the commands in order and answers with events.
 enum class Command : uint8_t {
-  ShowNextPhoto, // carica e disegna; poi drawn(), photo_failed() o source_unreachable()
+  ShowNextPhoto, // load and draw; then drawn(), photo_failed() or source_unreachable()
   ShowSamePhoto,
-  DrawWelcome, // questi rispondono tutti con drawn()
+  DrawWelcome, // all of these answer with drawn()
   DrawConnect,
   DrawNoPhotos,
   DrawProblem,
   DrawBattery,
   DrawConfirmReset,
-  JoinHome,     // risponde home_joined() o home_failed()
-  StartHotspot, // crea la rete della cornice
+  JoinHome,     // answers home_joined() or home_failed()
+  StartHotspot, // creates the frame's own network
   StopNetwork,
-  SignalOk,     // lampo blu: gesto accettato, ma sul display non cambia nulla
-  SignalFailure, // tre lampi rossi: ho riprovato e non è cambiato nulla, oppure adesso non posso
-  FactoryReset, // elimina tutto e riavvia
-  Sleep,        // sleep_seconds(); 0 = finché non si preme il pulsante
+  SignalOk,     // blue flash: gesture accepted, but nothing changes on the display
+  SignalFailure, // three red flashes: tried again and nothing changed, or not possible right now
+  FactoryReset, // erase everything and restart
+  Sleep,        // sleep_seconds(); 0 = until the button is pressed
 };
 
-// Va salvato durante il sonno e in memoria permanente: dopo RST la memoria del sonno è persa.
+// Must be kept during sleep and in permanent memory: after RST the sleep memory is lost.
 struct FlowState {
-  Screen shown = Screen::None; // cosa c'è sul display
+  Screen shown = Screen::None; // what is on the display
   Problem problem = Problem::None;
-  bool configured = false; // configurazione iniziale completata
-  bool home_wifi = false;  // false = si usa senza WiFi di casa
-  uint8_t failures = 0;    // tentativi di fila senza raggiungere la sorgente
-  Problem failing = Problem::None; // perché
-  bool has_photo = false;          // c'è una foto corrente a cui tornare
-  Link shown_link = Link::Home; // rete indicata dalla schermata sul display
-  uint8_t crashes = 0;          // riavvii anomali di fila, senza riuscire a disegnare nulla
+  bool configured = false; // initial setup completed
+  bool home_wifi = false;  // false = used without home WiFi
+  uint8_t failures = 0;    // attempts in a row without reaching the source
+  Problem failing = Problem::None; // why
+  bool has_photo = false;          // there is a current photo to go back to
+  Link shown_link = Link::Home; // network shown by the screen on the display
+  uint8_t crashes = 0;          // abnormal restarts in a row without managing to draw anything
 };
 
 class Flow {
@@ -101,41 +101,41 @@ public:
   using State = FlowState;
 
   static constexpr uint32_t kIdleSeconds = 10 * 60;
-  static constexpr uint32_t kConfirmSeconds = 2 * 60; // poi il reset completo si annulla da solo
+  static constexpr uint32_t kConfirmSeconds = 2 * 60; // then the full reset cancels itself
   static constexpr uint32_t kProblemRetrySeconds = 3600;
   static constexpr uint32_t kBatteryRetrySeconds = 6 * 3600;
-  static constexpr uint32_t kJoinRetrySeconds = 5 * 60; // via USB, se il WiFi di casa non risponde
+  static constexpr uint32_t kJoinRetrySeconds = 5 * 60; // on USB power, if the home WiFi does not answer
   static constexpr uint8_t kFailuresBeforeBadge = 3;
   static constexpr uint8_t kCrashesBeforeProblem = 3;
 
   explicit Flow(const State &state = {}, const FlowConfig &config = {}) : state_(state), config_(config) {}
 
-  // Eventi. now_s è un orologio che non torna indietro. Lasciando il pulsante si chiama sempre gesture(), anche con None:
-  // dopo un risveglio è quello che permette di tornare a dormire.
+  // Events. now_s is a clock that never goes back. Releasing the button always calls gesture(), even with None:
+  // after a wake-up, that is what allows going back to sleep.
   void boot(Boot cause, BatteryLevel battery, bool usb, uint32_t now_s);
   void gesture(Gesture gesture, uint32_t now_s);
   void drawn(uint32_t now_s);
-  void photo_failed(Problem problem, uint32_t now_s); // None = non ci sono foto
+  void photo_failed(Problem problem, uint32_t now_s); // None = there are no photos
   void source_unreachable(Problem problem, uint32_t now_s);
   void source_ok() { state_.failures = 0; }
-  void display_failed(uint32_t now_s); // il pannello non risponde
-  // same_address: l'indirizzo è quello già scritto sul display.
+  void display_failed(uint32_t now_s); // the panel does not respond
+  // same_address: the address is the one already on the display.
   void home_joined(uint32_t now_s, bool same_address = false);
   void home_failed(uint32_t now_s);
-  void network_lost(uint32_t now_s); // la rete era attiva ed è caduta
-  void setup_done(bool home_wifi, uint32_t now_s); // configurazione completata dal telefono
-  void close_requested(uint32_t now_s);            // "Fine" dal telefono
+  void network_lost(uint32_t now_s); // the network was up and went down
+  void setup_done(bool home_wifi, uint32_t now_s); // setup completed from the phone
+  void close_requested(uint32_t now_s);            // "Done" from the phone
   void photos_added(uint32_t now_s);
-  void photo_chosen(uint32_t now_s); // "Mostra ora": la foto corrente è già quella scelta
+  void photo_chosen(uint32_t now_s); // "Show now": the current photo is already the chosen one
   void activity(uint32_t now_s) { last_activity_ = now_s; }
   void upload(bool active, uint32_t now_s);
   void battery(BatteryLevel level, uint32_t now_s);
   void usb(bool connected, uint32_t now_s);
   void tick(uint32_t now_s);
-  void clock(int minute_of_day) { minute_of_day_ = minute_of_day; } // da chiamare prima degli altri eventi
+  void clock(int minute_of_day) { minute_of_day_ = minute_of_day; } // call this before any other event
   void configure(const FlowConfig &config, uint32_t now_s);
 
-  // Prossimo comando; false se non c'è altro da fare per ora.
+  // Next command; false if there is nothing else to do for now.
   bool next(Command &command);
 
   const State &state() const { return state_; }
@@ -169,18 +169,18 @@ private:
   FlowConfig config_;
   BatteryLevel battery_ = BatteryLevel::Ok;
   bool usb_ = false, uploading_ = false, network_ = false, joining_ = false;
-  Screen drawing_ = Screen::None; // refresh in corso
-  Screen waiting_ = Screen::None; // schermata da aprire quando la rete risponde
+  Screen drawing_ = Screen::None; // refresh in progress
+  Screen waiting_ = Screen::None; // screen to open when the network answers
   Gesture queued_ = Gesture::None;
   Link link_ = Link::Home;
   int minute_of_day_ = -1;
   uint32_t last_activity_ = 0, photo_since_ = 0, photo_wait_ = 0, sleep_seconds_ = 0, retry_join_at_ = 0;
   bool asleep_ = false;
-  bool asked_ = false;      // l'ultima azione viene da un gesto: chi l'ha fatto aspetta una risposta
+  bool asked_ = false;      // the last action comes from a gesture: whoever made it expects an answer
   bool new_address_ = false;
-  bool session_ = false;    // qualcuno sta usando la cornice dal telefono: non si dorme finché non finisce
-  bool awaiting_gesture_ = false; // svegliata dal pulsante, che è ancora premuto
-  // Richieste arrivate mentre la cornice era occupata.
+  bool session_ = false;    // someone is using the frame from the phone: no sleep until they are done
+  bool awaiting_gesture_ = false; // woken by the button, which is still held
+  // Requests that arrived while the frame was busy.
   bool new_photos_ = false, chosen_ = false, closing_ = false, setup_pending_ = false;
 
   static constexpr int kQueue = 8;

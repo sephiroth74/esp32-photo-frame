@@ -18,10 +18,10 @@ An open-source digital photo frame with a low-power e-paper display and an ESP32
 
 | Part | Status |
 | --- | --- |
-| Image engine: crop, resize, dithering, [`.pfr1` files](docs/PFR_FORMAT.md) (in Italian) | Ready, tested on macOS and in WebAssembly |
-| Frame screens and button behaviour | Ready, simulated on a computer ([description, in Italian](docs/DEVICE_UX.md)) |
+| Image engine: crop, resize, dithering, [`.pfr1` files](docs/PFR_FORMAT.md) | Ready, tested on macOS and in WebAssembly |
+| Frame screens and button behaviour | Ready, simulated on a computer ([description](docs/DEVICE_UX.md)) |
 | Command line tool | Ready, tested on macOS |
-| Firmware | Not started |
+| Firmware | Started: a [speed test](firmware/src/bench) for the ProS3-D |
 | Web interface served by the frame | Not started |
 | Google Drive | Not started |
 | Desktop app: macOS first, then Windows and Linux | Not started |
@@ -40,7 +40,7 @@ The image engine supports all three. The display drivers will come with the firm
 
 It converts photos for the frame, checks and previews `.pfr1` files, and draws every screen of the frame as a PNG.
 
-You need CMake, Ninja, a C++17 compiler, and Python 3 with [Pillow](https://python-pillow.org).
+You need CMake, Ninja, a C++20 compiler, and Python 3 with [Pillow](https://python-pillow.org).
 
 ```bash
 cmake -G Ninja -S cli -B build/cli -DCMAKE_BUILD_TYPE=Release
@@ -70,8 +70,9 @@ Before you install different firmware on a board, save a copy of what is on it w
 
 ## Project structure
 
-- [`core/`](core): image engine, frame screens and button logic, in C++17 without Arduino
+- [`core/`](core): image engine, frame screens and button logic, in C++20 without Arduino
 - [`cli/`](cli): command line tool
+- [`firmware/`](firmware): ESP32-S3 firmware (PlatformIO)
 - [`i18n/`](i18n): English and Italian texts
 - [`docs/`](docs): frame behaviour, file format, assembly guide, schematics
 - [`assets/`](assets): case, KiCad project, pictures

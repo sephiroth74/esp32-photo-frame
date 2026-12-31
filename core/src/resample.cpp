@@ -6,8 +6,8 @@ namespace pf {
 
 static constexpr float kSupport = 3.0f;
 
-// sin(pi x) con un polinomio in doppia precisione: stesso risultato su Mac, browser e board,
-// cosa che le librerie matematiche non garantiscono.
+// sin(pi x) with a double precision polynomial: same result on Mac, browser and board,
+// which math libraries do not guarantee.
 static double sin_pi(double x) {
   const double n = std::floor(x + 0.5);
   const double t = (x - n) * 3.14159265358979323846, t2 = t * t;
@@ -29,7 +29,7 @@ static float lanczos3(float v) {
   return float(3.0 * sin_pi(x) * sin_pi(x / 3.0) / (px * px));
 }
 
-// Finestra di campionamento attorno al punto di uscita i, con gli estremi limitati all'immagine.
+// Sampling window around output point i, with its ends clamped to the image.
 static void span_for(int i, int source, int target, int &first, int &last, float &center, float &scale) {
   const float ratio = float(source) / float(target);
   scale = ratio > 1.0f ? ratio : 1.0f;
@@ -82,8 +82,8 @@ Status Resampler::begin(Size source, Rect crop, Size target, Sink sink, void *co
     w.inverse_sum = 1.0f / sum;
   }
 
-  // Righe da tenere insieme, circa 8 in entrambi i casi: ingrandendo quelle sorgente di una finestra,
-  // riducendo quelle di uscita aperte nello stesso momento.
+  // Rows to keep together, about 8 in both cases: when enlarging, the source rows of one window;
+  // when shrinking, the output rows open at the same time.
   slots_ = 1;
   for (int y = 0, open = 0; y < target.h; y++) {
     while (open < target.h && windows_[open].first < windows_[y].last)

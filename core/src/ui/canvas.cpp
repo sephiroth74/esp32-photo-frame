@@ -6,7 +6,7 @@
 namespace pf {
 
 const Glyph &Font::glyph(uint32_t codepoint, bool *found) const {
-  if (codepoint == 0xA0) // spazio che non va a capo
+  if (codepoint == 0xA0) // non-breaking space
     codepoint = ' ';
   int lo = 0, hi = count - 1, fallback = 0;
   while (lo <= hi) {
@@ -36,7 +36,7 @@ uint32_t next_codepoint(const char *&s) {
   const int extra = c >= 0xF0 ? 3 : (c >= 0xE0 ? 2 : 1);
   uint32_t value = c & (0x3F >> extra);
   for (int i = 1; i <= extra; i++) {
-    if ((byte(i) & 0xC0) != 0x80) { // sequenza interrotta
+    if ((byte(i) & 0xC0) != 0x80) { // interrupted sequence
       s += i;
       return '?';
     }
@@ -54,7 +54,7 @@ int text_width(const char *utf8, const Font &font, int length) {
   return width;
 }
 
-// Prossima riga che sta in width: ne restituisce la lunghezza e sposta text dopo lo spazio.
+// Next line that fits in width: returns its length and moves text past the space.
 static int next_line(const char *&text, const Font &font, int width, bool *fits) {
   const char *start = text;
   int best = 0;
@@ -63,7 +63,7 @@ static int next_line(const char *&text, const Font &font, int width, bool *fits)
       continue;
     const int length = p - start;
     if (text_width(start, font, length) > width) {
-      if (best == 0) { // parola troppo lunga: la riga esce comunque, ma va segnalata
+      if (best == 0) { // word too long: the line is drawn anyway, but it must be reported
         best = length;
         if (fits)
           *fits = false;
@@ -118,7 +118,7 @@ int Canvas::text(int x, int y, const char *utf8, const Font &font, uint8_t ink, 
 }
 
 int Canvas::paragraph(int x, int y, int width, const char *utf8, const Font &font, uint8_t ink, Align align) {
-  // Colonna più stretta che non aggiunge righe: evita l'ultima riga con una parola sola.
+  // Narrowest column that adds no lines: avoids a last line with a single word.
   const int lines = count_lines(utf8, font, width, nullptr);
   int narrow = width / 3, wide = width;
   while (narrow < wide) {
@@ -140,7 +140,7 @@ int Canvas::paragraph(int x, int y, int width, const char *utf8, const Font &fon
   return lines * font.line_height;
 }
 
-static constexpr int kQrMaxVersion = 10; // 271 byte: basta per una rete WiFi con password lunga
+static constexpr int kQrMaxVersion = 10; // 271 bytes: enough for a WiFi network with a long password
 
 static bool encode_qr(const char *text, uint8_t *code) {
   uint8_t temp[qrcodegen_BUFFER_LEN_FOR_VERSION(kQrMaxVersion)];
@@ -166,7 +166,7 @@ int Canvas::qr(int x, int y, int size, const char *text) {
   return module * modules;
 }
 
-// --- Forme: distanza con segno dal bordo, negativa all'interno. Le icone così si adattano a ogni dimensione. ---
+// --- Shapes: signed distance from the edge, negative inside. This way icons adapt to any size. ---
 
 static float box(float x, float y, float cx, float cy, float hw, float hh, float r) {
   const float dx = std::fabs(x - cx) - hw + r, dy = std::fabs(y - cy) - hh + r;
@@ -186,14 +186,14 @@ static bool outline(float d, float thickness) { return d <= 0 && d > -thickness;
 
 static constexpr int kClear = -1;
 
-// Inchiostro di un'icona nel punto (x, y), con coordinate 0..1; kClear dove si vede lo sfondo.
+// Ink of an icon at point (x, y), with coordinates 0..1; kClear where the background shows.
 static int icon_ink(Icon icon, float x, float y, int level) {
   constexpr float t = 0.06f;
   switch (icon) {
   case Icon::Warning: {
-    // Triangolo con gli angoli arrotondati.
+    // Triangle with rounded corners.
     const float side = std::fmax(0.866f * std::fabs(x - 0.5f) * 2.0f * 0.98f - (y - 0.16f) * 0.98f, (y - 0.84f) * 1.0f);
-    if (side > 0) // un filo bianco intorno, per staccarlo da quello che c'è sotto
+    if (side > 0) // a thin white outline, to separate it from what is underneath
       return side < 0.07f ? int(kWhite) : kClear;
     if (segment(x, y, 0.5f, 0.42f, 0.5f, 0.60f, 0.045f) <= 0 || disc(x, y, 0.5f, 0.73f, 0.05f) <= 0)
       return kWhite;
@@ -234,7 +234,7 @@ static int icon_ink(Icon icon, float x, float y, int level) {
     const float r = disc(x, y, 0.5f, 0.80f, 0.0f);
     if (0.80f - y > std::fabs(x - 0.5f) * 0.95f)
       for (int i = 0; i < 3; i++)
-        if (std::fabs(r - 0.24f - i * 0.18f) <= (level < 0 || i < level ? 0.045f : 0.018f)) // tacca spenta: filo sottile
+        if (std::fabs(r - 0.24f - i * 0.18f) <= (level < 0 || i < level ? 0.045f : 0.018f)) // bar that is off: thin line
           return kBlack;
     return kClear;
   }
@@ -268,7 +268,7 @@ void Canvas::icon(Icon icon, int x, int y, int size, int level) {
   for (int py = 0; py < size; py++)
     for (int px = 0; px < size; px++) {
       const int ink = icon_ink(icon, (px + 0.5f) / size, (py + 0.5f) / size, level);
-      if (ink != kClear) // in bianco e nero il frame trasforma i colori in bianco: qui servono scuri
+      if (ink != kClear) // in black and white the frame turns colors into white: here they must be dark
         pixel(x + px, y + py, has_color() || ink == kWhite || ink == kYellow ? ink : kBlack);
     }
 }

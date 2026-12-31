@@ -1,15 +1,15 @@
-# Compilazione
+# Build output
 build/
 .pio/
 __pycache__/
 node_modules/
 
-# Credenziali: mai nel repo
+# Credentials: never in the repo
 client_secret_*.json
 credentials.json
 token.json
 
-# Resti locali del progetto precedente, che ora vive solo nel branch main. Contengono anche credenziali e foto.
+# Local leftovers of the previous project, which now lives only on the main branch. They may hold credentials and photos.
 /platformio/
 /rust/
 /flutter/
@@ -17,7 +17,7 @@ token.json
 /tests/
 /venv/
 
-# File locali
+# Local files
 .DS_Store
 .vscode/
 .idea/

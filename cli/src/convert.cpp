@@ -1,4 +1,4 @@
-// Comandi convert, validate e preview.
+// Commands convert, validate and preview.
 #include "commands.h"
 #include "photo.h"
 #include "photoframe/pfr.h"
@@ -17,17 +17,17 @@ namespace {
 
 const char *describe(Status status) {
   switch (status) {
-  case Status::Ok: return "va bene";
-  case Status::OutOfMemory: return "memoria insufficiente";
-  case Status::BadMagic: return "non è un file .pfr1";
-  case Status::BadVersion: return "versione del formato sconosciuta";
+  case Status::Ok: return "ok";
+  case Status::OutOfMemory: return "out of memory";
+  case Status::BadMagic: return "not a .pfr1 file";
+  case Status::BadVersion: return "unknown format version";
   case Status::BadHeader:
-  case Status::BadHeaderCrc: return "intestazione rovinata";
+  case Status::BadHeaderCrc: return "damaged header";
   case Status::BadPayloadCrc:
-  case Status::BadPixel: return "immagine rovinata";
-  case Status::Truncated: return "file incompleto";
-  case Status::WrongPanel: return "fatta per un altro pannello";
-  default: return "errore interno";
+  case Status::BadPixel: return "damaged image";
+  case Status::Truncated: return "incomplete file";
+  case Status::WrongPanel: return "made for another panel";
+  default: return "internal error";
   }
 }
 
@@ -41,7 +41,7 @@ struct Settings {
   fs::path folder;
 };
 
-// Un file da produrre: una foto, oppure una coppia.
+// A file to produce: one photo, or a pair.
 struct Job {
   std::vector<fs::path> photos;
   std::string name;
@@ -62,30 +62,30 @@ bool read_settings(const Args &args, Settings &s, unsigned &jobs) {
                                               "palette", "brightness", "contrast", "saturation", "preview", "jobs"};
   for (const auto &option : args.options)
     if (!known.count(option.first))
-      return fail("Opzione sconosciuta: --" + option.first);
+      return fail("Unknown option: --" + option.first);
   const auto one_of = [&](const char *name, std::initializer_list<const char *> values, int &index) {
     const std::string value = args.get(name, *values.begin());
     index = int(std::find(values.begin(), values.end(), value) - values.begin());
-    return index < int(values.size()) || fail(std::string("Valore non valido per --") + name + ": " + value);
+    return index < int(values.size()) || fail(std::string("Invalid value for --") + name + ": " + value);
   };
   int orientation, opposite, faces, palette, preview;
   s.panel = find_panel(args.get("panel", "GDEP073E01").c_str());
   if (!s.panel)
-    return fail("Pannello sconosciuto: " + args.get("panel", ""));
+    return fail("Unknown panel: " + args.get("panel", ""));
   if (!one_of("orientation", {"portrait", "landscape"}, orientation) || !one_of("opposite", {"pair", "whole", "crop"}, opposite) ||
       !one_of("faces", {"yes", "no"}, faces) || !one_of("palette", {"ideal", "measured"}, palette) ||
       !one_of("preview", {"no", "yes"}, preview))
     return false;
   if (!parse_dither(args.get("dither", "floyd-steinberg").c_str(), s.render.dither))
-    return fail("Dithering sconosciuto: " + args.get("dither", ""));
+    return fail("Unknown dithering: " + args.get("dither", ""));
   if (palette == 1 && !s.panel->measured)
-    return fail(std::string("Per ") + s.panel->id + " non ci sono colori misurati");
+    return fail(std::string("There are no measured colors for ") + s.panel->id);
   float count = 0;
   if (!to_number(args.get("strength", "1"), 0, 2, s.render.strength) || !to_number(args.get("brightness", "1"), 0, 4, s.render.brightness) ||
       !to_number(args.get("contrast", "1"), 0, 4, s.render.contrast) || !to_number(args.get("saturation", "1"), 0, 4, s.render.saturation) ||
       !to_number(args.get("jobs", "0"), 0, 64, count))
-    return fail("Valore numerico non valido");
-  jobs = count >= 1 ? unsigned(count) : std::clamp(std::thread::hardware_concurrency() / 2, 1u, 6u); // ogni foto da 12 MP usa ~100 MB
+    return fail("Invalid number");
+  jobs = count >= 1 ? unsigned(count) : std::clamp(std::thread::hardware_concurrency() / 2, 1u, 6u); // ~100 MB per 12 MP photo
   s.rotation = s.render.rotation = rotation_for(*s.panel, orientation == 0);
   s.view = s.panel->viewer(s.rotation);
   s.opposite = opposite == 0 ? Fit::Pair : (opposite == 1 ? Fit::Whole : Fit::Crop);
@@ -93,12 +93,12 @@ bool read_settings(const Args &args, Settings &s, unsigned &jobs) {
   s.faces = faces == 0;
   s.preview = preview == 1;
   if (args.get("output", "").empty())
-    return fail("Manca --output CARTELLA");
+    return fail("Missing --output FOLDER");
   s.folder = args.get("output", "");
   return true;
 }
 
-// Tutte le foto indicate, in ordine di nome. Le cartelle sono lette anche nelle sottocartelle.
+// All the given photos, sorted by name. Folders are read together with their subfolders.
 std::vector<fs::path> find_photos(const Args &args, std::vector<std::string> &problems) {
   std::vector<fs::path> photos;
   for (const std::string &file : args.files) {
@@ -114,7 +114,7 @@ std::vector<fs::path> find_photos(const Args &args, std::vector<std::string> &pr
     } else if (fs::is_regular_file(file, error)) {
       photos.push_back(file);
     } else {
-      problems.push_back(file + ": non trovato");
+      problems.push_back(file + ": not found");
     }
   }
   return photos;
@@ -128,15 +128,15 @@ std::vector<Job> plan(const Settings &s, const std::vector<fs::path> &photos, st
     for (const fs::path &file : files)
       base += (base.empty() ? "" : "+") + file.stem().string().substr(0, 100);
     std::string name = base;
-    for (int i = 2; !names.insert(name).second; i++) // stesso nome in cartelle diverse, o .jpg e .heic
+    for (int i = 2; !names.insert(name).second; i++) // same name in different folders, or .jpg and .heic
       name = base + "-" + std::to_string(i);
     jobs.push_back({std::move(files), name});
   };
-  fs::path single; // in attesa di una compagna
+  fs::path single; // waiting for a companion
   for (const fs::path &file : photos) {
     Photo photo;
     if (!probe_photo(file, photo)) {
-      problems.push_back(file.string() + ": non è una foto leggibile");
+      problems.push_back(file.string() + ": not a readable photo");
       continue;
     }
     if (s.opposite != Fit::Pair || !wants_pair(s.view, upright_size(photo.stored, photo.exif))) {
@@ -153,7 +153,7 @@ std::vector<Job> plan(const Settings &s, const std::vector<fs::path> &photos, st
   return jobs;
 }
 
-// Prima un file temporaneo, poi il nome definitivo: un'interruzione non lascia file a metà.
+// A temporary file first, then the final name: an interruption leaves no half-written files.
 bool write_file(const fs::path &file, const Buffer<uint8_t> &data) {
   const fs::path temp = file.string() + ".tmp";
   std::error_code error;
@@ -176,7 +176,7 @@ std::string run_job(const Settings &s, const Job &job) {
   for (size_t i = 0; i < job.photos.size(); i++) {
     Photo photo;
     if (!load_photo(job.photos[i], s.faces, photo))
-      return job.photos[i].filename().string() + " non si apre";
+      return job.photos[i].filename().string() + " cannot be opened";
     const Size upright = upright_size(photo.stored, photo.exif);
     RenderOptions options = s.render;
     options.exif = photo.exif;
@@ -197,11 +197,11 @@ std::string run_job(const Settings &s, const Job &job) {
     return describe(Status::OutOfMemory);
   if (!write_file(s.folder / (job.name + ".pfr1"), file) ||
       (s.preview && !write_png(s.folder / (job.name + ".png"), frame, *s.panel, s.rotation)))
-    return "non riesco a scrivere in " + s.folder.string();
+    return "cannot write to " + s.folder.string();
   return "";
 }
 
-// Pannello con le dimensioni e i colori di un file; nullptr se nessuno corrisponde.
+// Panel with the size and colors of a file; nullptr if none matches.
 const Panel *panel_for(const PfrHeader &header) {
   for (size_t i = 0; const Panel *panel = panel_at(i); i++)
     if (header.fits(*panel))
@@ -228,13 +228,13 @@ int command_convert(const Args &args) {
   if (!read_settings(args, settings, threads))
     return 2;
   if (args.files.empty()) {
-    std::cerr << "Indica almeno una foto o una cartella\n";
+    std::cerr << "Give at least one photo or folder\n";
     return 2;
   }
   std::error_code error;
   fs::create_directories(settings.folder, error);
   if (!fs::is_directory(settings.folder)) {
-    std::cerr << "Non riesco a creare " << settings.folder.string() << "\n";
+    std::cerr << "Cannot create " << settings.folder.string() << "\n";
     return 1;
   }
 
@@ -259,15 +259,15 @@ int command_convert(const Args &args) {
   for (std::thread &t : pool)
     t.join();
 
-  std::cout << done << " file in " << settings.folder.string() << "\n";
+  std::cout << done << " files in " << settings.folder.string() << "\n";
   for (const std::string &problem : problems)
-    std::cerr << "Saltata " << problem << "\n";
+    std::cerr << "Skipped " << problem << "\n";
   return problems.empty() ? 0 : 1;
 }
 
 int command_validate(const Args &args) {
   if (args.files.empty()) {
-    std::cerr << "Indica almeno un file .pfr1\n";
+    std::cerr << "Give at least one .pfr1 file\n";
     return 2;
   }
   int bad = 0;
@@ -278,9 +278,9 @@ int command_validate(const Args &args) {
     std::cout << file << ": " << describe(status);
     if (status == Status::Ok) {
       const Panel *panel = panel_for(h);
-      std::cout << ", versione " << int(h.version) << ", " << h.width << "x" << h.height
-                << (h.mode == ColorMode::SixColor ? ", 6 colori" : ", bianco e nero") << ", rotazione " << int(h.rotation)
-                << (panel ? std::string(", per ") + panel->id : ", nessun pannello corrispondente");
+      std::cout << ", version " << int(h.version) << ", " << h.width << "x" << h.height
+                << (h.mode == ColorMode::SixColor ? ", 6 colors" : ", black and white") << ", rotation " << int(h.rotation)
+                << (panel ? std::string(", for ") + panel->id : ", no matching panel");
     }
     std::cout << "\n";
     bad += status != Status::Ok;
@@ -291,7 +291,7 @@ int command_validate(const Args &args) {
 int command_preview(const Args &args) {
   const std::string output = args.get("output", "");
   if (args.files.size() != 1 || output.empty()) {
-    std::cerr << "Uso: photoframe preview FILE.pfr1 --output FILE.png\n";
+    std::cerr << "Usage: photoframe preview FILE.pfr1 --output FILE.png\n";
     return 2;
   }
   Frame frame;
@@ -304,7 +304,7 @@ int command_preview(const Args &args) {
   const Panel generic = {"", "", header.width, header.height, 128, header.mode,
                          header.mode == ColorMode::SixColor ? &kIdealSixColor : &kIdealBlackWhite, nullptr};
   if (!write_png(output, frame, generic, header.rotation)) {
-    std::cerr << "Non riesco a scrivere " << output << "\n";
+    std::cerr << "Cannot write " << output << "\n";
     return 1;
   }
   return 0;

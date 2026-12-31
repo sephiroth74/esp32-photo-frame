@@ -1,332 +1,332 @@
-# Comportamento della cornice
+# Frame behaviour
 
-Descrive cosa mostra il display, cosa fanno i pulsanti e cosa succede quando qualcosa va storto. Le immagini sono prodotte dallo stesso codice che girerà sulla board (`photoframe screens`), a grandezza reale per il pannello da 7,3".
+Describes what the display shows, what the buttons do and what happens when something goes wrong. The images come from the same code that will run on the board (`photoframe screens`), at actual size for the 7.3" panel.
 
-**A che punto siamo:** schermate, gesti, tempi e reazione agli errori sono scritti in `core/src/app/flow.cpp` e provati in `core/tests/test_flow.cpp`. Il riconoscimento degli errori sulla board (SD, rete, Drive, batteria) arriva con il firmware, gli errori sul telefono con l'interfaccia web.
+**Where we are:** screens, gestures, timing and reactions to errors are written in `core/src/app/flow.cpp` and tested in `core/tests/test_flow.cpp`. Detecting the errors on the board (SD, network, Drive, battery) comes with the firmware, errors on the phone with the web interface.
 
-## Regole
+## Rules
 
-1. **Un refresh dura circa 30 secondi e consuma batteria.** Si ridisegna solo se cambia qualcosa di utile.
-2. **Chi preme riceve sempre una risposta.** Se il display non cambia, risponde il LED.
-3. **Gli errori compaiono dove li hai causati.** Se sbagli qualcosa dal telefono, il messaggio è sul telefono.
-4. **Se la foto può restare, resta.** La schermata Problema compare solo se non c'è nulla da mostrare, o se hai premuto NEXT e aspetti una risposta.
-5. **Ogni problema dice come risolverlo.** Il codice breve serve solo per chiedere aiuto.
+1. **A refresh takes about 30 seconds and uses battery.** The display is redrawn only if something useful changes.
+2. **Whoever presses always gets an answer.** If the display does not change, the LED answers.
+3. **Errors appear where you caused them.** If you get something wrong on the phone, the message is on the phone.
+4. **If the photo can stay, it stays.** The Problem screen appears only if there is nothing to show, or if you pressed NEXT and expect an answer.
+5. **Every problem says how to fix it.** The short code is only there to ask for help.
 
-## Pulsanti e LED
+## Buttons and LED
 
-| Pulsante | Funzione |
+| Button | Function |
 |---|---|
-| **NEXT** | L'unico programmabile. Conta quanto resta premuto |
-| **RST** | Riavvia la scheda e ridisegna. Non cancella nulla |
+| **NEXT** | The only programmable one. What counts is how long it is held |
+| **RST** | Restarts the board and redraws. It erases nothing |
 
-| Tieni premuto NEXT per | LED | Quando lasci |
+| Hold NEXT for | LED | When you release |
 |---|---|---|
-| meno di 3 s | lampo bianco | gesto **breve** |
-| da 3 a 10 s | blu fisso | gesto **lungo** |
-| da 10 a 20 s | rosso lampeggiante | non succede nulla: serve per annullare |
-| 20 s | rosso fisso | si apre [Eliminare tutto?](#7-eliminare-tutto), senza aspettare che lasci |
+| less than 3 s | white flash | **short** gesture |
+| 3 to 10 s | steady blue | **long** gesture |
+| 10 to 20 s | blinking red | nothing happens: use it to cancel |
+| 20 s | steady red | [Erase everything?](#7-erase-everything) opens, without waiting for the release |
 
-Il LED risponde anche dopo il gesto:
+The LED also answers after the gesture:
 
-| LED | Significato |
+| LED | Meaning |
 |---|---|
-| blu che pulsa | Ci sto lavorando: il display cambia tra poco |
-| lampo blu | Fatto: le istruzioni sul display valgono ancora |
-| tre lampi rossi | Ho riprovato ma il problema c'è ancora, oppure adesso non posso |
+| pulsing blue | Working on it: the display is about to change |
+| blue flash | Done: the instructions on the display are still valid |
+| three red flashes | Tried again but the problem is still there, or not possible right now |
 
-**Reset completo:** elimina WiFi, accesso a Drive, impostazioni e foto nella memoria interna, poi torna a Benvenuto. La scheda SD non viene toccata. Parte solo dopo una conferma: 20 secondi per chiederlo, poi una seconda pressione di 3 secondi.
+**Full reset:** erases WiFi, Drive sign-in, settings and the photos in the internal memory, then goes back to Welcome. The SD card is not touched. It only starts after a confirmation: 20 seconds to ask for it, then a second press of 3 seconds.
 
-## Barra di stato
+## Status bar
 
-<img src="images/cornice/barra.png" width="480">
+<img src="images/frame/status-bar.png" width="480">
 
-È in cima a tutte le schermate tranne Foto, che resta pulita e mostra solo le icone dei problemi.
+It is at the top of every screen except Photo, which stays clean and only shows the problem icons.
 
-| Elemento | Significato |
+| Element | Meaning |
 |---|---|
-| Data e ora | Quando la schermata è stata disegnata. C'è scritto "Aggiornato" perché il display non si aggiorna da solo: su Problema dice da quando il problema è lì |
-| WiFi | Da 1 a 3 tacche; quelle spente sono fili sottili. Con l'avviso rosso: WiFi di casa non trovato |
-| Batteria | Livello e percentuale, in rosso sotto il 20%. Il fulmine indica il cavo USB collegato |
-| Nuvola o scheda con avviso | Un altro problema in corso, diverso da quello già spiegato dalla schermata |
+| Date and time | When the screen was drawn. It says "Updated" because the display does not update by itself: on Problem it tells how long the problem has been there |
+| WiFi | 1 to 3 bars; those that are off are thin lines. With the red warning: home WiFi not found |
+| Battery | Level and percentage, in red below 20%. The bolt means that the USB cable is plugged in |
+| Cloud or card with a warning | Another current problem, different from the one the screen already explains |
 
-Un dato che non si conosce non compare:
+A value that is not known does not appear:
 
-- **Benvenuto:** c'è solo la batteria. Ora e WiFi si conoscono dopo la configurazione.
-- **Problema:** prima di disegnarla la cornice si collega per qualche secondo al WiFi di casa, se è configurato, così ora e segnale sono veri.
-- **Batteria ed Eliminare tutto?:** il WiFi compare solo se era già acceso. Accenderlo costerebbe energia o farebbe aspettare.
-- **Batteria senza sensore, o sensore che non risponde:** nessuna icona.
+- **Welcome:** only the battery. Time and WiFi are known after setup.
+- **Problem:** before drawing it, the frame joins the home WiFi for a few seconds, if configured, so time and signal are true.
+- **Battery and Erase everything?:** WiFi only appears if it was already on. Turning it on would cost energy or make you wait.
+- **Battery without a sensor, or a sensor that does not respond:** no icon.
 
-## Lingua e font
+## Language and font
 
-Si scelgono in compilazione, così nel firmware entra solo quello che serve. La lingua può essere italiano o inglese. Per il font ce ne sono tre pronti e se ne possono aggiungere altri: vedi [core/fonts](../core/fonts/README.md).
+They are chosen at compile time, so the firmware only contains what it needs. The language can be English or Italian. Three fonts are ready and others can be added: see [core/fonts](../core/fonts/README.md).
 
-Da sinistra: `ubuntu` (predefinito), `atkinson`, `lora`.
+From left to right: `ubuntu` (default), `atkinson`, `lora`.
 
-<img src="images/cornice/font.png" width="600">
+<img src="images/frame/fonts.png" width="600">
 
-## Come si passa da una schermata all'altra
+## Moving from one screen to another
 
 ```mermaid
 flowchart TD
-    Start([Primo avvio o reset completo]) --> W[1 Benvenuto]
-    W -->|WiFi di casa impostato| C[3 Collegati]
-    W -->|uso senza WiFi di casa| P[2 Foto]
-    P -->|timer o NEXT breve| P
+    Start([First start or full reset]) --> W[1 Welcome]
+    W -->|home WiFi set| C[3 Connect]
+    W -->|used without home WiFi| P[2 Photo]
+    P -->|timer or short NEXT| P
     P -->|NEXT 3 s| C
-    C -->|NEXT, Fine o 10 min fermi| P
-    P -->|non ci sono foto| N[4 Nessuna foto]
-    N -->|arriva una foto| P
-    P -->|niente da mostrare| E[5 Problema]
-    E -->|risolto| P
+    C -->|NEXT, Done or 10 min idle| P
+    P -->|there are no photos| N[4 No photos]
+    N -->|a photo arrives| P
+    P -->|nothing to show| E[5 Problem]
+    E -->|fixed| P
     E -->|NEXT 3 s| C
-    P -->|batteria esaurita| B[6 Batteria]
-    B -->|ricaricata o cavo collegato| P
-    P -->|NEXT 20 s| R[7 Eliminare tutto?]
-    R -->|NEXT breve o 2 min fermi| P
-    R -->|NEXT 3 s: elimina| W
+    P -->|empty battery| B[6 Battery]
+    B -->|charged or cable plugged in| P
+    P -->|NEXT 20 s| R[7 Erase everything?]
+    R -->|short NEXT or 2 min idle| P
+    R -->|NEXT 3 s: erase| W
 ```
 
-Batteria esaurita e NEXT per 20 secondi valgono da qualunque schermata.
+Empty battery and NEXT for 20 seconds apply to every screen.
 
 ---
 
-## 1 Benvenuto
+## 1 Welcome
 
-<img src="images/cornice/1-benvenuto.png" width="240"> <img src="images/cornice/1-benvenuto-orizzontale.png" width="400">
+<img src="images/frame/1-welcome.png" width="240"> <img src="images/frame/1-welcome-landscape.png" width="400">
 
-**Quando compare:** al primo avvio e dopo il reset completo.
+**When it appears:** at the first start and after a full reset.
 
-**A cosa serve:** il QR collega il telefono alla rete creata dalla cornice, poi la pagina di configurazione si apre da sola. Rete e password sono scritte per chi non riesce a inquadrare il codice. La password è casuale e resta uguale fino al reset.
+**What it is for:** the QR code connects the phone to the network created by the frame, then the setup page opens by itself. Network and password are written out for those who cannot scan the code. The password is random and stays the same until the reset.
 
-| Gesto | Effetto |
+| Gesture | Effect |
 |---|---|
-| Breve o lungo | Riaccende la rete per altri 10 minuti. Il display non cambia, lampo blu |
-| Da sola | A batteria spegne la rete dopo 10 minuti e dorme. La schermata resta e NEXT la riattiva |
+| Short or long | Turns the network back on for another 10 minutes. The display does not change, blue flash |
+| By itself | On battery it turns the network off after 10 minutes and sleeps. The screen stays and NEXT turns it back on |
 
-| Se succede | Chi guarda vede | La cornice |
+| If this happens | What you see | The frame |
 |---|---|---|
-| La rete non compare sul telefono | "La rete non compare? Premi NEXT" | Si era addormentata: riaccende la rete |
-| Il telefono è collegato ma la pagina non si apre | "Vai su 192.168.4.1" | Risponde anche a quell'indirizzo |
-| Il telefono avvisa che la rete non ha internet | Il messaggio del telefono: va scelto di restare collegati | Niente: è normale |
-| Password del WiFi di casa sbagliata | Errore **sul telefono**, che può riprovare | Resta su Benvenuto, non salva nulla |
-| WiFi di casa troppo lontano, o solo a 5 GHz | Errore **sul telefono** con il motivo: la scheda usa solo i 2,4 GHz | Come sopra |
-| Il telefono si scollega a metà | Benvenuto resta sul display | Salva solo alla fine: si ricomincia |
-| La configurazione finisce mentre il display si sta ancora disegnando | Prima finisce Benvenuto, poi compare Collegati | Ricorda la richiesta e la esegue dopo |
+| The network does not show up on the phone | "Can't see the network? Press NEXT" | It had gone to sleep: turns the network back on |
+| The phone is connected but the page does not open | "Go to 192.168.4.1" | Answers at that address too |
+| The phone warns that the network has no internet | The phone's message: choose to stay connected | Nothing: this is normal |
+| Wrong home WiFi password | Error **on the phone**, which can try again | Stays on Welcome, saves nothing |
+| Home WiFi too far away, or 5 GHz only | Error **on the phone** with the reason: the board only uses 2.4 GHz | As above |
+| The phone disconnects halfway | Welcome stays on the display | Only saves at the end: start again |
+| Setup ends while the display is still drawing | Welcome finishes first, then Connect appears | Remembers the request and runs it afterwards |
 
-## 2 Foto
+## 2 Photo
 
-<img src="images/cornice/2-foto.png" width="190"> <img src="images/cornice/2-foto-icone.png" width="190"> <img src="images/cornice/2-foto-icona-drive.png" width="190"> <img src="images/cornice/2-foto-icona-sd.png" width="190">
+<img src="images/frame/2-photo.png" width="190"> <img src="images/frame/2-photo-icons.png" width="190"> <img src="images/frame/2-photo-icon-drive.png" width="190"> <img src="images/frame/2-photo-icon-sd.png" width="190">
 
-**Quando compare:** è lo stato normale. Nessuna scritta sulla foto.
+**When it appears:** it is the normal state. No text on the photo.
 
-**Icone nell'angolo:** compaiono solo se c'è da fare qualcosa, e spariscono alla prima foto disegnata dopo la soluzione.
+**Icons in the corner:** they appear only if there is something to do, and disappear with the first photo drawn after the fix.
 
-| Icona | Significato | Quando appare |
+| Icon | Meaning | When it appears |
 |---|---|---|
-| Batteria | Quasi scarica | Al cambio foto successivo |
-| WiFi con avviso | WiFi di casa irraggiungibile | Dopo 3 tentativi di fila |
-| Scheda con avviso | SD tolta o illeggibile, oppure nessuna foto si apre | Dopo 3 tentativi di fila |
-| Nuvola con avviso | Google Drive non risponde, o va rifatto l'accesso | Dopo 3 tentativi; subito se va rifatto l'accesso |
+| Battery | Almost empty | At the next photo change |
+| WiFi with a warning | Home WiFi unreachable | After 3 attempts in a row |
+| Card with a warning | SD removed or unreadable, or no photo can be opened | After 3 attempts in a row |
+| Cloud with a warning | Google Drive is not responding, or needs a new sign-in | After 3 attempts; at once if a new sign-in is needed |
 
-| Gesto | Effetto |
+| Gesture | Effect |
 |---|---|
-| Breve | Foto successiva |
-| Lungo | Apre Collegati |
-| RST | Ridisegna la stessa foto |
-| Da sola | Cambia foto ogni 4 ore, mai dalle 23 alle 7. Entrambi i valori si impostano |
+| Short | Next photo |
+| Long | Opens Connect |
+| RST | Redraws the same photo |
+| By itself | Changes photo every 4 hours, never from 23:00 to 7:00. Both values can be set |
 
-| Se succede | Chi guarda vede | La cornice |
+| If this happens | What you see | The frame |
 |---|---|---|
-| Una foto è rovinata o in un formato non leggibile | La foto dopo | La salta e la segnala nella pagina Foto. Non la riprova finché il file non cambia |
-| Una foto `.pfr1` è per un altro pannello | La foto dopo | Come sopra |
-| Tutte le foto sono state eliminate | Nessuna foto | |
-| La scheda SD è stata tolta o non si legge | La foto resta. Dopo 3 tentativi compare l'icona | Riprova al prossimo orario |
-| Nessuna foto si apre | Come sopra | Prova al massimo 10 foto per risveglio, per non consumare la batteria |
-| Uno di questi due casi, ma hai premuto NEXT | Problema `SD-01`, `SD-02` o `IMG-01`: chi preme vuole sapere perché | Riprova ogni ora |
-| WiFi o Drive non rispondono | La foto resta. Dopo 3 tentativi compare l'icona | Usa le foto già scaricate; altrimenti riprova al prossimo orario |
-| WiFi o Drive non rispondono, e hai premuto NEXT | Tre lampi rossi | Non è riuscita a caricarne una nuova |
-| L'accesso a Drive è scaduto o revocato | La foto resta, con la nuvola | Non aspetta 3 tentativi: da solo non si risolve |
-| Il download si interrompe | Nulla | Butta il file incompleto e riprova al prossimo orario |
-| Premi NEXT durante il refresh | Il cambio parte appena finito | Ricorda una sola pressione, l'ultima |
-| L'ora non è disponibile | Nulla | Cambia foto a intervalli regolari, senza pausa notturna, finché non la recupera |
+| A photo is damaged or in an unreadable format | The photo after it | Skips it and reports it on the Photos page. Does not try it again until the file changes |
+| A `.pfr1` photo is for another panel | The photo after it | As above |
+| All the photos were deleted | No photos | |
+| The SD card was removed or cannot be read | The photo stays. After 3 attempts the icon appears | Tries again at the next change |
+| No photo can be opened | As above | Tries at most 10 photos per wake-up, to save the battery |
+| One of these two cases, but you pressed NEXT | Problem `SD-01`, `SD-02` or `IMG-01`: whoever presses wants to know why | Tries again every hour |
+| WiFi or Drive do not respond | The photo stays. After 3 attempts the icon appears | Uses the photos already downloaded; otherwise tries again at the next change |
+| WiFi or Drive do not respond, and you pressed NEXT | Three red flashes | Could not load a new one |
+| The Drive sign-in expired or was revoked | The photo stays, with the cloud | Does not wait for 3 attempts: it does not solve itself |
+| The download is interrupted | Nothing | Discards the incomplete file and tries again at the next change |
+| You press NEXT during the refresh | The change starts as soon as it ends | Remembers a single press, the last one |
+| The time is not available | Nothing | Changes photo at regular intervals, without the night pause, until it gets the time back |
 
-La cornice tiene nella memoria interna una copia della foto corrente. Può quindi ridisegnarla dopo Collegati o dopo RST anche se SD e rete non ci sono più.
+The frame keeps a copy of the current photo in its internal memory. It can therefore redraw it after Connect or after RST even if SD and network are gone.
 
-**Foto girata nel verso opposto alla cornice**, per esempio orizzontale su una cornice verticale. Da sinistra: ritagliata, intera, in coppia.
+**Photo turned the other way from the frame**, for example a landscape photo on a portrait frame. From left to right: cropped, whole, in a pair.
 
-<img src="images/cornice/2-foto-verso-opposto.png" width="600">
+<img src="images/frame/2-photo-other-way.png" width="600">
 
-Con una foto 4:3 sul pannello da 7,3" il ritaglio toglie circa il 55% dell'immagine, la coppia circa il 9%.
+With a 4:3 photo on the 7.3" panel, cropping removes about 55% of the image, the pair about 9%.
 
-**Impostazioni che cambiano questa schermata**, tutte dal telefono o dalle app:
+**Settings that change this screen**, all from the phone or the apps:
 
-| Impostazione | Valore di partenza | Alternative |
+| Setting | Default | Alternatives |
 |---|---|---|
-| Foto girate nel verso opposto | in coppia; quella spaiata intera, con i bordi bianchi | sempre ritagliate, sempre intere |
-| Ordine | casuale, senza ripetizioni finché non sono passate tutte | per nome del file |
-| Cambio foto | ogni 4 ore | da scegliere |
-| Pausa notturna | dalle 23 alle 7 | altri orari, oppure nessuna pausa |
-| Icone dei problemi | accese | spente |
-| Barra di stato sulla foto | spenta | accesa: data e ora, WiFi, batteria |
-| Testo sulla foto | nessuno | data dello scatto, nome della foto |
+| Photos turned the other way | in pairs; an unpaired one whole, with white borders | always cropped, always whole |
+| Order | random, without repeating until all have been shown | by file name |
+| Photo change | every 4 hours | to be chosen |
+| Night pause | 23:00 to 7:00 | other times, or no pause |
+| Problem icons | on | off |
+| Status bar on the photo | off | on: date and time, WiFi, battery |
+| Text on the photo | none | date taken, photo name |
 
-Con barra di stato e testo accesi:
+With status bar and text turned on:
 
-<img src="images/cornice/2-foto-barra-e-testo.png" width="190">
+<img src="images/frame/2-photo-bar-and-text.png" width="190">
 
-La barra occupa una striscia bianca in alto e copre quella parte della foto. L'ora è quella dell'ultimo disegno, non quella corrente: per questo dice "Aggiornato".
+The bar takes a white strip at the top and covers that part of the photo. The time is that of the last drawing, not the current one: this is why it says "Updated".
 
-## 3 Collegati
+## 3 Connect
 
-<img src="images/cornice/3-collegati.png" width="240"> <img src="images/cornice/3-collegati-senza-wifi-di-casa.png" width="240"> <img src="images/cornice/3-collegati-orizzontale.png" width="400">
+<img src="images/frame/3-connect.png" width="240"> <img src="images/frame/3-connect-without-home-wifi.png" width="240"> <img src="images/frame/3-connect-landscape.png" width="400">
 
-**Quando compare:** con NEXT per 3 secondi, e dopo aver impostato il WiFi.
+**When it appears:** with NEXT for 3 seconds, and after setting the WiFi.
 
-**A cosa serve:** apre le impostazioni sul telefono. Il QR contiene l'indirizzo numerico e il codice, quindi funziona anche dove l'indirizzo scritto sotto non viene riconosciuto. Quell'indirizzo finisce con gli stessi due caratteri della rete (`photoframe-a7.local`), così due cornici nella stessa casa non si confondono. Il codice cambia ogni volta; un telefono già collegato non deve reinserirlo.
+**What it is for:** opens the settings on the phone. The QR code contains the numeric address and the code, so it also works where the address written below is not recognised. That address ends with the same two characters as the network (`photoframe-a7.local`), so two frames in the same home do not get mixed up. The code changes every time; a phone that is already connected does not have to enter it again.
 
-**Seconda versione:** se il WiFi di casa non si trova, la cornice crea la sua rete e lo dice. Permette di sistemare il WiFi senza reset. La stessa versione, senza quella frase, vale per chi usa la cornice senza WiFi di casa.
+**Second version:** if the home WiFi cannot be found, the frame creates its own network and says so. This allows fixing the WiFi without a reset. The same version, without that sentence, is for those who use the frame without home WiFi.
 
-| Gesto | Effetto |
+| Gesture | Effect |
 |---|---|
-| Breve o lungo | Chiude e torna alla foto |
-| "Fine" sul telefono | Come sopra |
-| Da sola | Si chiude dopo 10 minuti senza attività sul telefono |
+| Short or long | Closes and goes back to the photo |
+| "Done" on the phone | As above |
+| By itself | Closes after 10 minutes without activity on the phone |
 
-| Se succede | Chi guarda vede | La cornice |
+| If this happens | What you see | The frame |
 |---|---|---|
-| Il telefono è su un'altra rete, o usa i dati mobili | La pagina non si apre. Sul display c'è scritto su quale WiFi stare | |
-| Il nome del WiFi ha emoji, altri alfabeti o è troppo lungo | "sul WiFi di casa" al posto del nome | |
-| Codice sbagliato | Errore **sul telefono** | Dopo 5 errori blocca i tentativi per un minuto |
-| Il WiFi cade e torna | Nulla, il telefono si ricollega | Riprova. Se l'indirizzo è lo stesso non ridisegna |
-| Il WiFi cade e non torna | La seconda versione | Crea la sua rete |
-| Il router assegna un altro indirizzo | Collegati ridisegnata con il nuovo codice | Il QR di prima non vale più |
-| L'upload si interrompe | Errore **sul telefono**, che può riprovare | Butta il file incompleto |
-| Memoria piena | Errore **sul telefono**, prima di iniziare l'upload | |
-| Premi NEXT durante un upload | Tre lampi rossi | L'upload continua. Vale anche per i 20 secondi del reset |
-| L'ora non è disponibile | "Attivo per 10 minuti" al posto dell'orario | |
+| The phone is on another network, or uses mobile data | The page does not open. The display says which WiFi to be on | |
+| The WiFi name has emoji, other alphabets or is too long | "on your home Wi-Fi" instead of the name | |
+| Wrong code | Error **on the phone** | After 5 errors it blocks attempts for one minute |
+| The WiFi goes down and comes back | Nothing, the phone reconnects | Tries again. If the address is the same it does not redraw |
+| The WiFi goes down and does not come back | The second version | Creates its own network |
+| The router assigns another address | Connect redrawn with the new code | The previous QR code is no longer valid |
+| The upload is interrupted | Error **on the phone**, which can try again | Discards the incomplete file |
+| Memory full | Error **on the phone**, before the upload starts | |
+| You press NEXT during an upload | Three red flashes | The upload goes on. This includes the 20 seconds of the reset |
+| The time is not available | "Active for 10 minutes" instead of the time | |
 
-## 4 Nessuna foto
+## 4 No photos
 
-<img src="images/cornice/4-nessuna-foto.png" width="240">
+<img src="images/frame/4-no-photos.png" width="240">
 
-**Quando compare:** la sorgente funziona ma è vuota. Di solito dopo la configurazione, o se elimini tutte le foto.
+**When it appears:** the source works but is empty. Usually after setup, or if you delete all the photos.
 
-**A cosa serve:** come Collegati, con le istruzioni per aggiungere foto. La riga sulla SD compare solo sulle schede con il lettore. Codice e QR restano validi finché la schermata è sul display.
+**What it is for:** like Connect, with instructions to add photos. The line about the SD card only appears on boards with a card slot. Code and QR stay valid as long as the screen is on the display.
 
-| Gesto | Effetto |
+| Gesture | Effect |
 |---|---|
-| Breve o lungo | Cerca di nuovo le foto. Se non ce ne sono riapre il collegamento: lampo blu |
-| Da sola | A batteria dorme dopo 10 minuti. Ricontrolla all'orario del cambio foto, senza ridisegnare |
+| Short or long | Looks for photos again. If there are none it opens the connection again: blue flash |
+| By itself | On battery it sleeps after 10 minutes. It checks again at the time of the photo change, without redrawing |
 
-| Se succede | Chi guarda vede | La cornice |
+| If this happens | What you see | The frame |
 |---|---|---|
-| Arriva la prima foto | La foto, appena finito l'upload | Resta raggiungibile, così puoi continuare a caricarne |
-| Inquadri il QR quando la cornice dorme | "La pagina non si apre? Premi NEXT" | Si riaccende con lo stesso codice |
-| Il router ha cambiato indirizzo | La schermata ridisegnata con il nuovo codice | |
-| Il WiFi di casa non c'è | La versione con la rete della cornice | |
-| Ci sono file, ma nessuno leggibile (per esempio solo HEIC) | Problema `IMG-01`, non questa schermata | |
+| The first photo arrives | The photo, as soon as the upload ends | Stays reachable, so you can keep uploading |
+| You scan the QR code while the frame sleeps | "Page not opening? Press NEXT" | Turns back on with the same code |
+| The router changed the address | The screen redrawn with the new code | |
+| The home WiFi is missing | The version with the frame's network | |
+| There are files, but none is readable (for example only HEIC) | Problem `IMG-01`, not this screen | |
 
-## 5 Problema
+## 5 Problem
 
-<img src="images/cornice/5-problema-sd-01.png" width="190"> <img src="images/cornice/5-problema-sd-02.png" width="190"> <img src="images/cornice/5-problema-img-01.png" width="190"> <img src="images/cornice/5-problema-net-01.png" width="190">
+<img src="images/frame/5-problem-sd-01.png" width="190"> <img src="images/frame/5-problem-sd-02.png" width="190"> <img src="images/frame/5-problem-img-01.png" width="190"> <img src="images/frame/5-problem-net-01.png" width="190">
 
-<img src="images/cornice/5-problema-drv-01.png" width="190"> <img src="images/cornice/5-problema-drv-02.png" width="190"> <img src="images/cornice/5-problema-sys-01.png" width="190">
+<img src="images/frame/5-problem-drv-01.png" width="190"> <img src="images/frame/5-problem-drv-02.png" width="190"> <img src="images/frame/5-problem-sys-01.png" width="190">
 
-**Quando compare:** hai premuto NEXT e la sorgente non dà foto, oppure non c'è nessuna foto da tenere sul display. Nel primo caso, dopo un'ora torna la foto: chi ha premuto ha già letto il messaggio.
+**When it appears:** you pressed NEXT and the source gives no photos, or there is no photo to keep on the display. In the first case the photo comes back after an hour: whoever pressed has already read the message.
 
-| Codice | Titolo | Causa | Rimedio scritto sul display |
+| Code | Title | Cause | Remedy written on the display |
 |---|---|---|---|
-| `SD-01` | Scheda SD non trovata | La sorgente è la SD e non è inserita | Inseriscila e premi NEXT |
-| `SD-02` | La scheda SD non si legge | Formato non supportato o scheda guasta | Controllala al computer: serve il formato FAT32 |
-| `IMG-01` | Non riesco ad aprire le foto | Ci sono file, nessuno leggibile | Servono file JPEG o PNG. Convertile con l'app |
-| `NET-01` | WiFi di casa non raggiungibile | Serve Drive, nessuna foto già scaricata, WiFi assente | Controlla il router, poi premi NEXT |
-| `DRV-01` | Google Drive va ricollegato | Accesso scaduto o revocato, nessuna foto già scaricata | Tieni premuto NEXT e ripeti l'accesso dal telefono |
-| `DRV-02` | Google Drive non risponde | WiFi presente ma Drive no, nessuna foto già scaricata | Riproverò tra un'ora |
-| `SYS-01` | Qualcosa non ha funzionato | Tre riavvii anomali di fila | Premi RST; se succede ancora annota il codice |
+| `SD-01` | SD card not found | The source is the SD card and it is not inserted | Insert it and press NEXT |
+| `SD-02` | The SD card can't be read | Unsupported format or faulty card | Check it on a computer: it needs the FAT32 format |
+| `IMG-01` | I can't open the photos | There are files, none is readable | They must be JPEG or PNG. Convert them with the app |
+| `NET-01` | Home Wi-Fi can't be reached | Drive is needed, no photo already downloaded, no WiFi | Check the router, then press NEXT |
+| `DRV-01` | Google Drive needs a new sign-in | Sign-in expired or revoked, no photo already downloaded | Hold NEXT and sign in again from your phone |
+| `DRV-02` | Google Drive isn't responding | WiFi works but Drive does not, no photo already downloaded | I'll retry in an hour |
+| `SYS-01` | Something went wrong | Three abnormal restarts in a row | Press RST; if it happens again, note the code |
 
-| Gesto | Effetto |
+| Gesture | Effect |
 |---|---|
-| Breve | Riprova subito |
-| Lungo | Apre Collegati |
-| Da sola | Riprova ogni ora. Se c'era una foto, dopo la prima ora torna quella, con l'icona nell'angolo |
+| Short | Tries again at once |
+| Long | Opens Connect |
+| By itself | Tries again every hour. If there was a photo, it comes back after the first hour, with the icon in the corner |
 
-| Se succede | Chi guarda vede | La cornice |
+| If this happens | What you see | The frame |
 |---|---|---|
-| Riprovi e il problema è risolto | La foto | |
-| Riprovi e il problema è lo stesso | Tre lampi rossi, il display non cambia | Evita un refresh inutile |
-| Riprovi e il problema è diverso | La nuova schermata | |
-| Riprova da sola e il problema c'è ancora | La foto di prima con l'icona | Usa la copia nella memoria interna |
-| Come sopra, ma non c'era nessuna foto | Nulla | Dorme un'altra ora |
+| You try again and the problem is fixed | The photo | |
+| You try again and the problem is the same | Three red flashes, the display does not change | Avoids a useless refresh |
+| You try again and the problem is a different one | The new screen | |
+| It tries again by itself and the problem is still there | The previous photo with the icon | Uses the copy in the internal memory |
+| As above, but there was no photo | Nothing | Sleeps for another hour |
 
-## 6 Batteria
+## 6 Battery
 
-<img src="images/cornice/6-batteria.png" width="240">
+<img src="images/frame/6-battery.png" width="240">
 
-**Quando compare:** la batteria non basta più per cambiare foto. Si disegna finché resta energia per un ultimo refresh.
+**When it appears:** the battery can no longer change photos. It is drawn while there is still energy for one last refresh.
 
-| Gesto | Effetto |
+| Gesture | Effect |
 |---|---|
-| Breve o lungo | Ricontrolla la carica. Se è ancora scarica, tre lampi rossi |
-| Da sola | Ricontrolla ogni 6 ore |
+| Short or long | Checks the charge again. If it is still empty, three red flashes |
+| By itself | Checks again every 6 hours |
 
-| Se succede | Chi guarda vede | La cornice |
+| If this happens | What you see | The frame |
 |---|---|---|
-| Colleghi il cavo e premi NEXT | La foto di prima | Resta sveglia e raggiungibile |
-| Colleghi il cavo e non premi | Batteria, al massimo per 6 ore | Sulla ProS3-D il cavo da solo non può svegliarla |
-| Si scarica mentre Collegati è aperta | Batteria al posto di Collegati | Spegne la rete e dorme |
-| Tieni premuto NEXT per 20 s | Tre lampi rossi | Per il reset completo serve il cavo: manca l'energia per farlo fino in fondo |
-| Si scarica del tutto | Batteria resta sul display anche senza corrente | |
-| Il sensore di carica non risponde | La barra senza batteria | Considera la batteria carica. Lo segnala nella pagina Informazioni |
+| You plug in the cable and press NEXT | The previous photo | Stays awake and reachable |
+| You plug in the cable and do not press | Battery, for 6 hours at most | On the ProS3-D the cable alone cannot wake it up |
+| It runs out while Connect is open | Battery instead of Connect | Turns the network off and sleeps |
+| You hold NEXT for 20 s | Three red flashes | The full reset needs the cable: there is not enough energy to complete it |
+| It runs out completely | Battery stays on the display even without power | |
+| The charge sensor does not respond | The bar without the battery | Treats the battery as charged. Reports it on the Information page |
 
-## 7 Eliminare tutto?
+## 7 Erase everything?
 
-<img src="images/cornice/7-conferma-reset.png" width="240"> <img src="images/cornice/7-conferma-reset-orizzontale.png" width="400">
+<img src="images/frame/7-confirm-reset.png" width="240"> <img src="images/frame/7-confirm-reset-landscape.png" width="400">
 
-**Quando compare:** con NEXT per 20 secondi, da qualunque schermata.
+**When it appears:** with NEXT for 20 seconds, from any screen.
 
-**A cosa serve:** chiede conferma prima del reset completo ed elenca cosa va perso. Annullare è la scelta più facile, e anche quella che succede se nessuno risponde.
+**What it is for:** asks for confirmation before the full reset and lists what will be lost. Cancelling is the easiest choice, and also what happens if nobody answers.
 
-| Gesto | Effetto |
+| Gesture | Effect |
 |---|---|
-| Breve | Annulla e torna alla foto (a Benvenuto, se la cornice non è configurata) |
-| Lungo | Elimina tutto e riparte da Benvenuto |
-| Da sola | Annulla dopo 2 minuti |
-| RST | Annulla |
+| Short | Cancels and goes back to the photo (to Welcome, if the frame is not set up) |
+| Long | Erases everything and starts again from Welcome |
+| By itself | Cancels after 2 minutes |
+| RST | Cancels |
 
-| Se succede | Chi guarda vede | La cornice |
+| If this happens | What you see | The frame |
 |---|---|---|
-| Premi NEXT mentre la domanda si sta ancora disegnando | Nulla: la domanda resta | Ignora le pressioni iniziate prima che la domanda fosse completa |
-| Il pulsante resta schiacciato per errore | La domanda, poi di nuovo la foto | Non elimina nulla: serve una seconda pressione |
-| Tieni premuto oltre 10 s | La domanda resta | La pressione è annullata, come nelle altre schermate |
-| Arrivano foto o comandi dal telefono | La domanda resta | Li esegue dopo la risposta |
-| Manca corrente mentre elimina | Benvenuto al riavvio | Riprende e completa l'eliminazione |
+| You press NEXT while the question is still being drawn | Nothing: the question stays | Ignores presses that started before the question was complete |
+| The button stays pressed by mistake | The question, then the photo again | Erases nothing: a second press is needed |
+| You hold it for more than 10 s | The question stays | The press is cancelled, as on the other screens |
+| Photos or commands arrive from the phone | The question stays | Runs them after the answer |
+| The power goes out while erasing | Welcome at the restart | Resumes and completes the erasing |
 
 ---
 
-## Guasti senza una schermata propria
+## Faults without a screen of their own
 
-| Se succede | Chi guarda vede | La cornice |
+| If this happens | What you see | The frame |
 |---|---|---|
-| Il display non risponde | Tre lampi rossi | Dorme un'ora e riprova. Via USB resta raggiungibile dal telefono |
-| Si blocca o manca corrente durante il lavoro | Nulla, si riavvia e ridisegna | Al terzo riavvio di fila mostra `SYS-01`. Se non riesce nemmeno a disegnarla, un tentativo ogni ora |
-| Il pulsante resta incastrato | Le foto continuano a cambiare | Ignora il pulsante finché non si libera, altrimenti si sveglierebbe di continuo |
-| Impostazioni rovinate | Benvenuto | Riparte come nuova. Le foto restano |
-| Corrente tolta durante un refresh | Un'immagine a metà, fino al riavvio | Ridisegna da capo |
+| The display does not respond | Three red flashes | Sleeps for an hour and tries again. On USB power it stays reachable from the phone |
+| It hangs or loses power while working | Nothing, it restarts and redraws | At the third restart in a row it shows `SYS-01`. If it cannot even draw that, one attempt per hour |
+| The button gets stuck | The photos keep changing | Ignores the button until it is released, otherwise it would keep waking up |
+| Damaged settings | Welcome | Starts again as new. The photos stay |
+| Power removed during a refresh | Half an image, until the restart | Redraws from the beginning |
 
-## Con il cavo USB collegato
+## With the USB cable plugged in
 
-- Resta sveglia e raggiungibile, senza dover aprire Collegati.
-- Se il WiFi di casa non c'è, riprova ogni 5 minuti.
-- Il codice compare solo in Collegati: per un telefono nuovo serve NEXT per 3 secondi.
-- Staccando il cavo torna a dormire, se nessuno la sta usando.
+- It stays awake and reachable, without having to open Connect.
+- If the home WiFi is missing, it tries again every 5 minutes.
+- The code only appears on Connect: a new phone needs NEXT for 3 seconds.
+- When the cable is unplugged it goes back to sleep, if nobody is using it.
 
-## Decisioni prese
+## Decisions made
 
-- **Tutte le schermate sono state riviste e approvate.** Anche barra di stato e testi sulla foto sono impostazioni.
-- **Font:** si sceglie in compilazione, come la lingua.
-- **Foto:** approvata. Coppie, ordine e orari sono impostazioni, con i valori di partenza scritti nella scheda.
-- **Benvenuto:** approvata così com'è. Una sola lingua, scelta in compilazione; rete `PhotoFrame-` seguita da due caratteri diversi per ogni cornice.
-- **SD tolta mentre c'è una foto sul display:** la foto resta, con l'icona dopo 3 tentativi. Il problema compare solo se premi NEXT.
-- **Reset completo:** chiede conferma sul display, con la possibilità di annullare.
-- **Problema aperto premendo NEXT:** dopo un'ora torna la foto, con l'icona nell'angolo.
-- **Barra di stato:** su tutte le schermate tranne Foto.
+- **All the screens have been reviewed and approved.** Status bar and texts on the photo are settings too.
+- **Font:** chosen at compile time, like the language.
+- **Photo:** approved. Pairs, order and times are settings, with the defaults written in its section.
+- **Welcome:** approved as it is. A single language, chosen at compile time; network `PhotoFrame-` followed by two characters that differ for every frame.
+- **SD removed while there is a photo on the display:** the photo stays, with the icon after 3 attempts. The problem appears only if you press NEXT.
+- **Full reset:** asks for confirmation on the display, with the option to cancel.
+- **Problem opened by pressing NEXT:** after an hour the photo comes back, with the icon in the corner.
+- **Status bar:** on every screen except Photo.

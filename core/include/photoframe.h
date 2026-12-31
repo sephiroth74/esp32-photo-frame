@@ -1,5 +1,5 @@
-/* Interfaccia C del motore, per il browser (WebAssembly) e per le app native.
-   Uso: create, poi per ogni foto begin e righe, infine encode. Due foto con dest diverse fanno una coppia. */
+/* C interface of the engine, for the browser (WebAssembly) and for native apps.
+   Usage: create, then begin and rows for each photo, finally encode. Two photos with different dest make a pair. */
 #ifndef PHOTOFRAME_H
 #define PHOTOFRAME_H
 #include <stddef.h>
@@ -12,35 +12,35 @@ extern "C" {
 typedef struct pf_image pf_image;
 
 typedef struct {
-  int32_t exif;                         /* orientamento 1..8; 1 se la foto è già dritta */
-  int32_t dest_x, dest_y, dest_w, dest_h; /* zona da riempire, vista da chi guarda; w = 0: tutto lo schermo */
-  float focus_x, focus_y, focus_w, focus_h; /* zona da non tagliare, in frazioni 0..1; w = 0: centro */
+  int32_t exif;                         /* orientation 1..8; 1 if the photo is already upright */
+  int32_t dest_x, dest_y, dest_w, dest_h; /* area to fill, as seen by the viewer; w = 0: whole screen */
+  float focus_x, focus_y, focus_w, focus_h; /* area not to cut off, in fractions 0..1; w = 0: center */
   int32_t dither;                       /* 0 Floyd-Steinberg, 1 Atkinson, 2 Stucki, 3 Jarvis, 4 ordered */
-  int32_t measured_palette;             /* 1 = colori reali del pannello, se si conoscono */
+  int32_t measured_palette;             /* 1 = real colors of the panel, if known */
   float strength, brightness, contrast, saturation;
 } pf_options;
 
 void pf_default_options(pf_options *options);
 
-/* Schermo bianco per un pannello, per esempio "GDEP073E01". rotation: 0..3 quarti di giro. NULL se non esiste. */
+/* Blank screen for a panel, for example "GDEP073E01". rotation: 0..3 quarter turns. NULL if there is no such panel. */
 pf_image *pf_image_create(const char *panel, int rotation);
 void pf_image_free(pf_image *image);
-int pf_image_width(const pf_image *image); /* viste da chi guarda */
+int pf_image_width(const pf_image *image); /* as seen by the viewer */
 int pf_image_height(const pf_image *image);
 
-/* Inizia una foto larga width e alta height. 0 = ok, altrimenti un codice di errore. */
+/* Starts a photo of width x height. 0 = ok, otherwise an error code. */
 int pf_image_begin(pf_image *image, int width, int height, const pf_options *options);
-/* Aggiunge righe dall'alto al basso. channels: 3 = RGB, 4 = RGBA (come il canvas del browser). */
+/* Adds rows from top to bottom. channels: 3 = RGB, 4 = RGBA (like the browser canvas). */
 int pf_image_rows(pf_image *image, const uint8_t *pixels, int rows, int channels);
-int pf_image_complete(const pf_image *image); /* 1 quando la foto è arrivata tutta */
+int pf_image_complete(const pf_image *image); /* 1 when the whole photo has arrived */
 
-/* File .pfr1 pronto. Il puntatore vale fino alla prossima chiamata sulla stessa immagine. NULL se manca memoria. */
+/* Finished .pfr1 file. The pointer is valid until the next call on the same image. NULL if memory runs out. */
 const uint8_t *pf_image_encode(pf_image *image, size_t *size);
-/* Anteprima RGBA, width x height come la vede chi guarda. Stessa durata. */
+/* RGBA preview, width x height as seen by the viewer. Same lifetime. */
 const uint8_t *pf_image_preview(pf_image *image, size_t *size);
 
 const char *pf_error(int code);
-void *pf_alloc(size_t size); /* per passare dati dal browser */
+void *pf_alloc(size_t size); /* to pass data from the browser */
 void pf_free(void *ptr);
 
 #ifdef __cplusplus

@@ -1,4 +1,4 @@
-// L'interfaccia C deve dare lo stesso file del motore usato direttamente.
+// The C interface must give the same file as the engine used directly.
 #include "photoframe.h"
 #include "photoframe/pfr.h"
 #include "test_util.h"
@@ -46,12 +46,12 @@ int main() {
       CHECK(pf_image_begin(image, 400, 300, &options) != 0);
       pf_image_free(image);
     }
-  CHECK(pf_image_create("inesistente", 0) == nullptr);
+  CHECK(pf_image_create("missing", 0) == nullptr);
   const size_t before = memory_in_use();
   pf_free(pf_alloc(1000));
   CHECK(memory_in_use() == before);
 
-  // Trasparente = bianco.
+  // Transparent = white.
   pf_image *image = pf_image_create("GDEP073E01", 0);
   pf_options options;
   pf_default_options(&options);

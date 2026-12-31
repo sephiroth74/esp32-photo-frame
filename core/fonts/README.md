@@ -1,28 +1,28 @@
-# Font del display
+# Display fonts
 
-Il font si sceglie in compilazione. Nel firmware entra solo quello scelto, già convertito per il pannello: circa 25 KB per il 7,3" e 80 KB per il 7,09".
+The font is chosen at compile time. The firmware only contains the chosen one, already converted for the panel: about 25 KB for the 7.3" and 80 KB for the 7.09".
 
-| Nome | Carattere | Licenza |
+| Name | Style | License |
 |---|---|---|
-| `ubuntu` (predefinito) | Senza grazie, morbido | UFL 1.0 |
-| `atkinson` | Senza grazie, pensato per chi vede poco. Le note piccole si leggono meglio | OFL 1.1 |
-| `lora` | Con le grazie, più classico | OFL 1.1 |
+| `ubuntu` (default) | Sans serif, soft | UFL 1.0 |
+| `atkinson` | Sans serif, designed for low vision. Small notes are easier to read | OFL 1.1 |
+| `lora` | Serif, more classic | OFL 1.1 |
 
-## Provarne uno sul computer
+## Try one on a computer
 
 ```bash
 cmake -S cli -B build -DPF_FONT=lora && cmake --build build
-build/photoframe screens --output schermate
+build/photoframe screens --output screens
 ```
 
-## Aggiungere il proprio
+## Add your own
 
-Crea una cartella qui dentro, oppure passa a `PF_FONT` il percorso assoluto di una cartella qualsiasi:
+Create a folder in here, or give `PF_FONT` the absolute path of any folder:
 
-- `regular.ttf` (o `.otf`) per i testi
-- `bold.ttf` per titoli e codice. Se manca si usa `regular`, in semigrassetto se il font è variabile
-- il file della licenza, se la cartella resta nel repo
+- `regular.ttf` (or `.otf`) for texts
+- `bold.ttf` for titles and code. If it is missing, `regular` is used, semi-bold if the font is variable
+- the license file, if the folder stays in the repo
 
-La conversione adatta le dimensioni: un font più largo di Ubuntu viene ridotto quanto basta perché le schermate restino impaginate allo stesso modo. La compilazione si ferma se mancano caratteri usati nei testi.
+The conversion adapts the sizes: a font wider than Ubuntu is reduced just enough to keep the same layout of the screens. The build stops if characters used in the texts are missing.
 
-Serve Pillow nel Python che compila: `python3 -m pip install pillow`.
+The Python used for the build needs Pillow: `python3 -m pip install pillow`.

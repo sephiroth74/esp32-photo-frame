@@ -6,7 +6,7 @@ foreach(name engine golden pfr c_api flow ui)
   add_test(NAME ${name} COMMAND test_${name})
 endforeach()
 
-# Lo stesso motore con la radice quadrata del codice Rust: qui l'uguaglianza dev'essere bit per bit.
+# The same engine with the square root of the Rust code: here the results must match bit for bit.
 add_executable(test_engine_exact test_engine.cpp ../src/dither.cpp ../src/base.cpp ../src/panel.cpp ../src/frame.cpp
                                  ../src/render.cpp ../src/resample.cpp)
 target_include_directories(test_engine_exact PRIVATE ../include)

@@ -1,4 +1,4 @@
-// Ridimensionamento Lanczos3 a righe: la foto intera non sta mai in memoria.
+// Row by row Lanczos3 resizing: the whole photo is never in memory.
 #pragma once
 #include "photoframe/base.h"
 
@@ -8,9 +8,9 @@ class Resampler {
 public:
   using Sink = void (*)(void *context, int y, const uint8_t *rgb);
 
-  // Porta il ritaglio `crop` di un'immagine source alle dimensioni target.
+  // Brings the `crop` of a source image to the target size.
   Status begin(Size source, Rect crop, Size target, Sink sink, void *context);
-  // Tutte le righe della sorgente, dall'alto al basso; quelle fuori dal ritaglio sono ignorate.
+  // All the source rows, from top to bottom; those outside the crop are ignored.
   void push(const uint8_t *rgb);
 
 private:
@@ -18,12 +18,12 @@ private:
     int first, count;
     uint32_t weights;
   };
-  struct Window { // righe sorgente che servono per una riga di uscita
+  struct Window { // source rows needed for one output row
     int first, last;
     float center, scale, inverse_sum;
   };
 
-  void squeeze(const uint8_t *rgb, float *out) const; // passata orizzontale
+  void squeeze(const uint8_t *rgb, float *out) const; // horizontal pass
   float *slot(int i) { return rows_.data() + size_t(i % slots_) * target_.w * 3; }
   void emit(int y, const float *row, float scale);
 
@@ -33,7 +33,7 @@ private:
   void *context_ = nullptr;
   Buffer<Span> spans_;
   Buffer<float> weights_;
-  Buffer<float> rows_; // riducendo: righe di uscita in costruzione; ingrandendo: ultime righe sorgente
+  Buffer<float> rows_; // shrinking: output rows in progress; enlarging: latest source rows
   Buffer<float> line_;
   Buffer<uint8_t> out_;
   Buffer<Window> windows_;

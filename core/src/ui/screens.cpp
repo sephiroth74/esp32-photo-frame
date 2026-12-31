@@ -11,7 +11,7 @@ constexpr size_t kTextSize = 200;
 
 struct Item {
   enum Kind : uint8_t { Paragraph, Rule, Fields, Code } kind;
-  int gap; // spazio sopra, in decimi di millimetro
+  int gap; // space above, in tenths of a millimetre
   const Font *font = nullptr;
   uint8_t ink = kBlack;
   char text[kTextSize] = {};
@@ -27,7 +27,7 @@ public:
   bool valid() const { return texts_ != nullptr; }
   void alert() { accent_ = canvas_.has_color() ? kRed : kBlack; }
 
-  // Testo con {button}, {time} e {minutes} sostituiti.
+  // Text with {button}, {time} and {minutes} replaced.
   void paragraph(Text text, const Font &font, int gap, bool footer = false) {
     Item &item = add(Item::Paragraph, gap, footer);
     item.font = &font;
@@ -51,7 +51,7 @@ public:
   }
 
   const FontSet &fonts() const { return fonts_; }
-  // Il nome del WiFi di casa può contenere emoji o altri alfabeti, che nei font non ci sono, o essere troppo lungo.
+  // The home WiFi name may contain emoji or other alphabets that the fonts do not have, or be too long.
   bool can_name_home() const {
     bool found = content_.home_network[0] != '\0';
     for (const char *s = content_.home_network; *s && found;)
@@ -63,14 +63,14 @@ public:
     return canvas_.width() >= canvas_.height() ? landscape() : portrait();
   }
 
-  // Fascia bianca in alto con la barra di stato, sopra la foto.
+  // White band at the top with the status bar, over the photo.
   bool photo_bar() {
     canvas_.fill({0, 0, canvas_.width(), mm10(15 + 55 + 12)}, kWhite);
     status_bar(mm10(15));
     return done();
   }
 
-  // Etichetta bianca in basso a sinistra: data dello scatto e nome, accorciato se serve. right = spazio occupato a destra.
+  // White label at the bottom left: date taken and name, shortened if needed. right = space already used on the right.
   bool photo_caption(const PhotoOverlay &overlay, int right) {
     char text[kTextSize] = {}, date[kTextSize] = {};
     if (overlay.taken.year > 0) {
@@ -113,7 +113,7 @@ private:
       std::snprintf(out, size, "%d:%02d", h, m);
   }
 
-  // Parola numero index di un elenco separato da spazi.
+  // Word number index of a space-separated list.
   static void word(const char *list, int index, char *out, size_t size) {
     for (; index > 0 && *list; list++)
       index -= *list == ' ';
@@ -137,7 +137,7 @@ private:
       } else if (std::strncmp(in, "{address}", 9) == 0) {
         std::snprintf(value, sizeof(value), "%s", content_.address);
       } else if (std::strncmp(in, "{home}", 6) == 0) {
-        size_t n = 0; // il nome della rete resta tutto su una riga
+        size_t n = 0; // the network name stays on one line
         for (const char *s = content_.home_network; *s && n + 2 < sizeof(value); s++) {
           if (*s == ' ')
             value[n++] = '\xC2';
@@ -169,7 +169,7 @@ private:
     *out = '\0';
   }
 
-  // Tabella etichetta-valore con la rete della cornice.
+  // Label and value table with the frame's network.
   struct FieldSizes {
     int label, value, total;
   };
@@ -242,7 +242,7 @@ private:
     return y + height(item, width);
   }
 
-  // Lato del QR o dell'icona nello spazio dato. Sotto i 28 mm un QR diventa difficile da leggere al telefono.
+  // Side of the QR code or icon in the given space. Below 28 mm a QR code becomes hard to read with a phone.
   int visual_size(int width, int height) {
     const int limit = width < height ? width : height;
     const int wanted = mm10(qr_ ? 520 : 340);
@@ -265,7 +265,7 @@ private:
     }
   }
 
-  // Data e ora a sinistra; a destra problemi, WiFi e batteria.
+  // Date and time on the left; problems, WiFi and battery on the right.
   void status_bar(int top) {
     const StatusBar &status = content_.status;
     const Font &font = *fonts_.small;
@@ -302,7 +302,7 @@ private:
     if (status.date.month > 0) {
       char text[kTextSize];
       expand(texts_[int(Text::status_updated)], text);
-      if (text_width(text, font) > x - gap - margin) // tante icone: restano solo data e ora
+      if (text_width(text, font) > x - gap - margin) // many icons: only date and time remain
         expand("{date}, {time}", text);
       fits_ &= canvas_.text(margin, baseline, text, font, kBlack) <= x - gap - margin;
     }
@@ -310,7 +310,7 @@ private:
     top_ = top + size + mm10(12) + line;
   }
 
-  // Titolo in alto, codice o icona al centro con il testo sotto, nota in fondo.
+  // Title at the top, code or icon in the center with the text below, note at the bottom.
   bool portrait() {
     const int margin = mm10(70), width = canvas_.width() - 2 * margin;
     const int footer = has_footer_ ? paragraph_height(width, footer_.text, *footer_.font) : 0;
@@ -318,7 +318,7 @@ private:
       canvas_.paragraph(margin, canvas_.height() - margin - footer, width, footer_.text, *footer_.font, kBlack, Align::Center);
     const int bottom = canvas_.height() - margin - footer - (has_footer_ ? mm10(40) : 0);
 
-    const bool alone = has_icon_; // con l'icona tutto il gruppo sta al centro
+    const bool alone = has_icon_; // with the icon the whole group is centered
     int y = top_ + mm10(50);
     int first = 0;
     if (!alone) {
@@ -340,7 +340,7 @@ private:
     return done();
   }
 
-  // Codice o icona a sinistra, testo a destra.
+  // Code or icon on the left, text on the right.
   bool landscape() {
     const int margin = mm10(80), gutter = mm10(80);
     const int bottom = canvas_.height() - mm10(45), room = bottom - top_ - mm10(30);
@@ -367,11 +367,11 @@ private:
   int ppi_;
   const char *const *texts_;
   uint8_t accent_;
-  Date date_; // per {day}, {month}...
+  Date date_; // for {day}, {month}...
   Item items_[kMaxItems];
   Item footer_;
   int count_ = 0;
-  int top_ = 0; // dove finisce la barra di stato
+  int top_ = 0; // where the status bar ends
   const char *qr_ = nullptr;
   Icon icon_ = Icon::Warning;
   bool has_icon_ = false, warning_ = false, has_footer_ = false, fits_ = true;
@@ -398,7 +398,7 @@ ProblemText problem_text(Problem problem) {
 } // namespace
 
 void wifi_qr(const char *network, const char *password, char *out, size_t size) {
-  // I caratteri speciali vanno preceduti da una barra rovesciata.
+  // Special characters must be preceded by a backslash.
   size_t n = 0;
   const auto put = [&](const char *s, bool escape) {
     for (; *s && n + 2 < size; s++) {
@@ -420,7 +420,7 @@ bool draw_screen(Screen screen, const ScreenContent &content, const Panel &panel
   ScreenContent shown = content;
   if (screen == Screen::ConfirmReset)
     shown.minutes = Flow::kConfirmSeconds / 60;
-  if (screen == Screen::Problem) { // la barra non ripete il problema che la schermata già spiega
+  if (screen == Screen::Problem) { // the bar does not repeat the problem that the screen already explains
     const Icon icon = problem_text(content.problem).icon;
     shown.status.badges &= ~(icon == Icon::Cloud ? kBadgeDrive : (icon == Icon::Wifi ? 0 : kBadgeCard));
   }
@@ -471,7 +471,7 @@ bool draw_screen(Screen screen, const ScreenContent &content, const Panel &panel
     layout.title(text.title);
     layout.paragraph(text.fix, *fonts.body, 40);
     layout.literal(problem_code(content.problem), *fonts.small, 50);
-    if (content.problem != Problem::DriveLogin) // lì il rimedio dice già la stessa cosa
+    if (content.problem != Problem::DriveLogin) // there the remedy already says the same thing
       layout.paragraph(Text::problem_more, *fonts.small, 0, true);
     break;
   }
@@ -538,7 +538,7 @@ int draw_badges(uint8_t badges, const Panel &panel, uint8_t rotation, Frame &fra
     if (!((badges >> i) & 1))
       continue;
     canvas.icon(icons[i], x, y + pad, size);
-    if (icons[i] != Icon::Battery) // la sorgente delle foto non si raggiunge
+    if (icons[i] != Icon::Battery) // the photo source cannot be reached
       canvas.icon(Icon::Warning, x + size / 2, y + pad + size / 2, size / 2);
     x += size;
   }

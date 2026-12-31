@@ -15,7 +15,7 @@ static void put32(uint8_t *p, uint32_t v) {
 }
 
 uint32_t crc32(const uint8_t *data, size_t len, uint32_t previous) {
-  // Tabella a 4 bit: 64 byte invece di 1 KB.
+  // 4-bit table: 64 bytes instead of 1 KB.
   static const uint32_t table[16] = {0x00000000, 0x1DB71064, 0x3B6E20C8, 0x26D930AC, 0x76DC4190, 0x6B6B51F4,
                                      0x4DB26158, 0x5005713C, 0xEDB88320, 0xF00F9344, 0xD6D6A3E8, 0xCB61B38C,
                                      0x9B64C2B0, 0x86D3D2D4, 0xA00AE278, 0xBDBDF21C};
@@ -49,7 +49,7 @@ void pfr_write_header(const PfrHeader &h, uint8_t out[kPfrV2HeaderSize]) {
   out[12] = uint8_t(h.mode);
   put32(out + 13, h.payload_len);
   out[17] = uint8_t(h.format);
-  // 18 = flags, 19..27 = riservati
+  // 18 = flags, 19..27 = reserved
   put32(out + 28, crc32(out, 28));
 }
 
@@ -93,7 +93,7 @@ Status pfr_read_header(const uint8_t *data, size_t len, PfrHeader &h) {
   return h.payload_len == expected ? Status::Ok : Status::BadHeader;
 }
 
-// Valori dei pixel nella versione 1.
+// Pixel values in version 1.
 static int ink_from_v1(uint8_t value) {
   switch (value) {
   case 0x00: return kBlack;
@@ -132,7 +132,7 @@ Status PfrReader::feed(const uint8_t *data, size_t len) {
   while (len > 0 && error_ == Status::Ok) {
     size_t used = 0;
     if (!header_ok_) {
-      // Prima 7 byte per conoscere la versione, poi il resto dell'header.
+      // First 7 bytes to learn the version, then the rest of the header.
       const size_t need = received_ < 7 ? 7 : (head_[4] == 1 ? kPfrV1HeaderSize : kPfrV2HeaderSize);
       used = need - received_ < len ? need - received_ : len;
       std::memcpy(head_ + received_, data, used);
@@ -157,7 +157,7 @@ Status PfrReader::feed(const uint8_t *data, size_t len) {
         expected_crc_ |= uint32_t(*data) << (8 * (received_ - payload_end));
         used = 1;
       } else {
-        return Status::Ok; // byte in più dopo la fine: ignorati, come nella versione 1
+        return Status::Ok; // extra bytes after the end: ignored, as in version 1
       }
       received_ += used;
     }

@@ -38,7 +38,7 @@ bool load_photo(const std::filesystem::path &file, bool, Photo &photo) {
   photo.exif = pf::read_exif(data.data(), data.size()).orientation;
   const size_t count = size_t(photo.stored.w) * photo.stored.h;
   photo.rgb.resize(count * 3);
-  for (size_t i = 0; i < count; i++) // le parti trasparenti diventano bianche
+  for (size_t i = 0; i < count; i++) // transparent parts become white
     for (int k = 0; k < 3; k++) {
       const uint8_t *p = pixels + i * 4;
       photo.rgb[i * 3 + k] = uint8_t((p[k] * p[3] + 255 * (255 - p[3]) + 127) / 255);

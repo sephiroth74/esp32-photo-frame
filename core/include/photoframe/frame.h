@@ -1,4 +1,4 @@
-// Immagine compatta nell'ordine nativo del pannello: è ciò che sta in un .pfr1 v2 e va al display.
+// Packed image in the panel's native order: it is what a v2 .pfr1 contains and what goes to the display.
 #pragma once
 #include "photoframe/panel.h"
 
@@ -6,7 +6,7 @@ namespace pf {
 
 class Frame {
 public:
-  // Alloca un frame bianco per il pannello.
+  // Allocates a white frame for the panel.
   Status create(const Panel &panel);
   Status create(int width, int height, PixelFormat format);
 
@@ -48,7 +48,7 @@ private:
   PixelFormat format_ = PixelFormat::Color4;
 };
 
-// Da coordinate di chi guarda a coordinate native. Stessa convenzione di Adafruit_GFX::setRotation().
+// From viewer coordinates to native coordinates. Same convention as Adafruit_GFX::setRotation().
 inline Point to_native(Point p, Size native, uint8_t rotation) {
   switch (rotation & 3) {
   case 1: return {native.w - 1 - p.y, p.x};

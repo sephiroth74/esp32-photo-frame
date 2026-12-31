@@ -1,4 +1,4 @@
-// Tipi di base del motore: esiti, geometria e memoria.
+// Basic types of the engine: results, geometry and memory.
 #pragma once
 #include <cstddef>
 #include <cstdint>
@@ -16,7 +16,7 @@ enum class Status : uint8_t {
   BadPayloadCrc,
   BadPixel,
   Truncated,
-  WrongPanel, // l'immagine è per un pannello con dimensioni o colori diversi
+  WrongPanel, // the image is for a panel with a different size or different colors
 };
 
 const char *to_string(Status status);
@@ -36,25 +36,25 @@ struct Rect {
   bool operator==(const Rect &o) const { return x == o.x && y == o.y && w == o.w && h == o.h; }
 };
 
-// Rettangolo in frazioni 0..1 dell'immagine già raddrizzata.
+// Rectangle in fractions 0..1 of the upright image.
 struct RectF {
   float x = 0, y = 0, w = 0, h = 0;
   bool empty() const { return !(w > 0 && h > 0); }
 };
 
-// Sulla board i buffer grandi devono finire in PSRAM: il firmware imposta qui le sue funzioni.
+// On the board large buffers must go to PSRAM: the firmware sets its own functions here.
 using AllocFn = void *(*)(size_t);
 using FreeFn = void (*)(void *);
 void set_allocator(AllocFn alloc, FreeFn free);
 void *allocate(size_t bytes);
 void release(void *ptr);
 
-// Memoria richiesta con allocate(): attuale e di picco. Serve a verificare che tutto entri nella PSRAM.
+// Memory requested through allocate(): current and peak. Used to check that everything fits in PSRAM.
 size_t memory_in_use();
 size_t memory_peak();
 void memory_reset_peak();
 
-// Array su heap che non lancia eccezioni: resize() restituisce false se la memoria non basta.
+// Heap array that never throws: resize() returns false if there is not enough memory.
 template <typename T> class Buffer {
 public:
   Buffer() = default;
@@ -62,7 +62,7 @@ public:
   Buffer(const Buffer &) = delete;
   Buffer &operator=(const Buffer &) = delete;
 
-  bool resize(size_t count) { // il contenuto è azzerato
+  bool resize(size_t count) { // the content is zeroed
     release(data_);
     size_ = 0;
     data_ = nullptr;

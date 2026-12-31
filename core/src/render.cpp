@@ -6,7 +6,7 @@ Size upright_size(Size stored, uint8_t exif) { return exif >= 5 ? Size{stored.h,
 
 static int clamp_int(int v, int lo, int hi) { return v < lo ? lo : (v > hi ? hi : v); }
 
-// Posizione del ritaglio su un asse: centro della zona importante, o centro della foto.
+// Position of the crop along one axis: center of the important area, or center of the photo.
 static int crop_offset(int length, int crop, float focus_start, float focus_length, bool has_focus) {
   if (!has_focus)
     return (length - crop) / 2;
@@ -15,7 +15,7 @@ static int crop_offset(int length, int crop, float focus_start, float focus_leng
 }
 
 Rect cover_crop(Size upright, Size target, const RectF &focus) {
-  // Confronto e divisioni tra interi: stesso risultato ovunque.
+  // Integer comparison and divisions: same result everywhere.
   const int64_t source_side = int64_t(upright.w) * target.h, target_side = int64_t(target.w) * upright.h;
   int w = upright.w, h = upright.h;
   if (source_side > target_side)
@@ -38,7 +38,7 @@ Rect contain_rect(Size viewer, Size upright) {
   return {(viewer.w - w) / 2, (viewer.h - h) / 2, w, h};
 }
 
-// Dalle coordinate della foto salvata a quelle della foto raddrizzata, larga up.w e alta up.h.
+// From the coordinates of the stored photo to those of the upright photo, up.w wide and up.h high.
 static Point apply_exif(Point p, Size up, uint8_t exif) {
   switch (exif) {
   case 2: return {up.w - 1 - p.x, p.y};
@@ -52,7 +52,7 @@ static Point apply_exif(Point p, Size up, uint8_t exif) {
   }
 }
 
-// Inverso: dove si trova nella foto salvata un ritaglio scelto sulla foto raddrizzata.
+// Inverse: where a crop chosen on the upright photo sits in the stored photo.
 static Rect stored_rect(Rect r, Size up, uint8_t exif) {
   const int right = up.w - r.x - r.w, bottom = up.h - r.y - r.h;
   switch (exif) {
@@ -73,7 +73,7 @@ Status Renderer::begin(const Panel &panel, Size stored, const RenderOptions &opt
   native_ = panel.native();
   rows_ = 0;
   if (options_.exif < 1 || options_.exif > 8)
-    options_.exif = 1; // valore EXIF non valido: succede, meglio mostrare la foto com'è
+    options_.exif = 1; // invalid EXIF value: it happens, better to show the photo as it is
   options_.rotation &= 3;
 
   const Size viewer = panel.viewer(options_.rotation);
@@ -127,7 +127,7 @@ void Renderer::on_row(void *self, int, const uint8_t *rgb) {
 
 void Renderer::on_inks(void *self, int y, const uint8_t *inks) {
   Renderer &r = *static_cast<Renderer *>(self);
-  // Lungo una riga lo spostamento nel frame è costante.
+  // Along a row the step in the frame is constant.
   Point p = r.place(0, y);
   const Point next = r.place(1, y);
   const int dx = next.x - p.x, dy = next.y - p.y;
@@ -141,7 +141,7 @@ bool wants_pair(Size viewer, Size upright) {
 }
 
 Rect pair_slot(Size viewer, int index, int gap) {
-  // Il divisorio si toglie da entrambe le metà: nel codice originale tagliava solo la seconda foto.
+  // The divider is taken from both halves: the original code only cut the second photo.
   if (viewer.w > viewer.h) {
     const int w = (viewer.w - gap) / 2;
     return {index ? viewer.w - w : 0, 0, w, viewer.h};

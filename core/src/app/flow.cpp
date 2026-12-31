@@ -2,7 +2,7 @@
 
 namespace pf {
 
-// --- Pulsante ---
+// --- Button ---
 
 void Button::press(uint32_t now_ms) {
   if (pressed_)
@@ -46,7 +46,7 @@ Led Button::led(uint32_t now_ms) const {
   return held < kFlashMs ? Led::White : Led::Off;
 }
 
-// --- Tempi ---
+// --- Timing ---
 
 const char *problem_code(Problem problem) {
   static const char *const codes[] = {"", "SD-01", "SD-02", "IMG-01", "NET-01", "DRV-01", "DRV-02", "SYS-01"};
@@ -71,7 +71,7 @@ uint32_t seconds_to_next_photo(const FlowConfig &config, int minute_of_day) {
   return config.interval_s + (config.night_end + kDay - landing) % kDay * 60;
 }
 
-// --- Schermate ---
+// --- Screens ---
 
 void Flow::push(Command command) {
   if (count_ < kQueue)
@@ -97,7 +97,7 @@ void Flow::show_photo(bool next) {
   draw(Screen::Photo, next ? Command::ShowNextPhoto : Command::ShowSamePhoto);
 }
 
-// Prossima foto, oppure Benvenuto se la cornice non è ancora configurata.
+// Next photo, or Welcome if the frame is not set up yet.
 void Flow::change_photo() { state_.configured ? show_photo(true) : resume(); }
 
 void Flow::show_battery() {
@@ -124,7 +124,7 @@ uint8_t Flow::badges() const {
   return badges;
 }
 
-// Rende raggiungibile la cornice e poi disegna screen, che mostra come collegarsi.
+// Makes the frame reachable and then draws screen, which shows how to connect.
 void Flow::open_connection(Screen screen) {
   waiting_ = screen;
   session_ = true;
@@ -145,7 +145,7 @@ void Flow::draw_waiting() {
   const Screen screen = waiting_;
   waiting_ = Screen::None;
   if (screen == state_.shown && link_ == state_.shown_link && !new_address_) {
-    push(Command::SignalOk); // quello che c'è sul display vale ancora
+    push(Command::SignalOk); // what is on the display is still valid
     return;
   }
   new_address_ = false;
@@ -169,7 +169,7 @@ void Flow::home_joined(uint32_t now_s, bool same_address) {
 void Flow::home_failed(uint32_t now_s) {
   joining_ = false;
   last_activity_ = now_s;
-  if (waiting_ == Screen::None) { // tentativo in sottofondo con la USB collegata
+  if (waiting_ == Screen::None) { // background attempt while on USB power
     retry_join_at_ = now_s + kJoinRetrySeconds;
     proceed(now_s);
     return;
@@ -184,7 +184,7 @@ void Flow::network_lost(uint32_t now_s) {
   network_ = false;
   retry_join_at_ = now_s;
   const bool guiding = state_.shown == Screen::Connect || state_.shown == Screen::NoPhotos;
-  if (session_ && guiding && !occupied()) // qualcuno sta seguendo le istruzioni sul display: devono restare vere
+  if (session_ && guiding && !occupied()) // someone is following the instructions on the display: they must stay true
     open_connection(state_.shown);
   else
     proceed(now_s);
@@ -199,11 +199,11 @@ void Flow::resume() {
   }
 }
 
-// Chiude Collegati e torna alle foto; se nel frattempo ne sono arrivate, mostra una di quelle.
+// Closes Connect and goes back to the photos; if some arrived in the meantime, shows one of those.
 void Flow::close_connection() {
   session_ = false;
   if (!usb_)
-    stop_network(); // prima del refresh, che dura molto
+    stop_network(); // before the refresh, which takes long
   show_photo(new_photos_);
 }
 
@@ -212,7 +212,7 @@ void Flow::finish_setup() {
   state_.home_wifi ? open_connection(Screen::Connect) : show_photo(false);
 }
 
-// --- Eventi ---
+// --- Events ---
 
 void Flow::boot(Boot cause, BatteryLevel battery, bool usb, uint32_t now_s) {
   battery_ = battery;
@@ -220,10 +220,10 @@ void Flow::boot(Boot cause, BatteryLevel battery, bool usb, uint32_t now_s) {
   asleep_ = false;
   last_activity_ = photo_since_ = retry_join_at_ = now_s;
   photo_wait_ = seconds_to_next_photo(config_, minute_of_day_);
-  awaiting_gesture_ = cause == Boot::Button; // il gesto si conosce solo quando il pulsante viene lasciato
+  awaiting_gesture_ = cause == Boot::Button; // the gesture is known only when the button is released
   asked_ = false;
   if (cause == Boot::Crash && ++state_.crashes >= kCrashesBeforeProblem) {
-    // Una volta si prova a dirlo; se si blocca anche così, un tentativo ogni ora e basta, per non consumare la batteria.
+    // It tries to say so once; if that hangs too, just one attempt per hour, to save the battery.
     const bool told = state_.shown == Screen::Problem && state_.problem == Problem::Internal;
     if (state_.crashes == kCrashesBeforeProblem && !told) {
       state_.problem = Problem::Internal;
@@ -261,7 +261,7 @@ void Flow::gesture(Gesture gesture, uint32_t now_s) {
     if (gesture != Gesture::None && queued_ != Gesture::Reset)
       queued_ = gesture;
     if (gesture == Gesture::Reset)
-      waiting_ = Screen::None; // inutile disegnare Collegati per poi sostituirla
+      waiting_ = Screen::None; // no point in drawing Connect only to replace it
     return;
   }
   gesture == Gesture::None ? proceed(now_s) : apply(gesture, now_s);
@@ -274,7 +274,7 @@ void Flow::apply(Gesture gesture, uint32_t now_s) {
   }
   last_activity_ = now_s;
   asked_ = true;
-  if (gesture == Gesture::Reset && !flat()) { // con la batteria esaurita non c'è energia né per chiedere né per eliminare
+  if (gesture == Gesture::Reset && !flat()) { // with an empty battery there is no energy to ask or to erase
     draw(Screen::ConfirmReset, Command::DrawConfirmReset);
     return;
   }
@@ -287,9 +287,9 @@ void Flow::apply(Gesture gesture, uint32_t now_s) {
   case Screen::Photo:
   case Screen::Problem: is_short || !state_.configured ? change_photo() : open_connection(Screen::Connect); break;
   case Screen::Connect: close_connection(); break;
-  case Screen::NoPhotos: show_photo(true); break; // se non ce ne sono ancora, riapre il collegamento
+  case Screen::NoPhotos: show_photo(true); break; // if there are still none, it opens the connection again
   case Screen::Welcome: open_connection(Screen::Welcome); break;
-  case Screen::Battery: // ancora scarica
+  case Screen::Battery: // still empty
     push(Command::SignalFailure);
     settle(now_s);
     break;
@@ -297,7 +297,7 @@ void Flow::apply(Gesture gesture, uint32_t now_s) {
   }
 }
 
-// Breve annulla, lungo elimina. Vale solo una pressione iniziata quando la domanda era già sul display.
+// Short cancels, long erases. Only a press that started when the question was already on the display counts.
 void Flow::answer_reset(Gesture gesture, uint32_t now_s) {
   if (gesture == Gesture::Short) {
     resume();
@@ -305,7 +305,7 @@ void Flow::answer_reset(Gesture gesture, uint32_t now_s) {
     count_ = 0;
     session_ = network_ = false;
     state_ = State{};
-    asleep_ = true; // la cornice si riavvia
+    asleep_ = true; // the frame restarts
     push(Command::FactoryReset);
   }
 }
@@ -318,7 +318,7 @@ void Flow::drawn(uint32_t now_s) {
   drawing_ = Screen::None;
   photo_since_ = last_activity_ = now_s;
   if (state_.shown == Screen::ConfirmReset)
-    queued_ = Gesture::None; // premuto senza aver letto la domanda
+    queued_ = Gesture::None; // pressed without having read the question
   if (state_.shown != Screen::Problem)
     state_.problem = Problem::None;
   if (state_.shown == Screen::Photo || state_.shown == Screen::NoPhotos)
@@ -337,11 +337,11 @@ void Flow::photo_failed(Problem problem, uint32_t now_s) {
       return;
     }
   } else if (state_.shown == Screen::Photo && !asked_) {
-    keep_photo(problem, now_s); // nessuno sta aspettando: la foto resta sul muro
+    keep_photo(problem, now_s); // nobody is waiting: the photo stays on the wall
     return;
   } else if (state_.shown == Screen::Problem && !asked_ && state_.has_photo) {
-    // Il messaggio è rimasto un'ora: torna la foto, con l'icona nell'angolo.
-    state_.has_photo = false; // se nemmeno quella si riesce a mostrare, non si insiste
+    // The message was there for an hour: the photo comes back, with the icon in the corner.
+    state_.has_photo = false; // if even that one cannot be shown, it does not insist
     state_.failing = problem;
     if (state_.failures < kFailuresBeforeBadge)
       state_.failures = kFailuresBeforeBadge;
@@ -355,7 +355,7 @@ void Flow::photo_failed(Problem problem, uint32_t now_s) {
     push(Command::SignalFailure);
   }
   asked_ = false;
-  proceed(now_s); // sul display c'è già la schermata giusta: niente refresh inutile
+  proceed(now_s); // the right screen is already on the display: no useless refresh
 }
 
 void Flow::source_unreachable(Problem problem, uint32_t now_s) {
@@ -370,12 +370,12 @@ void Flow::source_unreachable(Problem problem, uint32_t now_s) {
   keep_photo(problem, now_s);
 }
 
-// La foto resta sul display; dopo qualche tentativo compare un'icona nell'angolo.
+// The photo stays on the display; after a few attempts an icon appears in the corner.
 void Flow::keep_photo(Problem problem, uint32_t now_s) {
   const uint8_t before = badges();
   state_.failing = problem;
   if (problem == Problem::DriveLogin && state_.failures < kFailuresBeforeBadge)
-    state_.failures = kFailuresBeforeBadge; // non si risolve da solo: inutile aspettare
+    state_.failures = kFailuresBeforeBadge; // it does not solve itself: no point in waiting
   else if (state_.failures < 255)
     state_.failures++;
   photo_since_ = now_s;
@@ -385,7 +385,7 @@ void Flow::keep_photo(Problem problem, uint32_t now_s) {
 
 void Flow::display_failed(uint32_t now_s) {
   drawing_ = Screen::None;
-  state_.shown = Screen::None; // non si sa più cosa c'è
+  state_.shown = Screen::None; // what is there is no longer known
   photo_since_ = now_s;
   photo_wait_ = kProblemRetrySeconds;
   session_ = false;
@@ -467,7 +467,7 @@ void Flow::tick(uint32_t now_s) {
   settle(now_s);
 }
 
-// Riprende quello che era rimasto in sospeso, dal più importante.
+// Resumes what was pending, starting from the most important.
 void Flow::proceed(uint32_t now_s) {
   if (occupied())
     return;
@@ -477,7 +477,7 @@ void Flow::proceed(uint32_t now_s) {
   } else if (!flat() && state_.shown == Screen::Battery) {
     resume();
   } else if (state_.shown == Screen::ConfirmReset) {
-    return; // tutto il resto aspetta la risposta
+    return; // everything else waits for the answer
   } else if (pending == Gesture::Reset) {
     queued_ = Gesture::None;
     apply(pending, now_s);
@@ -489,7 +489,7 @@ void Flow::proceed(uint32_t now_s) {
   } else if (new_photos_ && (state_.shown == Screen::NoPhotos || state_.shown == Screen::Problem)) {
     show_photo(true);
   } else if (new_address_ && network_ && (state_.shown == Screen::NoPhotos || state_.shown == Screen::Connect)) {
-    open_connection(state_.shown); // il codice sul display non vale più
+    open_connection(state_.shown); // the code on the display is no longer valid
   } else if (closing_) {
     closing_ = session_ = false;
     state_.shown == Screen::Connect ? close_connection() : settle(now_s);
@@ -501,13 +501,13 @@ void Flow::proceed(uint32_t now_s) {
   }
 }
 
-// Quando non c'è altro da fare: via USB si resta raggiungibili, a batteria si dorme.
+// When there is nothing else to do: on USB power it stays reachable, on battery it sleeps.
 void Flow::settle(uint32_t now_s) {
   if (occupied())
     return;
   if (usb_) {
     if (!session_ && link_ == Link::HotspotHomeLost)
-      stop_network(); // si torna a cercare il WiFi di casa
+      stop_network(); // back to looking for the home WiFi
     if (network_ || int32_t(now_s - retry_join_at_) < 0)
       return;
     if (state_.home_wifi) {

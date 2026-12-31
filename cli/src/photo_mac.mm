@@ -40,7 +40,7 @@ bool probe_photo(const std::filesystem::path &file, Photo &photo) {
   }
 }
 
-// Zona che contiene tutti i volti, sulla foto raddrizzata.
+// Area containing all the faces, on the upright photo.
 static pf::RectF find_all_faces(CGImageRef image, uint8_t exif) {
   VNDetectFaceRectanglesRequest *request = [[VNDetectFaceRectanglesRequest alloc] init];
   VNImageRequestHandler *handler = [[VNImageRequestHandler alloc] initWithCGImage:image
@@ -52,7 +52,7 @@ static pf::RectF find_all_faces(CGImageRef image, uint8_t exif) {
       all = CGRectUnion(all, face.boundingBox);
   if (CGRectIsNull(all))
     return {};
-  // Vision misura dal basso, noi dall'alto.
+  // Vision measures from the bottom, we measure from the top.
   return {float(all.origin.x), float(1 - all.origin.y - all.size.height), float(all.size.width), float(all.size.height)};
 }
 
@@ -64,7 +64,7 @@ bool load_photo(const std::filesystem::path &file, bool find_faces, Photo &photo
     CGImageRef image = CGImageSourceGetCount(source) > 0 && read_properties(source, photo)
                            ? CGImageSourceCreateImageAtIndex(source, 0, nullptr)
                            : nullptr;
-    // Un file interrotto a metà dà comunque un'immagine, con il resto grigio: meglio rifiutarlo.
+    // A file cut in half still gives an image, gray in the missing part: better to reject it.
     const bool whole = image && CGImageSourceGetStatusAtIndex(source, 0) == kCGImageStatusComplete;
     CFRelease(source);
     if (!whole) {
@@ -73,7 +73,7 @@ bool load_photo(const std::filesystem::path &file, bool find_faces, Photo &photo
     }
     const int w = photo.stored.w = int(CGImageGetWidth(image)), h = photo.stored.h = int(CGImageGetHeight(image));
     std::vector<uint8_t> rgbx(size_t(w) * h * 4);
-    CGColorSpaceRef srgb = CGColorSpaceCreateWithName(kCGColorSpaceSRGB); // le foto dell'iPhone sono in Display P3
+    CGColorSpaceRef srgb = CGColorSpaceCreateWithName(kCGColorSpaceSRGB); // iPhone photos are in Display P3
     CGContextRef context = CGBitmapContextCreate(rgbx.data(), w, h, 8, size_t(w) * 4, srgb, uint32_t(kCGImageAlphaNoneSkipLast));
     CGColorSpaceRelease(srgb);
     if (context) {

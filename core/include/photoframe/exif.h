@@ -1,4 +1,4 @@
-// Le due informazioni EXIF che servono: come raddrizzare la foto e quando è stata scattata.
+// The two EXIF values we need: how to turn the photo upright and when it was taken.
 #pragma once
 #include "photoframe/base.h"
 
@@ -6,10 +6,10 @@ namespace pf {
 
 struct ExifInfo {
   uint8_t orientation = 1;         // 1..8
-  int year = 0, month = 0, day = 0; // 0 = data sconosciuta
+  int year = 0, month = 0, day = 0; // 0 = unknown date
 };
 
-// data: l'inizio di un file JPEG. L'EXIF sta nei primi 64 KB. Dati assenti o rovinati lasciano i valori predefiniti.
+// data: the start of a JPEG file. EXIF sits in the first 64 KB. Missing or damaged data leaves the default values.
 ExifInfo read_exif(const uint8_t *data, size_t len);
 
 } // namespace pf

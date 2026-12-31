@@ -1,4 +1,4 @@
-// Dithering a righe: un solo motore, cinque metodi.
+// Row by row dithering: one engine, five methods.
 #pragma once
 #include "photoframe/panel.h"
 
@@ -11,17 +11,17 @@ bool parse_dither(const char *name, Dither &method);
 
 class Ditherer {
 public:
-  // Riceve gli inchiostri di una riga completata.
+  // Receives the inks of a finished row.
   using Sink = void (*)(void *context, int y, const uint8_t *inks);
 
   struct Options {
     Dither method = Dither::FloydSteinberg;
-    float strength = 1.0f;   // 0..2, quanto errore viene propagato
-    bool luminance = false;  // riduce prima a luminanza: giusto per i pannelli in bianco e nero
+    float strength = 1.0f;   // 0..2, how much error is propagated
+    bool luminance = false;  // converts to luminance first: right for black and white panels
   };
 
   Status begin(int width, int height, const Palette &palette, const Options &options, Sink sink, void *context);
-  // Righe RGB dall'alto al basso. La riga y esce quando sono note anche quelle su cui propaga l'errore.
+  // RGB rows from top to bottom. Row y comes out once the rows it spreads its error to are known too.
   void push(const uint8_t *rgb);
 
 private:
@@ -37,10 +37,10 @@ private:
   int width_ = 0, height_ = 0;
   int pushed_ = 0, done_ = 0, depth_ = 1;
   int colors_ = 0;
-  float palette_[8][3] = {}; // colori reali, riferiti al bianco e al nero del pannello
+  float palette_[8][3] = {}; // real colors, relative to the panel's white and black
   float pure_[8][3] = {};
   uint8_t inks_[8] = {};
-  Buffer<float> rows_;  // tre righe in luce lineare
+  Buffer<float> rows_;  // three rows in linear light
   Buffer<uint8_t> out_;
 };
 

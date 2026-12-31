@@ -1,4 +1,4 @@
-// Formato .pfr1: legge le versioni 1 e 2, scrive la 2. Descrizione in docs/PFR_FORMAT.md.
+// .pfr1 format: reads versions 1 and 2, writes version 2. Described in docs/PFR_FORMAT.md.
 #pragma once
 #include "photoframe/frame.h"
 
@@ -7,13 +7,13 @@ namespace pf {
 constexpr uint32_t kPfrMagic = 0x50465231; // little-endian
 constexpr size_t kPfrV1HeaderSize = 21;
 constexpr size_t kPfrV2HeaderSize = 32;
-constexpr size_t kPfrTrailerSize = 4; // CRC32 dei pixel
+constexpr size_t kPfrTrailerSize = 4; // CRC32 of the pixels
 
 struct PfrHeader {
   uint8_t version = 2;
   uint16_t header_len = kPfrV2HeaderSize;
-  uint16_t width = 0, height = 0; // ordine nativo del pannello
-  uint8_t rotation = 0;           // quarti di giro per chi guarda
+  uint16_t width = 0, height = 0; // native order of the panel
+  uint8_t rotation = 0;           // quarter turns for the viewer
   ColorMode mode = ColorMode::SixColor;
   PixelFormat format = PixelFormat::Color4;
   uint32_t payload_len = 0;
@@ -27,19 +27,19 @@ uint32_t crc32(const uint8_t *data, size_t len, uint32_t previous = 0);
 PfrHeader pfr_header_for(const Frame &frame, uint8_t rotation);
 void pfr_write_header(const PfrHeader &header, uint8_t out[kPfrV2HeaderSize]);
 
-// File completo in out: header, pixel e CRC. false se manca memoria.
+// Complete file in out: header, pixels and CRC. false if memory runs out.
 bool pfr_encode(const Frame &frame, const PfrHeader &header, Buffer<uint8_t> &out);
 
-// Legge e verifica l'header. Bastano i primi 32 byte del file.
+// Reads and checks the header. The first 32 bytes of the file are enough.
 Status pfr_read_header(const uint8_t *data, size_t len, PfrHeader &header);
 
-// Lettura a blocchi di qualsiasi dimensione, senza tenere il file in memoria. I pixel v1 vengono compattati al volo.
+// Reads in blocks of any size, without keeping the file in memory. v1 pixels are packed on the fly.
 class PfrReader {
 public:
-  // Se panel non è nullptr rifiuta le immagini fatte per un altro pannello.
+  // If panel is not nullptr, images made for another panel are rejected.
   explicit PfrReader(Frame &frame, const Panel *panel = nullptr) : frame_(frame), panel_(panel) {}
   Status feed(const uint8_t *data, size_t len);
-  Status finish() const; // da chiamare a file finito
+  Status finish() const; // call when the file is over
   const PfrHeader &header() const { return header_; }
 
 private:

@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 #
-# Backup e ripristino dell'intera flash di un ESP32.
+# Backup and restore of the whole flash of an ESP32.
 #
-# La copia è byte per byte: bootloader, tabella delle partizioni, firmware, NVS
-# e LittleFS. Funziona quindi con qualsiasi firmware e schema di partizioni.
-# Restano fuori la scheda SD e gli eFuse.
+# The copy is byte for byte: bootloader, partition table, firmware, NVS and
+# LittleFS. It therefore works with any firmware and partition scheme.
+# The SD card and the eFuses are left out.
 
 set -euo pipefail
 
-# La flash viene letta a blocchi: se la connessione USB perde dati si ripete
-# solo il blocco fallito, non l'intera lettura.
+# The flash is read in chunks: if the USB connection loses data, only the failed
+# chunk is repeated, not the whole read.
 readonly CHUNK_BYTES=$((2 * 1024 * 1024))
 readonly MAX_ATTEMPTS=3
 readonly PARTITION_TABLE_OFFSET=$((0x8000))
@@ -17,25 +17,25 @@ readonly BAUD="${ESPTOOL_BAUD:-460800}"
 
 usage() {
   cat <<EOF
-Uso:
-  $(basename "$0") backup  [-p PORTA] [-o CARTELLA]
-  $(basename "$0") restore [-p PORTA] CARTELLA_DEL_BACKUP
+Usage:
+  $(basename "$0") backup  [-p PORT] [-o FOLDER]
+  $(basename "$0") restore [-p PORT] BACKUP_FOLDER
 
-Opzioni:
-  -p PORTA     porta seriale (se omessa viene rilevata)
-  -o CARTELLA  dove salvare i backup (default: ~/esp32-backups)
+Options:
+  -p PORT    serial port (detected if omitted)
+  -o FOLDER  where to save the backups (default: ~/esp32-backups)
 
-Variabili d'ambiente:
-  ESPTOOL       eseguibile esptool da usare (default: quello di PlatformIO)
-  ESPTOOL_BAUD  velocità della seriale (default: 460800)
+Environment variables:
+  ESPTOOL       esptool executable to use (default: the one from PlatformIO)
+  ESPTOOL_BAUD  serial speed (default: 460800)
 
-Se la scheda non viene rilevata, probabilmente è in deep sleep. Per metterla in
-modalità download: tieni premuto BOOT, premi e rilascia RESET, rilascia BOOT.
+If the board is not detected, it is probably in deep sleep. To put it in
+download mode: hold BOOT, press and release RESET, release BOOT.
 EOF
 }
 
 die() {
-  echo "ERRORE: $*" >&2
+  echo "ERROR: $*" >&2
   exit 1
 }
 
@@ -50,7 +50,7 @@ find_esptool() {
   elif command -v esptool >/dev/null; then
     ESPTOOL_CMD=(esptool)
   else
-    die "esptool non trovato. Installa PlatformIO oppure esegui: pip install esptool"
+    die "esptool not found. Install PlatformIO or run: pip install esptool"
   fi
 }
 
@@ -62,39 +62,39 @@ find_port() {
     [ -e "$device" ] && candidates+=("$device")
   done
   case ${#candidates[@]} in
-    0) die "nessuna scheda rilevata. Collegala via USB; se è in deep sleep tieni premuto BOOT, premi RESET e rilascia BOOT." ;;
+    0) die "no board detected. Connect it over USB; if it is in deep sleep hold BOOT, press RESET and release BOOT." ;;
     1) PORT="${candidates[0]}" ;;
-    *) die "trovate più porte, scegline una con -p: ${candidates[*]}" ;;
+    *) die "several ports found, choose one with -p: ${candidates[*]}" ;;
   esac
 }
 
-# esp_run RESET_FINALE COMANDO [ARGOMENTI...]
-# Con no_reset il chip resta nel bootloader, altrimenti tra un comando e l'altro
-# il firmware ripartirebbe e potrebbe entrare in deep sleep.
+# esp_run FINAL_RESET COMMAND [ARGUMENTS...]
+# With no_reset the chip stays in the bootloader; otherwise the firmware would
+# restart between one command and the next and could enter deep sleep.
 esp_run() {
   local after="$1"
   shift
   "${ESPTOOL_CMD[@]}" --port "$PORT" --baud "$BAUD" --after "$after" "$@"
 }
 
-# Imposta CHIP, MAC, FLASH_SIZE e FLASH_BYTES leggendo la scheda collegata.
+# Sets CHIP, MAC, FLASH_SIZE and FLASH_BYTES by reading the connected board.
 identify_board() {
   local output
-  echo "Connessione a $PORT..."
+  echo "Connecting to $PORT..."
   output=$(esp_run no_reset flash_id 2>&1) || {
     echo "$output" >&2
-    die "impossibile comunicare con la scheda. Chiudi eventuali monitor seriali e riprova in modalità download (BOOT + RESET)."
+    die "cannot talk to the board. Close any serial monitor and retry in download mode (BOOT + RESET)."
   }
-  # La dicitura cambia tra esptool 4 ("Chip is X") e 5 ("Chip type: X").
+  # The wording differs between esptool 4 ("Chip is X") and 5 ("Chip type: X").
   CHIP=$(sed -nE 's/^Chip (is|type:) *([^ ]+).*/\2/p' <<<"$output" | head -n 1)
   MAC=$(sed -nE 's/^MAC: *([0-9a-fA-F:]+).*/\1/p' <<<"$output" | head -n 1)
   FLASH_SIZE=$(sed -nE 's/^Detected flash size: *([0-9]+MB).*/\1/p' <<<"$output" | head -n 1)
   if [ -z "$CHIP" ] || [ -z "$MAC" ] || [ -z "$FLASH_SIZE" ]; then
     echo "$output" >&2
-    die "non riesco a riconoscere chip, MAC o dimensione della flash."
+    die "cannot recognise the chip, MAC or flash size."
   fi
   FLASH_BYTES=$((${FLASH_SIZE%MB} * 1024 * 1024))
-  echo "Scheda: $CHIP, MAC $MAC, flash $FLASH_SIZE"
+  echo "Board: $CHIP, MAC $MAC, flash $FLASH_SIZE"
 }
 
 file_bytes() { wc -c <"$1" | tr -d ' '; }
@@ -109,7 +109,7 @@ file_sha256() {
 
 manifest_value() { sed -n "s/^$1=//p" "$2"; }
 
-# read_chunk OFFSET LUNGHEZZA FILE
+# read_chunk OFFSET LENGTH FILE
 read_chunk() {
   local attempt
   for ((attempt = 1; attempt <= MAX_ATTEMPTS; attempt++)); do
@@ -117,7 +117,7 @@ read_chunk() {
       [ "$(file_bytes "$3")" -eq "$2" ]; then
       return 0
     fi
-    echo "  lettura fallita (tentativo $attempt di $MAX_ATTEMPTS)"
+    echo "  read failed (attempt $attempt of $MAX_ATTEMPTS)"
     sleep 1
   done
   tail -n 5 "$WORK_DIR/esptool.log" >&2
@@ -132,14 +132,14 @@ cmd_backup() {
   local dest image offset=0 length magic
   identify_board
 
-  # Il dump può contenere password WiFi e chiavi: accesso solo al proprietario.
+  # The dump may contain WiFi passwords and keys: only the owner gets access.
   umask 077
   mkdir -p "$OUT_DIR"
   dest="$OUT_DIR/$(date +%Y%m%d-%H%M%S)_${CHIP}_$(tr -d ':' <<<"$MAC")"
-  [ ! -e "$dest" ] || die "esiste già: $dest"
+  [ ! -e "$dest" ] || die "already exists: $dest"
 
-  # Si lavora in una cartella .incomplete, rinominata solo a verifica riuscita:
-  # una cartella senza quel suffisso è sempre un backup valido.
+  # Work happens in an .incomplete folder, renamed only after verification:
+  # a folder without that suffix is always a valid backup.
   WORK_DIR="$dest.incomplete"
   mkdir "$WORK_DIR"
   trap remove_incomplete_backup EXIT
@@ -150,23 +150,23 @@ cmd_backup() {
   while [ "$offset" -lt "$FLASH_BYTES" ]; do
     length=$((FLASH_BYTES - offset))
     [ "$length" -le "$CHUNK_BYTES" ] || length=$CHUNK_BYTES
-    printf 'Lettura %d-%d MB di %s\n' $((offset / 1048576)) $(((offset + length) / 1048576)) "$FLASH_SIZE"
+    printf 'Reading %d-%d MB of %s\n' $((offset / 1048576)) $(((offset + length) / 1048576)) "$FLASH_SIZE"
     read_chunk "$offset" "$length" "$WORK_DIR/chunk.bin" ||
-      die "lettura interrotta all'offset $offset. Prova un altro cavo USB o una velocità inferiore (ESPTOOL_BAUD=115200)."
+      die "read stopped at offset $offset. Try another USB cable or a lower speed (ESPTOOL_BAUD=115200)."
     cat "$WORK_DIR/chunk.bin" >>"$image"
     offset=$((offset + length))
   done
 
-  # Senza la firma della tabella delle partizioni la flash è vuota o cifrata.
+  # Without the partition table signature the flash is empty or encrypted.
   magic=$(od -An -tx1 -j "$PARTITION_TABLE_OFFSET" -N 2 "$image" | tr -d ' \n')
   [ "$magic" = "aa50" ] ||
-    die "tabella delle partizioni non trovata: la flash è vuota o cifrata, il backup non sarebbe utilizzabile."
+    die "partition table not found: the flash is empty or encrypted, the backup would not be usable."
 
-  echo "Verifica del backup rispetto alla flash..."
+  echo "Verifying the backup against the flash..."
   esp_run hard_reset verify_flash --flash_mode keep --flash_freq keep --flash_size keep 0x0 "$image" \
     >"$WORK_DIR/esptool.log" 2>&1 || {
     tail -n 5 "$WORK_DIR/esptool.log" >&2
-    die "il backup non corrisponde alla flash."
+    die "the backup does not match the flash."
   }
 
   cat >"$WORK_DIR/info.txt" <<EOF
@@ -181,40 +181,40 @@ EOF
   WORK_DIR=""
 
   echo
-  echo "Backup completato e verificato: $dest"
-  echo "Contiene i dati della scheda, credenziali comprese: non pubblicarlo."
-  echo "Se la scheda non riparte da sola, premi RESET."
+  echo "Backup completed and verified: $dest"
+  echo "It contains the data of the board, credentials included: do not publish it."
+  echo "If the board does not restart by itself, press RESET."
 }
 
 cmd_restore() {
   local source="$1" image info answer
   image="$source/flash.bin"
   info="$source/info.txt"
-  [ -f "$image" ] && [ -f "$info" ] || die "$source non è un backup valido (servono flash.bin e info.txt)."
-  echo "Controllo del backup..."
+  [ -f "$image" ] && [ -f "$info" ] || die "$source is not a valid backup (flash.bin and info.txt are needed)."
+  echo "Checking the backup..."
   [ "$(file_sha256 "$image")" = "$(manifest_value sha256 "$info")" ] ||
-    die "flash.bin è danneggiato: lo SHA-256 non corrisponde a quello in info.txt."
+    die "flash.bin is damaged: its SHA-256 does not match the one in info.txt."
 
   identify_board
   [ "$CHIP" = "$(manifest_value chip "$info")" ] ||
-    die "il backup è di un $(manifest_value chip "$info"), la scheda collegata è un $CHIP."
+    die "the backup is from a $(manifest_value chip "$info"), the connected board is a $CHIP."
   [ "$(file_bytes "$image")" -eq "$FLASH_BYTES" ] ||
-    die "il backup è di una flash da $(manifest_value flash_size "$info"), la scheda ne ha una da $FLASH_SIZE."
+    die "the backup is from a $(manifest_value flash_size "$info") flash, the board has $FLASH_SIZE."
   [ "$MAC" = "$(manifest_value mac "$info")" ] ||
-    echo "ATTENZIONE: il backup viene da un'altra scheda (MAC $(manifest_value mac "$info"))."
+    echo "WARNING: the backup comes from another board (MAC $(manifest_value mac "$info"))."
 
   echo
-  echo "Tutto il contenuto della flash di $MAC sarà sostituito con il backup del $(manifest_value created "$info")."
-  read -r -p "Scrivi SI per continuare: " answer || true
-  [ "$answer" = "SI" ] || die "ripristino annullato, la scheda non è stata modificata. Premi RESET per riavviarla."
+  echo "The whole flash of $MAC will be replaced with the backup made on $(manifest_value created "$info")."
+  read -r -p "Type YES to continue: " answer || true
+  [ "$answer" = "YES" ] || die "restore cancelled, the board was not modified. Press RESET to restart it."
 
-  # Con "keep" esptool scrive il bootloader così com'è, senza adattarne l'header.
-  # Al termine ricontrolla da solo l'MD5 di quanto ha scritto.
+  # With "keep" esptool writes the bootloader as it is, without adapting its header.
+  # At the end it checks the MD5 of what it wrote by itself.
   esp_run hard_reset write_flash --flash_mode keep --flash_freq keep --flash_size keep 0x0 "$image" ||
-    die "scrittura non riuscita. La scheda si può sempre recuperare: mettila in modalità download (BOOT + RESET) e rilancia il ripristino."
+    die "write failed. The board can always be recovered: put it in download mode (BOOT + RESET) and run the restore again."
 
   echo
-  echo "Ripristino completato. Se la scheda non riparte da sola, premi RESET."
+  echo "Restore completed. If the board does not restart by itself, press RESET."
 }
 
 PORT=""

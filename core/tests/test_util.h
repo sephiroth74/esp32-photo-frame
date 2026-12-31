@@ -1,4 +1,4 @@
-// Quanto basta per i test, senza dipendenze.
+// Just enough for the tests, without dependencies.
 #pragma once
 #include "photoframe/render.h"
 #include <cstdio>
@@ -15,7 +15,7 @@ inline int g_checks = 0;
     g_checks++;                                                                                                                  \
     if (!(condition)) {                                                                                                          \
       g_failures++;                                                                                                              \
-      std::printf("  FALLITO %s:%d: %s\n", __FILE__, __LINE__, #condition);                                                      \
+      std::printf("  FAILED %s:%d: %s\n", __FILE__, __LINE__, #condition);                                                      \
     }                                                                                                                            \
   } while (0)
 
@@ -24,14 +24,14 @@ inline int g_checks = 0;
     g_checks++;                                                                                                                  \
     if (!(condition)) {                                                                                                          \
       g_failures++;                                                                                                              \
-      std::printf("  FALLITO %s:%d: %s — ", __FILE__, __LINE__, #condition);                                                     \
+      std::printf("  FAILED %s:%d: %s — ", __FILE__, __LINE__, #condition);                                                     \
       std::printf(__VA_ARGS__);                                                                                                  \
       std::printf("\n");                                                                                                         \
     }                                                                                                                            \
   } while (0)
 
 inline int test_result() {
-  std::printf("%d controlli, %d falliti\n", g_checks, g_failures);
+  std::printf("%d checks, %d failed\n", g_checks, g_failures);
   return g_failures ? 1 : 0;
 }
 
@@ -55,7 +55,7 @@ struct Picture {
   const uint8_t *row(int y) const { return &rgb[size_t(y) * w * 3]; }
 };
 
-// Identica a test_picture() in tests/reference/src/main.rs.
+// Identical to test_picture() in tests/reference/src/main.rs.
 inline Picture test_picture(unsigned w, unsigned h) {
   Picture p(w, h);
   for (unsigned y = 0; y < h; y++)
