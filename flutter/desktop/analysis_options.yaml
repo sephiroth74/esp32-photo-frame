@@ -29,3 +29,8 @@ linter:
 
 formatter:
   page_width: 150
+analyzer:
+  exclude:
+    - build/**
+    - macos/**
+    - linux/**
