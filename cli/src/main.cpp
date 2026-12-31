@@ -29,6 +29,10 @@ int main(int argc, char **argv) {
   Args args;
   for (int i = 2; i < argc; i++) {
     const std::string arg = argv[i];
+    if (arg == "--help") {
+      std::cout << kUsage;
+      return 0;
+    }
     if (arg.rfind("--", 0) != 0) {
       args.files.push_back(arg);
     } else if (i + 1 < argc) {

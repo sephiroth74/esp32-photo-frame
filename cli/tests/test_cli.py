@@ -126,6 +126,7 @@ def main(tmp):
         run("convert", photos / "c.png", "--output", out, *wrong, code=2)
     run("convert", photos / "c.png", code=2)
     run("inesistente", code=2)
+    check("Uso:" in run("convert", "--help").stdout, "aiuto")
 
     # validate e preview, anche con la versione 1.
     old = DATA / "default-v1.pfr1"

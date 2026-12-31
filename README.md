@@ -18,7 +18,7 @@ An open-source digital photo frame with a low-power e-paper display and an ESP32
 
 | Part | Status |
 | --- | --- |
-| Image engine: crop, resize, dithering, `.pfr1` files | Ready, tested on macOS and in WebAssembly |
+| Image engine: crop, resize, dithering, [`.pfr1` files](docs/PFR_FORMAT.md) (in Italian) | Ready, tested on macOS and in WebAssembly |
 | Frame screens and button behaviour | Ready, simulated on a computer ([description, in Italian](docs/DEVICE_UX.md)) |
 | Command line tool | Ready, tested on macOS |
 | Firmware | Not started |
@@ -73,7 +73,7 @@ Before you install different firmware on a board, save a copy of what is on it w
 - [`core/`](core): image engine, frame screens and button logic, in C++17 without Arduino
 - [`cli/`](cli): command line tool
 - [`i18n/`](i18n): English and Italian texts
-- [`docs/`](docs): frame behaviour, assembly guide, schematics
+- [`docs/`](docs): frame behaviour, file format, assembly guide, schematics
 - [`assets/`](assets): case, KiCad project, pictures
 - [`scripts/`](scripts): board backup and restore
 

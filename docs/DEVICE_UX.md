@@ -170,6 +170,12 @@ Con una foto 4:3 sul pannello da 7,3" il ritaglio toglie circa il 55% dell'immag
 | Barra di stato sulla foto | spenta | accesa: data e ora, WiFi, batteria |
 | Testo sulla foto | nessuno | data dello scatto, nome della foto |
 
+Con barra di stato e testo accesi:
+
+<img src="images/cornice/2-foto-barra-e-testo.png" width="190">
+
+La barra occupa una striscia bianca in alto e copre quella parte della foto. L'ora è quella dell'ultimo disegno, non quella corrente: per questo dice "Aggiornato".
+
 ## 3 Collegati
 
 <img src="images/cornice/3-collegati.png" width="240"> <img src="images/cornice/3-collegati-senza-wifi-di-casa.png" width="240"> <img src="images/cornice/3-collegati-orizzontale.png" width="400">
