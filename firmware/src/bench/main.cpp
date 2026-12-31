@@ -5,8 +5,15 @@
 #include <Arduino.h>
 #include <JPEGDEC.h>
 #include <SD.h>
+#include <SD_MMC.h>
 #include <SPI.h>
+#include <dirent.h>
+#include <driver/sdspi_host.h>
 #include <esp_heap_caps.h>
+#include <esp_vfs_fat.h>
+#include <fcntl.h>
+#include <sdmmc_cmd.h>
+#include <unistd.h>
 
 using namespace pf;
 
@@ -83,27 +90,30 @@ static void bench_convert(const char *panel_id, bool portrait, Size photo, Dithe
   Frame frame;
   Renderer renderer;
   memory_reset_peak();
-  const size_t before = memory_in_use();
+  const size_t before = memory_in_use(), free_before = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
   if (!rows.data.data() || frame.create(panel) != Status::Ok || renderer.begin(panel, photo, options, frame) != Status::Ok)
     return say("  %s %dx%d: not enough memory", panel_id, photo.w, photo.h);
   const Timer timer;
   for (int y = 0; y < photo.h; y++)
     renderer.push(rows.row(y));
-  say("  %-11s %-9s %4dx%-4d %-15s %6.2f s, %4u KB", panel_id, portrait ? "portrait" : "landscape", photo.w, photo.h,
-      to_string(dither), timer.ms() / 1000, unsigned((memory_peak() - before) / 1024));
+  const float seconds = timer.ms() / 1000;
+  const size_t internal = free_before - heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+  say("  %-11s %-9s %4dx%-4d %-15s %6.2f s, %4u KB (%u internal)", panel_id, portrait ? "portrait" : "landscape", photo.w, photo.h,
+      to_string(dither), seconds, unsigned((memory_peak() - before) / 1024), unsigned(internal / 1024));
 }
 
 // Collects the blocks given by the JPEG decoder into rows, and passes them on.
 struct JpegRows {
   Renderer *renderer = nullptr;
   Buffer<uint8_t> strip;
-  int width = 0, height = 0;
+  int width = 0, height = 0, last_rows = 0;
   static constexpr int kMaxRows = 16;
 
   static int draw(JPEGDRAW *block) {
     JpegRows &self = *static_cast<JpegRows *>(block->pUser);
     const auto *source = reinterpret_cast<const uint8_t *>(block->pPixels);
     const int columns = min(block->iWidthUsed, self.width - block->x), rows = min(block->iHeight, self.height - block->y);
+    self.last_rows = rows;
     for (int y = 0; y < rows; y++) {
       const uint8_t *from = source + size_t(y) * block->iWidth * 4;
       uint8_t *to = self.strip.data() + (size_t(y) * self.width + block->x) * 3;
@@ -148,10 +158,11 @@ static void bench_jpeg(int scale_flag, int divide, const char *panel_id) {
     if (!panel_id && ok) {
       // The photo ends with a wooden table: if red is not the strongest color, the decoder swapped the channels.
       uint64_t sum[3] = {};
-      for (size_t i = 0; i < rows.strip.size(); i++)
+      const size_t pixels = size_t(rows.width) * rows.last_rows;
+      for (size_t i = 0; i < pixels * 3; i++)
         sum[i % 3] += rows.strip[i];
-      say("      last rows: red %u, green %u, blue %u%s", unsigned(sum[0] * 3 / rows.strip.size()),
-          unsigned(sum[1] * 3 / rows.strip.size()), unsigned(sum[2] * 3 / rows.strip.size()), sum[0] > sum[2] ? "" : "  SWAPPED");
+      say("      last rows: red %u, green %u, blue %u%s", unsigned(sum[0] / pixels), unsigned(sum[1] / pixels),
+          unsigned(sum[2] / pixels), sum[0] > sum[2] ? "" : "  SWAPPED");
     }
     if (panel_id && ok) {
       const Timer check;
@@ -179,37 +190,107 @@ static void bench_screens() {
   say("drawing the Connect screen: %.0f ms%s", timer.ms(), ok ? "" : "  FAILED");
 }
 
-static size_t read_files(File folder, uint8_t *block, size_t block_size, size_t limit, int depth) {
+// Reads whole files with large blocks, without the small buffer of the Arduino File class.
+static size_t read_files(const String &folder, uint8_t *block, size_t block_size, size_t limit, int depth) {
   size_t total = 0;
-  while (total < limit) {
-    File file = folder.openNextFile();
-    if (!file)
-      break;
-    if (file.isDirectory()) {
+  DIR *entries = opendir(folder.c_str());
+  if (!entries)
+    return 0;
+  for (const dirent *entry; total < limit && (entry = readdir(entries));) {
+    const String path = folder + "/" + entry->d_name;
+    if (entry->d_type == DT_DIR) {
       if (depth > 0)
-        total += read_files(file, block, block_size, limit - total, depth - 1);
+        total += read_files(path, block, block_size, limit - total, depth - 1);
       continue;
     }
-    for (size_t n; total < limit && (n = file.read(block, block_size)) > 0;)
+    const int file = open(path.c_str(), O_RDONLY);
+    if (file < 0)
+      continue;
+    for (ssize_t n; total < limit && (n = read(file, block, block_size)) > 0;)
       total += n;
+    close(file);
   }
+  closedir(entries);
   return total;
 }
 
+static void measure_card(const char *name, const char *mount, uint8_t *block, size_t block_size) {
+  const Timer timer;
+  const size_t bytes = read_files(mount, block, block_size, 3 * 1024 * 1024, 3);
+  say("  %-22s blocks of %2u KB: %.2f MB read, %.2f MB/s", name, unsigned(block_size / 1024), bytes / 1048576.0f,
+      bytes / 1048.576f / timer.ms());
+}
+
+// The driver made by Espressif, on the same wires as the Arduino one.
+static void bench_sdspi(uint8_t *block, size_t block_size, int khz) {
+  char name[32];
+  snprintf(name, sizeof(name), "SPI, IDF, %d MHz", khz / 1000);
+  spi_bus_config_t bus = {};
+  bus.mosi_io_num = kSdMosi, bus.miso_io_num = kSdMiso, bus.sclk_io_num = kSdSck;
+  bus.quadwp_io_num = bus.quadhd_io_num = -1;
+  bus.max_transfer_sz = int(block_size);
+  if (spi_bus_initialize(SPI3_HOST, &bus, SPI_DMA_CH_AUTO) != ESP_OK)
+    return say("  %s: bus not available", name);
+  sdmmc_host_t host = SDSPI_HOST_DEFAULT();
+  host.slot = SPI3_HOST;
+  host.max_freq_khz = khz;
+  sdspi_device_config_t slot = SDSPI_DEVICE_CONFIG_DEFAULT();
+  slot.host_id = SPI3_HOST;
+  slot.gpio_cs = gpio_num_t(kSdCs);
+  esp_vfs_fat_mount_config_t mount = {};
+  mount.format_if_mount_failed = false;
+  mount.max_files = 3;
+  sdmmc_card_t *card = nullptr;
+  const esp_err_t error = esp_vfs_fat_sdspi_mount("/idf", &host, &slot, &mount, &card);
+  if (error == ESP_OK) {
+    // Consecutive sectors, without files: the speed of the card itself.
+    const Timer timer;
+    const size_t sectors = block_size / card->csd.sector_size, blocks = 1024 * 1024 / block_size;
+    bool ok = true;
+    for (size_t i = 0; ok && i < blocks; i++)
+      ok = sdmmc_read_sectors(card, block, 8192 + i * sectors, sectors) == ESP_OK;
+    say("  %-22s raw sectors at %d kHz: %.2f MB/s%s", name, card->real_freq_khz, blocks * block_size / 1048.576f / timer.ms(),
+        ok ? "" : "  FAILED");
+    for (const size_t size : {block_size / 8, block_size})
+      measure_card(name, "/idf", block, size);
+    esp_vfs_fat_sdcard_unmount("/idf", card);
+  } else {
+    say("  %s: not available (%s)", name, esp_err_to_name(error));
+  }
+  spi_bus_free(SPI3_HOST);
+}
+
+// The card is only read: it is never formatted, not even when it cannot be mounted.
 static void bench_card() {
+  constexpr size_t kBlock = 32 * 1024;
+  auto *block = static_cast<uint8_t *>(heap_caps_malloc(kBlock, MALLOC_CAP_DMA));
+  if (!block)
+    return say("  not enough memory");
+  say("SD card:");
+  // SDMMC first: a card used over SPI keeps answering only over SPI until it loses power.
+  pinMode(kSdCs, INPUT_PULLUP);
+  SD_MMC.setPins(kSdSck, kSdMosi, kSdMiso);
+  if (SD_MMC.begin("/mmc", true, false, SDMMC_FREQ_HIGHSPEED)) {
+    for (const size_t size : {kBlock / 8, kBlock})
+      measure_card("SDMMC, 1 line", "/mmc", block, size);
+    SD_MMC.end();
+  } else {
+    say("  SDMMC, 1 line: not available");
+  }
+  for (const int khz : {20000, 40000})
+    bench_sdspi(block, kBlock, khz);
   SPIClass spi(HSPI);
   spi.begin(kSdSck, kSdMiso, kSdMosi, kSdCs);
-  constexpr size_t kBlock = 16 * 1024;
-  auto *block = static_cast<uint8_t *>(heap_caps_malloc(kBlock, MALLOC_CAP_DMA));
   for (const uint32_t mhz : {20, 40}) {
-    if (!block || !SD.begin(kSdCs, spi, mhz * 1000000)) {
-      say("  SD card at %u MHz: not available", unsigned(mhz));
-      continue;
+    char name[32];
+    snprintf(name, sizeof(name), "SPI, Arduino, %u MHz", unsigned(mhz));
+    if (SD.begin(kSdCs, spi, mhz * 1000000, "/spi")) {
+      for (const size_t size : {kBlock / 8, kBlock})
+        measure_card(name, "/spi", block, size);
+      SD.end();
+    } else {
+      say("  %s: not available", name);
     }
-    const Timer timer;
-    const size_t bytes = read_files(SD.open("/"), block, kBlock, 3 * 1024 * 1024, 3);
-    say("  SD card at %u MHz: %.2f MB read, %.2f MB/s", unsigned(mhz), bytes / 1048576.0f, bytes / 1048.576f / timer.ms());
-    SD.end();
   }
   heap_caps_free(block);
   spi.end();
@@ -229,9 +310,10 @@ void setup() {
     say("PSRAM not found: stopping here");
     return;
   }
-  for (const size_t limit : {size_t(0), size_t(32 * 1024)}) {
-    internal_limit = limit;
-    say("%s", limit ? "converting, small buffers in internal memory:" : "converting, everything in PSRAM:");
+  bench_card();
+  for (const size_t limit : {0, 32, 64, 128}) {
+    internal_limit = limit * 1024;
+    say("converting, blocks up to %u KB in internal memory:", unsigned(limit));
     bench_convert("GDEP073E01", true, {4000, 3000}, Dither::FloydSteinberg);
     bench_convert("GDEB0709E01", true, {4000, 3000}, Dither::FloydSteinberg);
   }
@@ -246,7 +328,6 @@ void setup() {
   bench_jpeg(JPEG_SCALE_HALF, 2, "GDEP073E01");
   bench_jpeg(0, 1, "GDEB0709E01");
   bench_screens();
-  bench_card();
   bench_golden();
   say("smallest free internal memory: %u KB", unsigned(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL) / 1024));
   say("== done ==");
