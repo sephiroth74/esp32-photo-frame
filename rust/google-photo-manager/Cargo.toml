@@ -1,3 +1,0 @@
-[workspace]
-members = ["common_lib","photoframe_manager", "photoframe_worker"]
-resolver = "3"
