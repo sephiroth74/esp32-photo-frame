@@ -1,0 +1,153 @@
+#include "photoframe/render.h"
+
+namespace pf {
+
+Size upright_size(Size stored, uint8_t exif) { return exif >= 5 ? Size{stored.h, stored.w} : stored; }
+
+static int clamp_int(int v, int lo, int hi) { return v < lo ? lo : (v > hi ? hi : v); }
+
+// Posizione del ritaglio su un asse: centro della zona importante, o centro della foto.
+static int crop_offset(int length, int crop, float focus_start, float focus_length, bool has_focus) {
+  if (!has_focus)
+    return (length - crop) / 2;
+  const float middle = (focus_start + focus_length / 2) * length;
+  return clamp_int(int(middle) - crop / 2, 0, length - crop);
+}
+
+Rect cover_crop(Size upright, Size target, const RectF &focus) {
+  // Confronto e divisioni tra interi: stesso risultato ovunque.
+  const int64_t source_side = int64_t(upright.w) * target.h, target_side = int64_t(target.w) * upright.h;
+  int w = upright.w, h = upright.h;
+  if (source_side > target_side)
+    w = int(target_side / target.h);
+  else
+    h = int(source_side / target.w);
+  w = clamp_int(w, 1, upright.w);
+  h = clamp_int(h, 1, upright.h);
+  const bool has_focus = !focus.empty();
+  return {crop_offset(upright.w, w, focus.x, focus.w, has_focus), crop_offset(upright.h, h, focus.y, focus.h, has_focus), w, h};
+}
+
+Rect contain_rect(Size viewer, Size upright) {
+  const int64_t photo_side = int64_t(upright.w) * viewer.h, viewer_side = int64_t(viewer.w) * upright.h;
+  int w = viewer.w, h = viewer.h;
+  if (photo_side > viewer_side)
+    h = clamp_int(int(viewer_side / upright.w), 1, viewer.h);
+  else
+    w = clamp_int(int(photo_side / upright.h), 1, viewer.w);
+  return {(viewer.w - w) / 2, (viewer.h - h) / 2, w, h};
+}
+
+// Dalle coordinate della foto salvata a quelle della foto raddrizzata, larga up.w e alta up.h.
+static Point apply_exif(Point p, Size up, uint8_t exif) {
+  switch (exif) {
+  case 2: return {up.w - 1 - p.x, p.y};
+  case 3: return {up.w - 1 - p.x, up.h - 1 - p.y};
+  case 4: return {p.x, up.h - 1 - p.y};
+  case 5: return {p.y, p.x};
+  case 6: return {up.w - 1 - p.y, p.x};
+  case 7: return {up.w - 1 - p.y, up.h - 1 - p.x};
+  case 8: return {p.y, up.h - 1 - p.x};
+  default: return p;
+  }
+}
+
+// Inverso: dove si trova nella foto salvata un ritaglio scelto sulla foto raddrizzata.
+static Rect stored_rect(Rect r, Size up, uint8_t exif) {
+  const int right = up.w - r.x - r.w, bottom = up.h - r.y - r.h;
+  switch (exif) {
+  case 2: return {right, r.y, r.w, r.h};
+  case 3: return {right, bottom, r.w, r.h};
+  case 4: return {r.x, bottom, r.w, r.h};
+  case 5: return {r.y, r.x, r.h, r.w};
+  case 6: return {r.y, right, r.h, r.w};
+  case 7: return {bottom, right, r.h, r.w};
+  case 8: return {bottom, r.x, r.h, r.w};
+  default: return r;
+  }
+}
+
+Status Renderer::begin(const Panel &panel, Size stored, const RenderOptions &options, Frame &frame) {
+  options_ = options;
+  frame_ = &frame;
+  native_ = panel.native();
+  rows_ = 0;
+  if (options_.exif < 1 || options_.exif > 8)
+    options_.exif = 1; // valore EXIF non valido: succede, meglio mostrare la foto com'è
+  options_.rotation &= 3;
+
+  const Size viewer = panel.viewer(options_.rotation);
+  if (options_.dest.empty())
+    options_.dest = {0, 0, viewer.w, viewer.h};
+  const Rect &dest = options_.dest;
+  if (stored.w <= 0 || stored.h <= 0 || dest.x < 0 || dest.y < 0 || dest.x + dest.w > viewer.w || dest.y + dest.h > viewer.h ||
+      frame.width() != native_.w || frame.height() != native_.h || frame.format() != pixel_format(panel.mode))
+    return Status::BadArgument;
+
+  const Size upright = upright_size(stored, options_.exif);
+  const Size target = {dest.w, dest.h};
+  scan_ = options_.exif >= 5 ? Size{dest.h, dest.w} : target;
+
+  if (adjusts() && !adjusted_.resize(size_t(scan_.w) * 3))
+    return Status::OutOfMemory;
+  const Ditherer::Options dither = {options_.dither, options_.strength, panel.mode == ColorMode::BlackWhite};
+  const Palette &palette = options_.palette ? *options_.palette : *panel.ideal;
+  const Status status = ditherer_.begin(scan_.w, scan_.h, palette, dither, on_inks, this);
+  if (status != Status::Ok)
+    return status;
+  const Rect crop = stored_rect(cover_crop(upright, target, options_.focus), upright, options_.exif);
+  return resampler_.begin(stored, crop, scan_, on_row, this);
+}
+
+Point Renderer::place(int x, int y) const {
+  const Rect &dest = options_.dest;
+  const Point p = apply_exif({x, y}, {dest.w, dest.h}, options_.exif);
+  return to_native({p.x + dest.x, p.y + dest.y}, native_, options_.rotation);
+}
+
+static uint8_t to_byte(float v) { return v <= 0.0f ? 0 : (v >= 255.0f ? 255 : uint8_t(v)); }
+
+void Renderer::on_row(void *self, int, const uint8_t *rgb) {
+  Renderer &r = *static_cast<Renderer *>(self);
+  if (r.adjusts()) {
+    const RenderOptions &o = r.options_;
+    uint8_t *out = r.adjusted_.data();
+    for (int x = 0; x < r.scan_.w; x++, rgb += 3, out += 3) {
+      float c[3];
+      for (int k = 0; k < 3; k++)
+        c[k] = (rgb[k] * o.brightness - 128.0f) * o.contrast + 128.0f;
+      const float luma = 0.299f * c[0] + 0.587f * c[1] + 0.114f * c[2];
+      for (int k = 0; k < 3; k++)
+        out[k] = to_byte(luma + (c[k] - luma) * o.saturation + 0.5f);
+    }
+    rgb = r.adjusted_.data();
+  }
+  r.ditherer_.push(rgb);
+}
+
+void Renderer::on_inks(void *self, int y, const uint8_t *inks) {
+  Renderer &r = *static_cast<Renderer *>(self);
+  // Lungo una riga lo spostamento nel frame è costante.
+  Point p = r.place(0, y);
+  const Point next = r.place(1, y);
+  const int dx = next.x - p.x, dy = next.y - p.y;
+  for (int x = 0; x < r.scan_.w; x++, p.x += dx, p.y += dy)
+    r.frame_->set(p.x, p.y, inks[x]);
+  r.rows_++;
+}
+
+bool wants_pair(Size viewer, Size upright) {
+  return viewer.w > viewer.h ? upright.h > upright.w : upright.w > upright.h;
+}
+
+Rect pair_slot(Size viewer, int index, int gap) {
+  // Il divisorio si toglie da entrambe le metà: nel codice originale tagliava solo la seconda foto.
+  if (viewer.w > viewer.h) {
+    const int w = (viewer.w - gap) / 2;
+    return {index ? viewer.w - w : 0, 0, w, viewer.h};
+  }
+  const int h = (viewer.h - gap) / 2;
+  return {0, index ? viewer.h - h : 0, viewer.w, h};
+}
+
+} // namespace pf

@@ -1,0 +1,28 @@
+cmake_minimum_required(VERSION 3.20)
+project(photoframe_cli C CXX)
+
+option(PF_PORTABLE "Usa stb_image anche su macOS, come sugli altri sistemi: niente HEIC né volti" OFF)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+if(NOT CMAKE_BUILD_TYPE)
+  set(CMAKE_BUILD_TYPE Release)
+endif()
+add_compile_options(-Wall -Wextra)
+add_subdirectory(../core core)
+
+find_package(Threads REQUIRED)
+add_executable(photoframe src/main.cpp src/convert.cpp src/screens.cpp src/png.cpp)
+target_include_directories(photoframe SYSTEM PRIVATE third_party/stb)
+target_link_libraries(photoframe PRIVATE photoframe_core Threads::Threads)
+if(APPLE AND NOT PF_PORTABLE)
+  enable_language(OBJCXX)
+  target_sources(photoframe PRIVATE src/photo_mac.mm)
+  set_source_files_properties(src/photo_mac.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+  target_link_libraries(photoframe PRIVATE "-framework Foundation" "-framework CoreGraphics" "-framework ImageIO" "-framework Vision"
+                                           "-framework UniformTypeIdentifiers")
+else()
+  target_sources(photoframe PRIVATE src/photo_portable.cpp)
+endif()
+
+enable_testing()
+add_test(NAME cli COMMAND ${PF_PYTHON} -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_cli.py $<TARGET_FILE:photoframe>)
