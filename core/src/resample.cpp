@@ -5,41 +5,55 @@
 namespace pf {
 
 static constexpr float kSupport = 3.0f;
+static constexpr int kWeightBits = 14; // the weights of a span add up to 1 << kWeightBits
+static constexpr int kKeptBits = 6;    // fraction bits kept between the two passes
 
-// sin(pi x) with a double precision polynomial: same result on Mac, browser and board,
-// which math libraries do not guarantee.
-static double sin_pi(double x) {
-  const double n = std::floor(x + 0.5);
-  const double t = (x - n) * 3.14159265358979323846, t2 = t * t;
-  double term = t, sum = t;
-  for (int k = 1; k <= 8; k++) {
-    term *= -t2 / double(2 * k * (2 * k + 1));
-    sum += term;
-  }
-  return (long(n) & 1) ? -sum : sum;
+// sin(pi x) with a polynomial: same result on Mac, browser and board, which math libraries do not guarantee.
+static float sin_pi(float x) {
+  const float n = std::floor(x + 0.5f);
+  const float t = (x - n) * 3.14159265f, t2 = t * t;
+  const float sum = t * (1.0f + t2 * (-1.0f / 6 + t2 * (1.0f / 120 + t2 * (-1.0f / 5040 + t2 * (1.0f / 362880 - t2 / 39916800)))));
+  return (int(n) & 1) ? -sum : sum;
 }
 
-static float lanczos3(float v) {
-  const double x = v;
-  if (x == 0.0)
+static float lanczos3(float x) {
+  if (x == 0.0f)
     return 1.0f;
-  if (x <= -3.0 || x >= 3.0)
+  if (x <= -kSupport || x >= kSupport)
     return 0.0f;
-  const double px = 3.14159265358979323846 * x;
-  return float(3.0 * sin_pi(x) * sin_pi(x / 3.0) / (px * px));
+  const float px = 3.14159265f * x;
+  return 3.0f * sin_pi(x) * sin_pi(x / 3.0f) / (px * px);
 }
 
-// Sampling window around output point i, with its ends clamped to the image.
-static void span_for(int i, int source, int target, int &first, int &last, float &center, float &scale) {
-  const float ratio = float(source) / float(target);
-  scale = ratio > 1.0f ? ratio : 1.0f;
-  const float support = kSupport * scale;
-  center = (i + 0.5f) * ratio;
-  first = int(std::floor(center - support));
-  first = first < 0 ? 0 : (first > source - 1 ? source - 1 : first);
-  last = int(std::ceil(center + support));
-  last = last < first + 1 ? first + 1 : (last > source ? source : last);
-  center -= 0.5f;
+// Source pixels and weights for each output pixel, along one axis.
+Status Resampler::plan(int source, int target, Buffer<Span> &spans, Buffer<int16_t> &weights) const {
+  const float ratio = float(source) / float(target), scale = ratio > 1.0f ? ratio : 1.0f, support = kSupport * scale;
+  const size_t most = size_t(std::ceil(2 * support)) + 2;
+  if (!spans.resize(target) || !weights.resize(most * target))
+    return Status::OutOfMemory;
+  uint32_t used = 0;
+  for (int i = 0; i < target; i++) {
+    const float center = (i + 0.5f) * ratio;
+    int first = int(std::floor(center - support)), last = int(std::ceil(center + support));
+    first = first < 0 ? 0 : (first > source - 1 ? source - 1 : first);
+    last = last < first + 1 ? first + 1 : (last > source ? source : last);
+    spans[i] = {first, last, used};
+    float sum = 0;
+    for (int k = first; k < last; k++)
+      sum += lanczos3((k + 0.5f - center) / scale);
+    int left = 1 << kWeightBits, largest = 0;
+    int16_t *out = weights.data() + used;
+    for (int k = first; k < last; k++) {
+      const int weight = int(std::floor(lanczos3((k + 0.5f - center) / scale) / sum * (1 << kWeightBits) + 0.5f));
+      out[k - first] = int16_t(weight);
+      left -= weight;
+      if (weight > out[largest])
+        largest = k - first;
+    }
+    out[largest] = int16_t(out[largest] + left); // rounding must not change the brightness
+    used += last - first;
+  }
+  return Status::Ok;
 }
 
 Status Resampler::begin(Size source, Rect crop, Size target, Sink sink, void *context) {
@@ -55,68 +69,90 @@ Status Resampler::begin(Size source, Rect crop, Size target, Sink sink, void *co
   if (copy_)
     return Status::Ok;
 
-  enlarging_ = target.h > crop.h;
-  const float ratio_x = float(crop.w) / target.w;
-  const size_t max_taps = size_t(std::ceil(2 * kSupport * (ratio_x > 1 ? ratio_x : 1.0f))) + 2;
-  if (!spans_.resize(target.w) || !weights_.resize(max_taps * target.w) || !windows_.resize(target.h) ||
-      !line_.resize(size_t(target.w) * 3) || !out_.resize(size_t(target.w) * 3))
+  if (plan(crop.w, target.w, columns_, column_weights_) != Status::Ok || plan(crop.h, target.h, lines_, line_weights_) != Status::Ok)
     return Status::OutOfMemory;
-
-  uint32_t used = 0;
-  for (int x = 0; x < target.w; x++) {
-    int first, last;
-    float center, scale, sum = 0;
-    span_for(x, crop.w, target.w, first, last, center, scale);
-    spans_[x] = {first, last - first, used};
-    for (int i = first; i < last; i++)
-      sum += weights_[used + i - first] = lanczos3((i - center) / scale);
-    for (int i = first; i < last; i++)
-      weights_[used++] /= sum;
-  }
-  for (int y = 0; y < target.h; y++) {
-    Window &w = windows_[y];
-    float sum = 0;
-    span_for(y, crop.h, target.h, w.first, w.last, w.center, w.scale);
-    for (int i = w.first; i < w.last; i++)
-      sum += lanczos3((i - w.center) / w.scale);
-    w.inverse_sum = 1.0f / sum;
-  }
-
-  // Rows to keep together, about 8 in both cases: when enlarging, the source rows of one window;
-  // when shrinking, the output rows open at the same time.
-  slots_ = 1;
+  enlarging_ = target.h > crop.h;
+  // Enlarging: the source rows of one output row are kept. Shrinking: several output rows are open at the same time.
+  kept_rows_ = enlarging_ ? 1 : kBatch;
+  open_rows_ = 1;
   for (int y = 0, open = 0; y < target.h; y++) {
-    while (open < target.h && windows_[open].first < windows_[y].last)
+    while (open < target.h && lines_[open].first < lines_[y].last + kBatch)
       open++;
-    const int need = enlarging_ ? windows_[y].last - windows_[y].first : open - y;
-    slots_ = need > slots_ ? need : slots_;
+    if (enlarging_)
+      kept_rows_ = lines_[y].last - lines_[y].first > kept_rows_ ? lines_[y].last - lines_[y].first : kept_rows_;
+    else
+      open_rows_ = open - y > open_rows_ ? open - y : open_rows_;
   }
-  return rows_.resize(size_t(slots_) * target.w * 3) ? Status::Ok : Status::OutOfMemory;
+  const size_t length = size_t(target.w) * 3;
+  return kept_.resize(kept_rows_ * length) && sums_.resize(open_rows_ * length) && out_.resize(length) ? Status::Ok
+                                                                                                       : Status::OutOfMemory;
 }
 
-void Resampler::squeeze(const uint8_t *rgb, float *out) const {
-  for (int x = 0; x < target_.w; x++, out += 3) {
-    const Span &span = spans_[x];
-    const float *weight = weights_.data() + span.weights;
-    const uint8_t *in = rgb + size_t(span.first) * 3;
-    float r = 0, g = 0, b = 0;
-    for (int i = 0; i < span.count; i++, in += 3) {
-      r += in[0] * weight[i];
-      g += in[1] * weight[i];
-      b += in[2] * weight[i];
+void Resampler::squeeze(const uint8_t *rgb, int16_t *out) const {
+  constexpr int shift = kWeightBits - kKeptBits, half = 1 << (shift - 1);
+  const Span *span = columns_.data();
+  for (int x = 0; x < target_.w; x++, span++, out += 3) {
+    const int16_t *weight = column_weights_.data() + span->weights;
+    const uint8_t *in = rgb + size_t(span->first) * 3, *const end = rgb + size_t(span->last) * 3;
+    int32_t r = half, g = half, b = half;
+    for (; in != end; in += 3) {
+      const int32_t w = *weight++;
+      r += in[0] * w;
+      g += in[1] * w;
+      b += in[2] * w;
     }
-    out[0] = r;
-    out[1] = g;
-    out[2] = b;
+    out[0] = int16_t(r >> shift);
+    out[1] = int16_t(g >> shift);
+    out[2] = int16_t(b >> shift);
   }
 }
 
-void Resampler::emit(int y, const float *row, float scale) {
+void Resampler::emit(int y, const int32_t *row) {
+  constexpr int shift = kWeightBits + kKeptBits, half = 1 << (shift - 1);
   for (int i = 0; i < target_.w * 3; i++) {
-    const float v = row[i] * scale;
-    out_[i] = v <= 0.0f ? 0 : (v >= 255.0f ? 255 : uint8_t(v + 0.5f));
+    const int32_t v = (row[i] + half) >> shift;
+    out_[i] = uint8_t(v < 0 ? 0 : (v > 255 ? 255 : v));
   }
   sink_(context_, y, out_.data());
+}
+
+void Resampler::enlarge(int y) {
+  const size_t length = size_t(target_.w) * 3;
+  for (; next_ < target_.h && lines_[next_].last <= y + 1; next_++) {
+    const Span &span = lines_[next_];
+    const int16_t *weight = line_weights_.data() + span.weights;
+    int32_t *sum = sums_.data();
+    std::memset(sum, 0, length * sizeof(int32_t));
+    for (int i = span.first; i < span.last; i++) {
+      const int16_t *in = kept(i);
+      const int32_t w = *weight++;
+      for (size_t k = 0; k < length; k++)
+        sum[k] += in[k] * w;
+    }
+    emit(next_, sum);
+  }
+}
+
+void Resampler::shrink() {
+  const int last = source_y_ - crop_.y, first = (last - 1) / kBatch * kBatch; // rows from first to last are pending
+  const size_t length = size_t(target_.w) * 3;
+  for (; open_ < target_.h && lines_[open_].first < last; open_++)
+    std::memset(open_row(open_), 0, length * sizeof(int32_t));
+  const int16_t *in[kBatch];
+  for (int i = 0; i < kBatch; i++)
+    in[i] = kept(first + i);
+  for (int y = next_; y < open_; y++) {
+    const Span &span = lines_[y];
+    int32_t w[kBatch] = {};
+    for (int i = 0; i < kBatch; i++)
+      if (first + i >= span.first && first + i < span.last && first + i < last)
+        w[i] = line_weights_[span.weights + first + i - span.first];
+    int32_t *sum = open_row(y);
+    for (size_t k = 0; k < length; k++)
+      sum[k] += in[0][k] * w[0] + in[1][k] * w[1] + in[2][k] * w[2] + in[3][k] * w[3];
+  }
+  for (; next_ < open_ && lines_[next_].last <= last; next_++)
+    emit(next_, open_row(next_));
 }
 
 void Resampler::push(const uint8_t *rgb) {
@@ -128,40 +164,11 @@ void Resampler::push(const uint8_t *rgb) {
     sink_(context_, y, rgb);
     return;
   }
-
-  const size_t length = size_t(target_.w) * 3;
-  if (enlarging_) {
-    squeeze(rgb, slot(y));
-    while (next_ < target_.h && windows_[next_].last <= y + 1) {
-      const Window &w = windows_[next_];
-      std::memset(line_.data(), 0, length * sizeof(float));
-      for (int i = w.first; i < w.last; i++) {
-        const float weight = lanczos3((i - w.center) / w.scale);
-        const float *in = slot(i);
-        for (size_t k = 0; k < length; k++)
-          line_[k] += in[k] * weight;
-      }
-      emit(next_++, line_.data(), w.inverse_sum);
-    }
-    return;
-  }
-
-  squeeze(rgb, line_.data());
-  while (open_ < target_.h && windows_[open_].first <= y)
-    std::memset(slot(open_++), 0, length * sizeof(float));
-  for (int i = next_; i < open_; i++) {
-    const Window &w = windows_[i];
-    if (y >= w.last)
-      continue;
-    const float weight = lanczos3((y - w.center) / w.scale);
-    float *out = slot(i);
-    for (size_t k = 0; k < length; k++)
-      out[k] += line_[k] * weight;
-  }
-  while (next_ < open_ && windows_[next_].last <= y + 1) {
-    emit(next_, slot(next_), windows_[next_].inverse_sum);
-    next_++;
-  }
+  squeeze(rgb, kept(y));
+  if (enlarging_)
+    enlarge(y);
+  else if (y % kBatch == kBatch - 1 || y == crop_.h - 1)
+    shrink();
 }
 
 } // namespace pf

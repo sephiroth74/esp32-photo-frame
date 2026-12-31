@@ -8,33 +8,34 @@ struct GoldenCase {
   uint8_t rotation;
   pf::Dither dither;
   bool adjusted, measured;
+  pf::Size photo; // small photos are enlarged, large ones are reduced: two different paths in the resampler
   uint32_t crc;
 };
 
 // After an intended change to the engine: test_golden --print prints the new rows.
 inline constexpr GoldenCase kGolden[] = {
-    {"GDEP073E01", 0, pf::Dither::FloydSteinberg, false, false, 0x4416C688},
-    {"GDEP073E01", 1, pf::Dither::Atkinson, true, false, 0xEC0E2BEE},
-    {"GDEP073E01", 2, pf::Dither::Stucki, false, false, 0x7E22F470},
-    {"GDEP073E01", 3, pf::Dither::Jarvis, true, false, 0x32BD5ED1},
-    {"GDEP073E01", 0, pf::Dither::Ordered, false, false, 0x723149AD},
-    {"GDEB0709E01", 1, pf::Dither::FloydSteinberg, true, false, 0xB198C567},
-    {"GDEB0709E01", 2, pf::Dither::Atkinson, false, true, 0xC0748989},
-    {"GDEB0709E01", 3, pf::Dither::Stucki, true, false, 0xF3685EC2},
-    {"GDEB0709E01", 0, pf::Dither::Jarvis, false, false, 0x5EE67204},
-    {"GDEB0709E01", 1, pf::Dither::Ordered, true, true, 0xA55FCE70},
-    {"GDEY075T7", 2, pf::Dither::FloydSteinberg, false, false, 0xFC5CAEE8},
-    {"GDEY075T7", 3, pf::Dither::Atkinson, true, false, 0x5E15BCD6},
-    {"GDEY075T7", 0, pf::Dither::Stucki, false, false, 0x0C7644FF},
-    {"GDEY075T7", 1, pf::Dither::Jarvis, true, false, 0xE73E9A83},
-    {"GDEY075T7", 2, pf::Dither::Ordered, false, false, 0x23C2D1BB},
+    {"GDEP073E01", 0, pf::Dither::FloydSteinberg, false, false, {2101, 1733}, 0xFE752F01},
+    {"GDEP073E01", 1, pf::Dither::Atkinson, true, false, {2101, 1733}, 0x3680CDF8},
+    {"GDEP073E01", 2, pf::Dither::Stucki, false, false, {640, 420}, 0xD9C7C458},
+    {"GDEP073E01", 3, pf::Dither::Jarvis, true, false, {2101, 1733}, 0x94FDF4A5},
+    {"GDEP073E01", 0, pf::Dither::Ordered, false, false, {2101, 1733}, 0xDC8C94F4},
+    {"GDEB0709E01", 1, pf::Dither::FloydSteinberg, true, false, {640, 420}, 0xDB115120},
+    {"GDEB0709E01", 2, pf::Dither::Atkinson, false, true, {2101, 1733}, 0x0CF47AFA},
+    {"GDEB0709E01", 3, pf::Dither::Stucki, true, false, {2101, 1733}, 0x403E98C9},
+    {"GDEB0709E01", 0, pf::Dither::Jarvis, false, false, {640, 420}, 0xEBBCE58A},
+    {"GDEB0709E01", 1, pf::Dither::Ordered, true, true, {2101, 1733}, 0x529A2595},
+    {"GDEY075T7", 2, pf::Dither::FloydSteinberg, false, false, {2101, 1733}, 0xC1470F1B},
+    {"GDEY075T7", 3, pf::Dither::Atkinson, true, false, {640, 420}, 0xAB2D0822},
+    {"GDEY075T7", 0, pf::Dither::Stucki, false, false, {2101, 1733}, 0x80DEA8D5},
+    {"GDEY075T7", 1, pf::Dither::Jarvis, true, false, {2101, 1733}, 0xB094BE72},
+    {"GDEY075T7", 2, pf::Dither::Ordered, false, false, {640, 420}, 0x357A86A4},
 };
 inline constexpr int kGoldenCount = int(sizeof(kGolden) / sizeof(kGolden[0]));
 
 // Converts the test picture one row at a time. 0 if something goes wrong.
 inline uint32_t golden_crc(const GoldenCase &c) {
   using namespace pf;
-  constexpr int w = 640, h = 420;
+  const int w = c.photo.w, h = c.photo.h;
   const Panel *panel = find_panel(c.panel);
   RenderOptions options;
   options.rotation = c.rotation;
@@ -46,7 +47,7 @@ inline uint32_t golden_crc(const GoldenCase &c) {
   Frame frame;
   Renderer renderer;
   Buffer<uint8_t> row;
-  if (frame.create(*panel) != Status::Ok || renderer.begin(*panel, {w, h}, options, frame) != Status::Ok || !row.resize(w * 3))
+  if (frame.create(*panel) != Status::Ok || renderer.begin(*panel, {w, h}, options, frame) != Status::Ok || !row.resize(size_t(w) * 3))
     return 0;
   uint32_t seed = 12345;
   for (int y = 0; y < h; y++) {

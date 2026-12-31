@@ -1,4 +1,5 @@
 // Row by row Lanczos3 resizing: the whole photo is never in memory.
+// Integer arithmetic: fast on the board, and the same result everywhere.
 #pragma once
 #include "photoframe/base.h"
 
@@ -14,30 +15,31 @@ public:
   void push(const uint8_t *rgb);
 
 private:
-  struct Span {
-    int first, count;
+  struct Span { // source pixels needed for one output pixel
+    int first, last;
     uint32_t weights;
   };
-  struct Window { // source rows needed for one output row
-    int first, last;
-    float center, scale, inverse_sum;
-  };
 
-  void squeeze(const uint8_t *rgb, float *out) const; // horizontal pass
-  float *slot(int i) { return rows_.data() + size_t(i % slots_) * target_.w * 3; }
-  void emit(int y, const float *row, float scale);
+  Status plan(int source, int target, Buffer<Span> &spans, Buffer<int16_t> &weights) const;
+  void squeeze(const uint8_t *rgb, int16_t *out) const; // horizontal pass
+  void shrink();                                        // adds the pending rows to the output rows they belong to
+  void enlarge(int y);
+  void emit(int y, const int32_t *row);
+  int16_t *kept(int y) { return kept_.data() + size_t(y % kept_rows_) * target_.w * 3; }
+  int32_t *open_row(int y) { return sums_.data() + size_t(y % open_rows_) * target_.w * 3; }
+
+  static constexpr int kBatch = 4; // source rows added together, to go through the output rows less often
 
   Rect crop_;
   Size target_;
   Sink sink_ = nullptr;
   void *context_ = nullptr;
-  Buffer<Span> spans_;
-  Buffer<float> weights_;
-  Buffer<float> rows_; // shrinking: output rows in progress; enlarging: latest source rows
-  Buffer<float> line_;
+  Buffer<Span> columns_, lines_;
+  Buffer<int16_t> column_weights_, line_weights_;
+  Buffer<int16_t> kept_; // source rows after the horizontal pass
+  Buffer<int32_t> sums_; // output rows in progress
   Buffer<uint8_t> out_;
-  Buffer<Window> windows_;
-  int slots_ = 0;
+  int kept_rows_ = 0, open_rows_ = 0;
   int source_y_ = 0, next_ = 0, open_ = 0;
   bool enlarging_ = false, copy_ = false;
 };
