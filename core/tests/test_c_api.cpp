@@ -11,7 +11,7 @@ int main() {
     for (int channels : {3, 4}) {
       Frame frame;
       Renderer renderer;
-      RenderOptions direct;
+      RenderOptions direct = suggested_options(*panel);
       direct.rotation = 1;
       direct.contrast = 1.2f;
       direct.dest = {10, 20, 300, 200};
@@ -28,7 +28,7 @@ int main() {
       pf_image *image = pf_image_create(panel->id, 1);
       CHECK(image != nullptr);
       pf_options options;
-      pf_default_options(&options);
+      pf_default_options(&options, panel->id);
       options.contrast = 1.2f;
       options.dest_x = 10, options.dest_y = 20, options.dest_w = 300, options.dest_h = 200;
       CHECK(pf_image_begin(image, 400, 300, &options) == 0);
@@ -54,7 +54,7 @@ int main() {
   // Transparent = white.
   pf_image *image = pf_image_create("GDEP073E01", 0);
   pf_options options;
-  pf_default_options(&options);
+  pf_default_options(&options, "GDEP073E01");
   const std::vector<uint8_t> clear(16 * 16 * 4, 0);
   CHECK(pf_image_begin(image, 16, 16, &options) == 0 && pf_image_rows(image, clear.data(), 16, 4) == 0);
   size_t size = 0;

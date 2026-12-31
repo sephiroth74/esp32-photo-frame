@@ -67,6 +67,25 @@ static Rect stored_rect(Rect r, Size up, uint8_t exif) {
   }
 }
 
+RenderOptions suggested_options(const Panel &panel) {
+  RenderOptions options;
+  if (panel.mode == ColorMode::SixColor) // chosen on a real GDEP073E01: its inks are darker than those of a screen
+    options.brightness = 2.2f, options.contrast = 1.6f, options.saturation = 1.2f;
+  return options;
+}
+
+// Goes from 0 to 1 whatever the slope at the start is: more slope means lighter, and nothing is cut off.
+// Only simple operations, so the result is the same everywhere.
+static float bend(float x, float slope) { return slope * x / (1.0f + (slope - 1.0f) * x); }
+
+// Black and white stay where they are: a simple multiplication would turn skies and snow into flat white.
+static float tone(float x, float brightness, float contrast) {
+  constexpr float kLeast = 0.01f;
+  x = bend(x, brightness > kLeast ? brightness : kLeast);
+  const float slope = 1.0f / (contrast > kLeast ? contrast : kLeast);
+  return x < 0.5f ? 0.5f * bend(2.0f * x, slope) : 1.0f - 0.5f * bend(2.0f * (1.0f - x), slope);
+}
+
 Status Renderer::begin(const Panel &panel, Size stored, const RenderOptions &options, Frame &frame) {
   options_ = options;
   frame_ = &frame;
@@ -90,6 +109,8 @@ Status Renderer::begin(const Panel &panel, Size stored, const RenderOptions &opt
 
   if (adjusts() && !adjusted_.resize(size_t(scan_.w) * 3))
     return Status::OutOfMemory;
+  for (int i = 0; i < 256; i++)
+    tones_[i] = uint8_t(tone(i / 255.0f, options_.brightness, options_.contrast) * 255.0f + 0.5f);
   const Ditherer::Options dither = {options_.dither, options_.strength, panel.mode == ColorMode::BlackWhite};
   const Palette &palette = options_.palette ? *options_.palette : *panel.ideal;
   const Status status = ditherer_.begin(scan_.w, scan_.h, palette, dither, on_inks, this);
@@ -113,9 +134,7 @@ void Renderer::on_row(void *self, int, const uint8_t *rgb) {
     const RenderOptions &o = r.options_;
     uint8_t *out = r.adjusted_.data();
     for (int x = 0; x < r.scan_.w; x++, rgb += 3, out += 3) {
-      float c[3];
-      for (int k = 0; k < 3; k++)
-        c[k] = (rgb[k] * o.brightness - 128.0f) * o.contrast + 128.0f;
+      const float c[3] = {float(r.tones_[rgb[0]]), float(r.tones_[rgb[1]]), float(r.tones_[rgb[2]])};
       const float luma = 0.299f * c[0] + 0.587f * c[1] + 0.114f * c[2];
       for (int k = 0; k < 3; k++)
         out[k] = to_byte(luma + (c[k] - luma) * o.saturation + 0.5f);

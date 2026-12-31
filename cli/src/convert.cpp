@@ -76,14 +76,18 @@ bool read_settings(const Args &args, Settings &s, unsigned &jobs) {
       !one_of("faces", {"yes", "no"}, faces) || !one_of("palette", {"ideal", "measured"}, palette) ||
       !one_of("preview", {"no", "yes"}, preview))
     return false;
-  if (!parse_dither(args.get("dither", "floyd-steinberg").c_str(), s.render.dither))
+  s.render = suggested_options(*s.panel);
+  if (!parse_dither(args.get("dither", to_string(s.render.dither)).c_str(), s.render.dither))
     return fail("Unknown dithering: " + args.get("dither", ""));
   if (palette == 1 && !s.panel->measured)
     return fail(std::string("There are no measured colors for ") + s.panel->id);
   float count = 0;
-  if (!to_number(args.get("strength", "1"), 0, 2, s.render.strength) || !to_number(args.get("brightness", "1"), 0, 4, s.render.brightness) ||
-      !to_number(args.get("contrast", "1"), 0, 4, s.render.contrast) || !to_number(args.get("saturation", "1"), 0, 4, s.render.saturation) ||
-      !to_number(args.get("jobs", "0"), 0, 64, count))
+  const auto number = [&](const char *name, float most, float &value) { // unchanged if the option is missing
+    const std::string text = args.get(name, "");
+    return text.empty() || to_number(text, 0, most, value);
+  };
+  if (!number("strength", 2, s.render.strength) || !number("brightness", 4, s.render.brightness) ||
+      !number("contrast", 4, s.render.contrast) || !number("saturation", 4, s.render.saturation) || !number("jobs", 64, count))
     return fail("Invalid number");
   jobs = count >= 1 ? unsigned(count) : std::clamp(std::thread::hardware_concurrency() / 2, 1u, 6u); // ~100 MB per 12 MP photo
   s.rotation = s.render.rotation = rotation_for(*s.panel, orientation == 0);

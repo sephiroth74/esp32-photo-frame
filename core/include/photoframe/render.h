@@ -14,8 +14,12 @@ struct RenderOptions {
   const Palette *palette = nullptr; // nullptr = ideal palette of the panel
   Dither dither = Dither::FloydSteinberg;
   float strength = 1.0f;
-  float brightness = 1.0f, contrast = 1.0f, saturation = 1.0f; // 1 = unchanged
+  // 1 = unchanged. Brightness and contrast bend the tones: black stays black and white stays white.
+  float brightness = 1.0f, contrast = 1.0f, saturation = 1.0f;
 };
+
+// Where to start from for a photo on this panel. The web interface and the apps can then change it for each photo.
+RenderOptions suggested_options(const Panel &panel);
 
 // Size of a photo once turned upright according to EXIF.
 Size upright_size(Size stored, uint8_t exif);
@@ -46,6 +50,7 @@ private:
   Resampler resampler_;
   Ditherer ditherer_;
   Buffer<uint8_t> adjusted_;
+  uint8_t tones_[256]; // brightness and contrast together
   int rows_ = 0;
 };
 

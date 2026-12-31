@@ -20,7 +20,8 @@ typedef struct {
   float strength, brightness, contrast, saturation;
 } pf_options;
 
-void pf_default_options(pf_options *options);
+/* Suggested values for a panel. Brightness, contrast, saturation and strength: 1 = unchanged. */
+void pf_default_options(pf_options *options, const char *panel);
 
 /* Blank screen for a panel, for example "GDEP073E01". rotation: 0..3 quarter turns. NULL if there is no such panel. */
 pf_image *pf_image_create(const char *panel, int rotation);

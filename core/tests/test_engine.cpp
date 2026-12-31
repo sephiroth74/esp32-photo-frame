@@ -1,5 +1,6 @@
 // Image engine: comparison with the original Rust code, geometry, pairs, memory.
 #include "test_util.h"
+#include <algorithm>
 #include <cmath>
 
 using namespace pf;
@@ -107,6 +108,46 @@ static void test_brightness() {
       else
         CHECK(std::fabs(light - 0.2195) < 0.006);
     }
+}
+
+// Average light of a flat color after the adjustments, from 0 to 1.
+static double adjusted_light(int level, float brightness, float contrast) {
+  const Panel &panel = *find_panel("GDEY075T7");
+  Frame frame;
+  frame.create(panel);
+  RenderOptions options;
+  options.brightness = brightness, options.contrast = contrast;
+  Renderer renderer;
+  CHECK(renderer.begin(panel, panel.native(), options, frame) == Status::Ok);
+  Picture picture(panel.width, 1);
+  std::fill(picture.rgb.begin(), picture.rgb.end(), uint8_t(level));
+  for (int y = 0; y < panel.height; y++)
+    renderer.push(picture.row(0));
+  int white = 0;
+  for (int y = 0; y < panel.height; y++)
+    for (int x = 0; x < panel.width; x++)
+      white += frame.get(x, y) == kWhite;
+  return double(white) / (panel.width * panel.height);
+}
+
+static void test_tones() {
+  std::printf("brightness and contrast\n");
+  for (const float brightness : {0.0f, 0.5f, 1.0f, 2.2f, 4.0f})
+    for (const float contrast : {0.0f, 0.5f, 1.0f, 1.6f, 4.0f}) {
+      double last = -1;
+      for (const int level : {0, 40, 90, 128, 180, 230, 255}) {
+        const double light = adjusted_light(level, brightness, contrast);
+        CHECK(light >= last); // lighter colors never become darker than the others
+        last = light;
+        if (level == 0)
+          CHECK(light == 0); // black stays black and white stays white
+        if (level == 255)
+          CHECK(light == 1);
+      }
+    }
+  CHECK(adjusted_light(230, 2.2f, 1.6f) < 0.99); // a light sky does not turn into flat white
+  CHECK(adjusted_light(90, 2.2f, 1.6f) > adjusted_light(90, 1, 1) * 1.5);
+  CHECK(adjusted_light(128, 0.5f, 1) < adjusted_light(128, 1, 1));
 }
 
 static void test_geometry() {
@@ -303,6 +344,7 @@ int main() {
   test_dither_matches_rust();
   test_resample_matches_rust();
   test_brightness();
+  test_tones();
   test_geometry();
   test_crop();
   test_contain();

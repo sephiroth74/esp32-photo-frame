@@ -20,8 +20,9 @@ const Palette kIdealSixColor = {kIdealSixColors, 6};
 const Palette kIdealBlackWhite = {kIdealMono, 2};
 static const Palette kGdeb0709e01Palette = {kGdeb0709e01Measured, 6};
 
+// The GDEP073E01 has the same kind of inks, but no published measurements: it borrows those of the GDEB0709E01.
 static const Panel kPanels[] = {
-    {"GDEP073E01", "7.3\" 6 colors", 800, 480, 128, ColorMode::SixColor, &kIdealSixColor, nullptr},
+    {"GDEP073E01", "7.3\" 6 colors", 800, 480, 128, ColorMode::SixColor, &kIdealSixColor, &kGdeb0709e01Palette},
     {"GDEB0709E01", "7.09\" 6 colors", 1200, 1600, 282, ColorMode::SixColor, &kIdealSixColor, &kGdeb0709e01Palette},
     {"GDEY075T7", "7.5\" black and white", 800, 480, 124, ColorMode::BlackWhite, &kIdealBlackWhite, nullptr},
 };

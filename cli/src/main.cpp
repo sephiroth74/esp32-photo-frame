@@ -10,7 +10,9 @@ static const char kUsage[] = R"(Usage: photoframe COMMAND [options]
              --faces yes|no               does not cut off faces (macOS only, default yes)
              --dither floyd-steinberg|atkinson|stucki|jarvis|ordered  --strength 0-2
              --palette ideal|measured     pure colors, or the real ones of the panel if known
-             --brightness 1  --contrast 1  --saturation 1
+             --brightness 0-4  --contrast 0-4  --saturation 0-4
+                                          1 leaves the photo as it is; without these options
+                                          the values suggested for the panel are used
              --preview yes                also saves a PNG  --jobs N  photos at the same time
 
   validate   Checks .pfr1 files (version 1 too)

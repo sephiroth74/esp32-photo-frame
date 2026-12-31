@@ -42,7 +42,8 @@ def find_file(folder, name):
 
 
 def load(path, size, weight):
-    font = ImageFont.truetype(str(path), size)
+    # Always the basic layout engine: the other one is not in every Pillow, and spaces the letters differently.
+    font = ImageFont.truetype(str(path), size, layout_engine=ImageFont.Layout.BASIC)
     try:
         axes = font.get_variation_axes()
     except OSError:  # not a variable font

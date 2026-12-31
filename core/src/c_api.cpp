@@ -15,10 +15,16 @@ struct pf_image {
   Buffer<uint8_t> row, out;
 };
 
-void pf_default_options(pf_options *options) {
+void pf_default_options(pf_options *options, const char *panel_id) {
+  const Panel *panel = find_panel(panel_id);
+  const RenderOptions from = panel ? suggested_options(*panel) : RenderOptions{};
   *options = {};
-  options->exif = 1;
-  options->strength = options->brightness = options->contrast = options->saturation = 1.0f;
+  options->exif = from.exif;
+  options->dither = int32_t(from.dither);
+  options->strength = from.strength;
+  options->brightness = from.brightness;
+  options->contrast = from.contrast;
+  options->saturation = from.saturation;
 }
 
 pf_image *pf_image_create(const char *panel_id, int rotation) {
