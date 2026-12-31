@@ -21,7 +21,7 @@ An open-source digital photo frame with a low-power e-paper display and an ESP32
 | Image engine: crop, resize, dithering, [`.pfr1` files](docs/PFR_FORMAT.md) | Ready: same results on macOS, in WebAssembly and on the ESP32-S3 |
 | Frame screens and button behaviour | Ready, simulated on a computer ([description](docs/DEVICE_UX.md)) |
 | Command line tool | Ready, tested on macOS |
-| Firmware | Started: [speed measured on the ProS3-D](firmware/src/bench/README.md) |
+| Firmware | Started: converts JPEG photos and drives the 7.3" display. [Speed on the ProS3-D](firmware/src/bench/README.md) |
 | Web interface served by the frame | Not started |
 | Google Drive | Not started |
 | Desktop app: macOS first, then Windows and Linux | Not started |
@@ -34,7 +34,7 @@ An open-source digital photo frame with a low-power e-paper display and an ESP32
 | GDEB0709E01 | 7.09" | 1200x1600 | 6 |
 | GDEY075T7 | 7.5" | 800x480 | Black and white |
 
-The image engine supports all three. The display drivers will come with the firmware.
+The image engine supports all three. The firmware can only drive the 7.3" one so far.
 
 ## Command line tool
 

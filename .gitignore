@@ -17,6 +17,9 @@ token.json
 /tests/
 /venv/
 
+# Personal photos used to try the display
+/assets/test_pictures/
+
 # Local files
 .DS_Store
 .vscode/

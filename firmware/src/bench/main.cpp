@@ -2,6 +2,7 @@
 // result is the same as on a computer. It does not touch the display, and it only reads from the SD card.
 #include "../../../core/tests/golden.h"
 #include "photoframe/screens.h"
+#include "photos.h"
 #include <Arduino.h>
 #include <JPEGDEC.h>
 #include <SD.h>
@@ -18,12 +19,6 @@
 using namespace pf;
 
 SET_LOOP_TASK_STACK_SIZE(16 * 1024);
-
-constexpr int kDisplayPower = 17, kSdSck = 12, kSdMiso = 13, kSdMosi = 14, kSdCs = 15;
-
-asm(".section .rodata.bench_photo\n.global bench_photo\n.global bench_photo_end\n.align 4\nbench_photo:\n.incbin \"" BENCH_PHOTO
-    "\"\nbench_photo_end:\n.previous\n");
-extern "C" const uint8_t bench_photo[], bench_photo_end[];
 
 static String report;
 
@@ -136,7 +131,7 @@ static void bench_jpeg(int scale_flag, int divide, const char *panel_id) {
   Frame frame;
   Renderer renderer;
   Status status = Status::Ok;
-  if (jpeg->openFLASH(const_cast<uint8_t *>(bench_photo), int(bench_photo_end - bench_photo), JpegRows::draw)) {
+  if (jpeg->openFLASH(kPhotos[0].data, int(kPhotos[0].bytes), JpegRows::draw)) {
     rows.width = (jpeg->getWidth() + divide - 1) / divide, rows.height = (jpeg->getHeight() + divide - 1) / divide;
     if (!rows.strip.resize(size_t(rows.width) * 3 * JpegRows::kMaxRows))
       status = Status::OutOfMemory;
@@ -226,7 +221,7 @@ static void bench_sdspi(uint8_t *block, size_t block_size, int khz) {
   char name[32];
   snprintf(name, sizeof(name), "SPI, IDF, %d MHz", khz / 1000);
   spi_bus_config_t bus = {};
-  bus.mosi_io_num = kSdMosi, bus.miso_io_num = kSdMiso, bus.sclk_io_num = kSdSck;
+  bus.mosi_io_num = PIN_SD_MOSI, bus.miso_io_num = PIN_SD_MISO, bus.sclk_io_num = PIN_SD_SCK;
   bus.quadwp_io_num = bus.quadhd_io_num = -1;
   bus.max_transfer_sz = int(block_size);
   if (spi_bus_initialize(SPI3_HOST, &bus, SPI_DMA_CH_AUTO) != ESP_OK)
@@ -236,7 +231,7 @@ static void bench_sdspi(uint8_t *block, size_t block_size, int khz) {
   host.max_freq_khz = khz;
   sdspi_device_config_t slot = SDSPI_DEVICE_CONFIG_DEFAULT();
   slot.host_id = SPI3_HOST;
-  slot.gpio_cs = gpio_num_t(kSdCs);
+  slot.gpio_cs = gpio_num_t(PIN_SD_CS);
   esp_vfs_fat_mount_config_t mount = {};
   mount.format_if_mount_failed = false;
   mount.max_files = 3;
@@ -268,8 +263,8 @@ static void bench_card() {
     return say("  not enough memory");
   say("SD card:");
   // SDMMC first: a card used over SPI keeps answering only over SPI until it loses power.
-  pinMode(kSdCs, INPUT_PULLUP);
-  SD_MMC.setPins(kSdSck, kSdMosi, kSdMiso);
+  pinMode(PIN_SD_CS, INPUT_PULLUP);
+  SD_MMC.setPins(PIN_SD_SCK, PIN_SD_MOSI, PIN_SD_MISO);
   if (SD_MMC.begin("/mmc", true, false, SDMMC_FREQ_HIGHSPEED)) {
     for (const size_t size : {kBlock / 8, kBlock})
       measure_card("SDMMC, 1 line", "/mmc", block, size);
@@ -280,11 +275,11 @@ static void bench_card() {
   for (const int khz : {20000, 40000})
     bench_sdspi(block, kBlock, khz);
   SPIClass spi(HSPI);
-  spi.begin(kSdSck, kSdMiso, kSdMosi, kSdCs);
+  spi.begin(PIN_SD_SCK, PIN_SD_MISO, PIN_SD_MOSI, PIN_SD_CS);
   for (const uint32_t mhz : {20, 40}) {
     char name[32];
     snprintf(name, sizeof(name), "SPI, Arduino, %u MHz", unsigned(mhz));
-    if (SD.begin(kSdCs, spi, mhz * 1000000, "/spi")) {
+    if (SD.begin(PIN_SD_CS, spi, mhz * 1000000, "/spi")) {
       for (const size_t size : {kBlock / 8, kBlock})
         measure_card(name, "/spi", block, size);
       SD.end();
@@ -297,8 +292,8 @@ static void bench_card() {
 }
 
 void setup() {
-  pinMode(kDisplayPower, OUTPUT);
-  digitalWrite(kDisplayPower, LOW); // display off: only the SD card may be active
+  pinMode(PIN_EPD_POWER, OUTPUT);
+  digitalWrite(PIN_EPD_POWER, LOW); // display off: only the SD card may be active
   Serial.begin(115200);
   delay(3000);
   set_allocator(bench_alloc, heap_caps_free);
@@ -321,7 +316,7 @@ void setup() {
   bench_convert("GDEP073E01", false, {800, 480}, Dither::FloydSteinberg);
   bench_convert("GDEP073E01", false, {800, 480}, Dither::Jarvis);
   bench_convert("GDEP073E01", false, {800, 480}, Dither::Ordered);
-  say("JPEG of 4000x3000, %.1f MB:", (bench_photo_end - bench_photo) / 1e6f);
+  say("JPEG of 4000x3000, %.1f MB:", kPhotos[0].bytes / 1e6f);
   bench_jpeg(0, 1, nullptr);
   bench_jpeg(JPEG_SCALE_HALF, 2, nullptr);
   bench_jpeg(0, 1, "GDEP073E01");
