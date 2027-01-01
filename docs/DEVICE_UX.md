@@ -55,6 +55,7 @@ A value that is not known does not appear:
 
 - **Welcome:** only the battery. Time and WiFi are known after setup.
 - **Problem, Battery and Erase everything?:** WiFi only appears if it was already on. Turning it on would cost energy or make you wait.
+- **Photo, right after a restart:** with the cable, the frame waits for the home WiFi before drawing the bar, up to 15 seconds. If it takes longer, WiFi and time appear at the next change.
 - **Time:** the board keeps it while it sleeps, and corrects it once a day from the internet while the display refreshes. Without home WiFi, it is corrected by the phone.
 - **Battery without a sensor, or a sensor that does not respond:** no icon.
 

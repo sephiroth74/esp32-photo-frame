@@ -355,7 +355,7 @@ static PhotoPosition on_display() {
 }
 
 static int home_bars() { // as in the status bar
-  return at_home && !only_clock ? wifi_bars(radio::dbm()) : (flow.link() == Link::HotspotHomeLost ? 0 : -1);
+  return at_home && (usb || !only_clock) ? wifi_bars(radio::dbm()) : (flow.link() == Link::HotspotHomeLost ? 0 : -1);
 }
 
 static void tell_phone() {
@@ -449,6 +449,25 @@ static StatusBar status_bar() {
   status.wifi = home_bars();
   board_clock::tell(status);
   return status;
+}
+
+// After a restart the photo is ready long before the WiFi, and its status bar would have neither WiFi nor time until the next
+// change. With the cable the frame joins in any case: it does it now, and waits. Only once, or without WiFi every change would.
+static void wait_for_home() {
+  constexpr uint32_t kMostWait = 15000;
+  static bool waited = false;
+  JoinRequest home;
+  if (std::exchange(waited, true) || !settings.bar || !usb || at_home || joining || radio::created() || !flow.state().home_wifi || !vault::load_home(home))
+    return;
+  const uint32_t from = millis();
+  only_clock = true; // JoinHome will find it already there
+  radio::join(home, true);
+  const auto hopeful = [] { return radio::state() == Joining::Trying || radio::state() == Joining::Joined; };
+  while (hopeful() && !(at_home && board_clock::known()) && millis() - from < kMostWait) {
+    stay_in_touch();
+    delay(10);
+  }
+  Serial.printf("waited %u ms for the WiFi\n", unsigned(millis() - from));
 }
 
 static void look_at_card() {
@@ -651,6 +670,7 @@ static void show_photo(bool next) {
   }
   // Texts and icons are drawn on a second frame: the copy must be clean, and saving it takes three seconds. They are spent
   // during the refresh.
+  wait_for_home();
   const PhotoOverlay overlay = photo_overlay(opens ? opened.labels : labels);
   bool started;
   {
