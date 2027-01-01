@@ -16,10 +16,10 @@ SECTIONS = {
     "card": (False, {"clk": "PIN_SD_SCK", "cmd": "PIN_SD_MOSI", "d0": "PIN_SD_MISO", "d3": "PIN_SD_CS"}),
     "usb": (False, {"pin": "PIN_USB"}),
     "battery": (False, {"sensor": None, "sda": "PIN_BATTERY_SDA", "scl": "PIN_BATTERY_SCL"}),
-    "jpeg": (False, {"most_megabytes": "JPEG_MOST_BYTES", "most_megapixels": "JPEG_MOST_PIXELS"}),
+    "photos": (False, {"most_megabytes": "PHOTO_MOST_BYTES", "most_megapixels": "PHOTO_MOST_PIXELS"}),
 }
 SENSORS = {"MAX17048"}  # see src/board/battery.cpp
-OTHERS = {"display.panel", "battery.sensor", "jpeg.most_megabytes", "jpeg.most_megapixels"}
+OTHERS = {"display.panel", "battery.sensor", "photos.most_megabytes", "photos.most_megapixels"}
 SHARED = {"display.power", "led.power"}  # a single regulator can feed both: see include/board/power.h
 
 

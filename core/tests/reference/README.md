@@ -11,6 +11,6 @@ CARGO_TARGET_DIR=/tmp/photoframe-reference cargo run --release
 git worktree remove /tmp/photoframe-main
 ```
 
-The photos in `core/tests/data/jpeg` come from [`jpeg.py`](jpeg.py), together with the pixels that libjpeg reads in them.
+The photos in `core/tests/data/jpeg` come from [`jpeg.py`](jpeg.py), together with the pixels that libjpeg reads in them. Those in `core/tests/data/png` come from [`png.py`](png.py), which also prints the CRC32 of their pixels for `test_png.cpp`.
 
 `default-v1.pfr1` is the default image of the old firmware: it checks that version 1 files still open.

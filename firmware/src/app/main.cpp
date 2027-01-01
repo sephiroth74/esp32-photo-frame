@@ -8,7 +8,7 @@
 #include "board/controls.h"
 #include "display/display.h"
 #include "board/features.h"
-#include "board/jpeg.h"
+#include "board/photo.h"
 #include "board/rest.h"
 #include "storage/card.h"
 #include "storage/internal.h"
@@ -176,7 +176,7 @@ static void show_screen(Screen screen) {
   content.status = status_bar();
   content.problem = flow.state().problem;
   content.card = HAS_CARD;
-  content.converts = kJpegEnabled;
+  content.converts = kConvertsPhotos;
   if (frame.create(panel) != Status::Ok || !draw_screen(screen, content, panel, render_options(settings, panel).rotation, frame))
     Serial.println("the screen does NOT fit");
   Serial.printf("screen %d, problem %s\n", int(screen), problem_code(content.problem));
@@ -188,13 +188,13 @@ static void show_screen(Screen screen) {
 
 static Status convert(Reader &file, const Panel &panel, const RenderOptions &options, Frame &frame) {
   feedLoopWDT(); // ten minutes for each photo
-  return render_jpeg(file, panel, options, frame);
+  return render_photo(file, panel, options, frame);
 }
 
 // Loads a photo from the card into the frame, and moves reached there.
 static Problem open_photo(bool next, PhotoPosition &reached) {
   constexpr int kMostFaults = 3;
-  Library library(library_config(settings, panel, card::kFolder, kJpegEnabled ? test::convert(convert) : nullptr));
+  Library library(library_config(settings, panel, card::kFolder, kConvertsPhotos ? test::convert(convert) : nullptr));
   attempt.position = reached;
   for (int faults = 0; faults < kMostFaults; faults++) {
     feedLoopWDT();
@@ -230,7 +230,7 @@ static Problem open_photo(bool next, PhotoPosition &reached) {
 // While the display refreshes: if the next photo has to be converted, it is done now, and its copy on the card will be ready.
 // Only the copy remains: if the settings or the photos change in the meantime, it is not used.
 static void prepare_next() {
-  if (!kJpegEnabled || card_full || (level != BatteryLevel::Ok && !usb))
+  if (!kConvertsPhotos || card_full || (level != BatteryLevel::Ok && !usb))
     return;
   Serial.println("preparing the next one");
   PhotoPosition next = position;

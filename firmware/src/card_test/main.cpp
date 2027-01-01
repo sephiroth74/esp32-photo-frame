@@ -20,7 +20,7 @@
 #include "board/controls.h"
 #include "display/display.h"
 #include "board/features.h"
-#include "board/jpeg.h"
+#include "board/photo.h"
 #include "storage/card.h"
 #include "storage/internal.h"
 #include "photoframe/settings.h"
@@ -91,7 +91,7 @@ static bool load(bool next) {
     controls::signal(Signal::Failure);
     return false;
   }
-  Library library(library_config(settings, panel, card::kFolder, kJpegEnabled ? render_jpeg : nullptr));
+  Library library(library_config(settings, panel, card::kFolder, kConvertsPhotos ? render_photo : nullptr));
   memory_reset_peak();
   const uint32_t from = millis();
   Library::Result result = Library::Result::Shown;

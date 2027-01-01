@@ -1,4 +1,5 @@
 #include "photoframe/exif.h"
+#include "photoframe/png.h"
 #include <cstring>
 
 namespace pf {
@@ -55,7 +56,9 @@ void read_date(const Tiff &tiff, size_t entry, ExifInfo &info) {
     info.year = year, info.month = month, info.day = day;
 }
 
-ExifInfo read_tiff(const uint8_t *data, size_t len) {
+} // namespace
+
+ExifInfo read_exif_block(const uint8_t *data, size_t len) {
   ExifInfo info;
   if (len < 8 || (std::memcmp(data, "II*\0", 4) != 0 && std::memcmp(data, "MM\0*", 4) != 0))
     return info;
@@ -71,8 +74,6 @@ ExifInfo read_tiff(const uint8_t *data, size_t len) {
   return info;
 }
 
-} // namespace
-
 ExifInfo read_exif(const uint8_t *data, size_t len) {
   if (len < 4 || data[0] != 0xFF || data[1] != 0xD8)
     return {};
@@ -84,7 +85,7 @@ ExifInfo read_exif(const uint8_t *data, size_t len) {
       break;
     if (marker == 0xE1 && size >= 8 && at + 10 <= len && std::memcmp(data + at + 4, "Exif\0\0", 6) == 0) {
       const size_t end = at + 2 + size < len ? at + 2 + size : len;
-      return read_tiff(data + at + 10, end - at - 10);
+      return read_exif_block(data + at + 10, end - at - 10);
     }
     at += 2 + size;
   }
@@ -96,6 +97,13 @@ bool read_shape(Reader &file, PhotoShape &shape) {
   constexpr int kMostFilling = 64;         // bytes, in a good file there are none or very few
   int filling = 0;
   shape = {};
+  if (is_png(file)) {
+    Png png;
+    if (png.open(file) != Status::Ok)
+      return false;
+    shape = {png.size(), png.orientation()};
+    return true;
+  }
   uint8_t head[9];
   if (!file.seek(0) || file.read(head, 2) != 2 || head[0] != 0xFF || head[1] != 0xD8)
     return false;
@@ -121,7 +129,7 @@ bool read_shape(Reader &file, PhotoShape &shape) {
     if (marker == 0xE1 && size > 8 && file.read(head, 6) == 6 && std::memcmp(head, "Exif\0\0", 6) == 0) {
       Buffer<uint8_t> data;
       if (data.resize(size - 8 < kMostExif ? size - 8 : kMostExif))
-        shape.orientation = read_tiff(data.data(), file.read(data.data(), data.size())).orientation;
+        shape.orientation = read_exif_block(data.data(), file.read(data.data(), data.size())).orientation;
     }
     at += 2 + size;
   }

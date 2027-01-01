@@ -36,6 +36,16 @@ Progressive JPEGs, like those sent by WhatsApp, must stay in memory until the en
 - Memory includes the frame. The results are identical to those made on a computer.
 - On the 7.09" panel the larger portrait photos would need up to 8.9 MB: the decoder keeps less detail until they fit. Only 0.4 MB of PSRAM is left, so nothing else can use it meanwhile.
 
+PNG files are read from top to bottom like plain JPEGs. Measured in the same way:
+
+| PNG | 7.3" (800x480) | 7.09" (1200x1600) |
+| --- | --- | --- |
+| Photo, 1532x1021, 1.1 MB | 3.4 s, 0.4 MB | 9.1 s, 1.2 MB |
+| The size of a phone screen, 1080x2400, 1.8 MB | 5.7 s, 0.4 MB | 10.9 s, 1.2 MB |
+| Photo, 4080x3064, 6.5 MB | 16.1 s, 0.4 MB | 28.8 s, 1.3 MB |
+
+Reading them from the card takes some more time. The results are identical to those made on a computer.
+
 | Reading files from the SD card | Speed | A 3.3 MB photo |
 | --- | --- | --- |
 | **SDMMC, one data line** | **1.2 MB/s** | 2.7 s |
@@ -63,6 +73,6 @@ Photos found on the card, measured with [the card test](../card_test/main.cpp) o
 
 - **Convert each photo once** and keep the `.pfr1` file.
 - **Decode the JPEG at half size** when the photo is at least twice as large as the area to fill. A 12 MP photo qualifies on the 7.3" panel, not on the 7.09" one.
-- **Skip photos beyond the limits of the board**, set in the [hardware file](../../../docs/SETTINGS.md#hardware). Where memory is too small, leaving out its section `jpeg` also leaves the decoders out of the firmware.
+- **Skip photos beyond the limits of the board**, set in the [hardware file](../../../docs/SETTINGS.md#hardware). Where memory is too small, leaving out its section `photos` also leaves the decoders out of the firmware.
 - **Read the SD card over SDMMC**, and fall back to SPI if the card does not answer, for example after using another firmware.
 - **Put blocks up to 64 KB in internal memory.** This is more than twice as fast as using only PSRAM on the 7.3" panel. It takes up to 187 KB of internal memory, so convert with the WiFi off.

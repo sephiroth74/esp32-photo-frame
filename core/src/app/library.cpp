@@ -14,6 +14,8 @@ namespace pf {
 static constexpr char kCopies[] = ".photoframe"; // divided into 16 groups: searching a long folder is slow on a card
 static constexpr size_t kMostCopies = 2048;      // checked at a time
 static constexpr int kMostDepth = 8;             // folders inside folders
+// Raise it when more photos can be opened: those skipped until then are tried again.
+static constexpr uint8_t kReadingVersion = 2;
 static constexpr size_t kMostFullPath = PhotoPosition::kMostPath + 64;
 
 // ---- Names ----
@@ -32,10 +34,10 @@ static bool ends_with(const char *name, const char *extension) {
 }
 
 static bool is_pfr(const char *name) { return ends_with(name, ".pfr1"); }
-static bool is_jpeg(const char *name) { return ends_with(name, ".jpg") || ends_with(name, ".jpeg"); }
+static bool is_photo(const char *name) { return ends_with(name, ".jpg") || ends_with(name, ".jpeg") || ends_with(name, ".png"); }
 
 static bool is_other_picture(const char *name) {
-  for (const char *extension : {".heic", ".heif", ".png", ".webp", ".avif", ".gif", ".bmp", ".tif", ".tiff", ".dng"})
+  for (const char *extension : {".heic", ".heif", ".webp", ".avif", ".gif", ".bmp", ".tif", ".tiff", ".dng"})
     if (ends_with(name, extension))
       return true;
   return false;
@@ -179,7 +181,7 @@ bool Library::scan_folder(const PhotoPosition &after, char *path, int depth) {
     if (type == DT_DIR) {
       if (depth < kMostDepth)
         ok = scan_folder(after, path, depth + 1);
-    } else if (is_pfr(name) || is_jpeg(name)) {
+    } else if (is_pfr(name) || is_photo(name)) {
       photos_++;
       if (is_pfr(name) || config_.convert)
         consider(after, path);
@@ -361,7 +363,7 @@ bool Library::open_pair(FileReader &file, uint64_t name, uint32_t origin, Others
   int failures = 0;
   for (int i = others.from; i < others.to && failures < kMostFailures; i++) {
     const char *path = found_[i].path;
-    if (!is_jpeg(path) || !full_path(path, full) || other.open(full) != Status::Ok)
+    if (!is_photo(path) || !full_path(path, full) || other.open(full) != Status::Ok)
       continue;
     const uint64_t other_name = hash_path(path);
     const uint32_t other_origin = origin_of(other);
@@ -425,9 +427,9 @@ bool Library::read_copy(uint64_t name, uint32_t origin, Frame &frame) const {
 bool Library::known_failure(uint64_t name, uint32_t origin, Status &status) const {
   char full[kMostFullPath];
   FileReader file;
-  uint8_t failure[5];
+  uint8_t failure[6];
   if (!copy_path(name, ".bad", full) || file.open(full) != Status::Ok || file.read(failure, sizeof(failure)) != sizeof(failure) ||
-      std::memcmp(failure, &origin, 4) != 0 || failure[4] == uint8_t(Status::Ok))
+      std::memcmp(failure, &origin, 4) != 0 || failure[4] == uint8_t(Status::Ok) || failure[5] != kReadingVersion)
     return false;
   status = Status(failure[4]);
   return true;
@@ -440,9 +442,10 @@ void Library::note_failure(uint64_t name, uint32_t origin, Status status) const 
 }
 
 bool Library::save_failure(uint64_t name, uint32_t origin, Status status) const {
-  uint8_t content[5];
+  uint8_t content[6];
   std::memcpy(content, &origin, 4);
   content[4] = uint8_t(status);
+  content[5] = kReadingVersion;
   const FilePart part = {content, sizeof(content)};
   char temporary[kMostFullPath], path[kMostFullPath];
   if (!copy_path(name, ".tmp", temporary) || !copy_path(name, ".bad", path))

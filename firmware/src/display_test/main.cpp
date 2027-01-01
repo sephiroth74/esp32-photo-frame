@@ -12,7 +12,7 @@
 //   convert PANEL PHOTO/LOOK   only converts a photo, for any panel of core/src/panel.cpp, and tells time and memory
 //   frame                sends the image shown, as raw data
 #include "display/display.h"
-#include "board/jpeg.h"
+#include "board/photo.h"
 #include "hardware.h"
 #include "photoframe/canvas.h"
 #include "photoframe/pfr.h"
@@ -65,7 +65,7 @@ static bool draw_photo(const Look &look, Rect area) {
   options.rotation = rotation;
   options.dest = area;
   MemoryReader file(look.photo->data, look.photo->bytes);
-  const Status status = render_jpeg(file, panel, options, frame);
+  const Status status = render_photo(file, panel, options, frame);
   if (status != Status::Ok)
     Serial.printf("  photo skipped: %s\n", to_string(status));
   return status == Status::Ok;
@@ -187,7 +187,7 @@ static void convert_command(char *arguments) {
   MemoryReader file(look.photo->data, look.photo->bytes);
   Status status = result.create(*other);
   if (status == Status::Ok)
-    status = render_jpeg(file, *other, look.options, result);
+    status = render_photo(file, *other, look.options, result);
   Serial.printf("%s for %s: %s, %u ms, %u KB, CRC 0x%08X, free PSRAM %u KB, free internal memory %u KB\n", look.photo->name,
                 other->id, to_string(status), unsigned(millis() - from), unsigned((memory_peak() - before) / 1024),
                 unsigned(crc32(result.data(), result.bytes())), unsigned(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024),

@@ -1,6 +1,7 @@
 // The photos of a folder, on the disk of the computer.
 #include "photoframe/exif.h"
 #include "photoframe/library.h"
+#include "photoframe/png.h"
 #include "photoframe/progressive.h"
 #include "test_util.h"
 #include <algorithm>
@@ -18,7 +19,7 @@ static int g_converted = 0;
 
 static Status convert(Reader &file, const Panel &panel, const RenderOptions &options, Frame &frame) {
   g_converted++;
-  return render_progressive(file, panel, options, frame);
+  return is_png(file) ? render_png(file, panel, options, frame) : render_progressive(file, panel, options, frame);
 }
 
 static Status convert_without_memory(Reader &, const Panel &, const RenderOptions &, Frame &) {
@@ -559,6 +560,36 @@ static void test_unreadable() {
   CHECK(Library(small).next(there, frame) == Result::Shown);
 }
 
+// PNG files, also when the name says something else, alone and in a pair.
+static void test_png_files() {
+  Folder folder;
+  const std::vector<uint8_t> png = read_file(TEST_DATA "/png/rgba-8.png"), interlaced = read_file(TEST_DATA "/png/interlaced.png");
+  folder.write("1.PNG", png);
+  folder.write("2.jpg", png);
+  folder.write("3.png", interlaced);
+  folder.write("4.jpg", photo());
+  Library::Config c = pairs_config(folder);
+  c.convert = convert;
+  PhotoPosition position;
+  Frame frame;
+  Library library(c);
+  CHECK(library.next(position, frame) == Result::Shown && !std::strcmp(position.path, "1.PNG") && library.outcome().pair);
+  CHECK(position.partner == Library::fingerprint("2.jpg"));
+  CHECK(library.next(position, frame) == Result::Shown && !std::strcmp(position.path, "4.jpg") && !library.outcome().pair);
+  // The one that cannot be opened is known as such, until a version of the frame that can open more photos.
+  const std::vector<std::string> bad = folder.copies(".bad");
+  CHECK(bad.size() == 1);
+  g_converted = 0;
+  position = {};
+  strcpy(position.path, "2.jpg");
+  CHECK(library.next(position, frame) == Result::Shown && g_converted == 0);
+  std::vector<uint8_t> note = read_file(bad[0]);
+  note.pop_back();
+  folder.write(bad[0].substr(folder.root.size() + 1), note);
+  strcpy(position.path, "2.jpg");
+  CHECK(library.next(position, frame) == Result::Shown && g_converted == 1);
+}
+
 static void test_ready_files() {
   Folder folder;
   const Panel &panel = *find_panel("GDEP073E01");
@@ -676,6 +707,7 @@ int main() {
   test_pair_rounds();
   test_unused_copies();
   test_unreadable();
+  test_png_files();
   test_ready_files();
   test_inside();
   test_long_paths();
