@@ -94,6 +94,7 @@
     "photos.unreadable": "Questo telefono non riesce ad aprire {name}. Salvala in JPEG e aggiungila di nuovo.",
     "photos.looking": "Cerco le foto…",
     "photos.no_folder": "Fuori dalle cartelle",
+    "photos.folders": "Tutte le cartelle",
     "photos.side": "Orientamento",
     "photos.side.all": "Tutte",
     "photos.side.portrait": "Verticali",

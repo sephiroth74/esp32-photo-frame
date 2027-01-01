@@ -18,7 +18,8 @@ The texts are in `i18n/en.json` and `i18n/it.json`, section `web`.
 3. **The frame only redraws when asked.** A refresh takes 30 seconds and uses battery: changes wait for the next photo, or for "Update now". That button stays at the bottom as long as the display does not show the last changes. If the display is already updating, it becomes "Update again" and the frame starts over as soon as it has finished.
 4. **Errors appear where you caused them**, and say how to fix them. Problems use the same words as the display.
 5. **Phone first.** On a computer the frame stays on the left and the pages change on the right.
-6. **Nothing comes from the internet.** The phone may be on the network of the frame, without internet. The page served by the frame is 85 KB compressed, with the engine that shows the photos.
+6. **Nothing comes from the internet.** The phone may be on the network of the frame, without internet. The page served by the frame is 90 KB compressed, with the engine that shows the photos.
+7. **Material 3, with the colors of the inks.** The style is ours (`web/src/style.css`): the library of Google would add 60 KB and is no longer developed. Buttons, switches, sliders, rows and navigation follow its rules, and the text keeps the font of the display.
 
 The language is that of the phone and can be changed. The one on the display stays as compiled.
 
@@ -56,7 +57,7 @@ It only appears to those who type the address: the QR code already contains the 
 
 - **On battery** the display is showing the code: the page shows the photo that comes back with Done. Change photo picks another one in a few seconds, because the display is only drawn at the end.
 - **On the USB cable** the display is showing the photo: Change photo redraws it, and there is no Done.
-- **The list** has the newest photos first. They are whole, so you see at once which ones are portrait and which ones landscape. It can show only one folder, or only one orientation. It grows while you scroll, and asks only for the thumbnails that are on the screen: the card can hold thousands of photos.
+- **The list** has the newest photos first. They are whole, so you see at once which ones are portrait and which ones landscape. The filters above it show only one folder, or only one orientation: tap the filter again to see all of them. It grows while you scroll, and asks only for the thumbnails that are on the screen: the card can hold thousands of photos.
 - **Orientation:** the frame has to open the photos to know it. The first time it takes about 20 seconds for 800 photos, and the page says how many are left. Then the phone remembers it.
 - **Adding:** choose the photos and they leave. The phone makes them smaller first: the shortest side becomes as long as the longest one of the display, so the photo is still good when you turn the frame. It also converts formats that the board cannot read, if the phone can open them. The date stays in the photo; where it was taken does not leave the phone. They go into the folder chosen on the Frame page, or into `Photo Frame`.
 - **One photo:** how it will look, Show on the frame, Delete, and its own brightness, contrast, saturation, dithering and way of filling the screen. It shows its thumbnail at once, and a better copy when it arrives: from 3 seconds to 10 for the largest photos. Photos already prepared (`.pfr1`) stay as they are, and a date that is already on them is not written again.

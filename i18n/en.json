@@ -94,6 +94,7 @@
     "photos.unreadable": "This phone can't open {name}. Save it as JPEG and add it again.",
     "photos.looking": "Looking for the photos…",
     "photos.no_folder": "Outside the folders",
+    "photos.folders": "All folders",
     "photos.side": "Orientation",
     "photos.side.all": "All",
     "photos.side.portrait": "Portrait",

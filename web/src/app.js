@@ -34,6 +34,18 @@ const svg = (box, body, size) => {
   holder.innerHTML = `<svg viewBox="${box}" ${size ? `width="${size}" height="${size}"` : ""} aria-hidden="true">${body}</svg>`;
   return holder.content.firstChild;
 };
+// Drawn on a square of 24, with lines of 2.
+const ICONS = {
+  photos: '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="m4 17.5 5-5.5 4 4 2.5-2.5 4.5 4"/><circle cx="15.5" cy="8.7" r=".9"/>',
+  frame: '<path d="m8.5 7 3.5-4 3.5 4"/><rect x="4" y="7" width="16" height="14" rx="2"/><rect x="8.5" y="11.5" width="7" height="5"/>',
+  wifi: '<path d="M3 9.5a13 13 0 0 1 18 0M6.3 13a8.3 8.3 0 0 1 11.4 0"/><path d="M9.6 16.4a3.6 3.6 0 0 1 4.8 0L12 19z"/>',
+  drive: '<path d="M7 19h10.2a3.9 3.9 0 0 0 .7-7.7A6 6 0 0 0 6.4 9.8 4.7 4.7 0 0 0 7 19z"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.5v.2"/>',
+  add: '<path d="M12 5v14M5 12h14"/>',
+  back: '<path d="M20 12H5m6-6-6 6 6 6"/>',
+  check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+};
+const icon = name => svg("0 0 24 24", `<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[name]}</g>`, 24);
 const button = (text, onclick, kind = "", props) => h("button", { type: "button", class: "button " + kind, onclick, ...props }, text);
 const link = (text, onclick) => h("button", { type: "button", class: "link", onclick }, text);
 const wifiIcon = bars => svg("0 0 24 20", [1, 2, 3].map(i => `<path d="M${12 - i * 3.4} ${17 - i * 4.2}a${i * 4.8} ${i * 4.8} 0 0 1 ${i * 6.8} 0" fill="none" stroke="#23172a" stroke-width="${i <= bars ? 3 : 1}"/>`).join("") + '<circle cx="12" cy="17" r="2" fill="#23172a"/>', 28);
@@ -372,9 +384,9 @@ function show(slowly, keepMessage) {
   $("wall").className = view.wall || "desk";
   document.body.classList.toggle("desk", !view.wall);
   $("nav").hidden = !ready;
-  $("nav").replaceChildren(...S.pages.map(page => h("a", { href: "#" + page, "aria-current": page === tab && "page" }, t("nav." + page))));
+  $("nav").replaceChildren(...S.pages.map(page => h("a", { href: "#" + page, "aria-current": page === tab && "page" }, h("i", {}, icon(page)), t("nav." + page))));
   $("top").replaceChildren(...[
-    view.back && button(t("back"), view.back),
+    view.back && button(icon("back"), view.back, "", { "aria-label": t("back") }),
     ready && S.display === "connect" && name !== "photos" && button(t("done"), finish, "end"),
     (name === "setup" || name === "code") && button(NAMES[locale === "it" ? "en" : "it"], () => language(locale === "it" ? "en" : "it"), "end"),
   ].filter(Boolean));
@@ -626,7 +638,7 @@ const pages = {
 
     if (direct()) {
       const mine = S.photo.map(one => photoAt(encodeURIComponent(one.path))).filter(Boolean);
-      view.bar = () => bar(!waiting.length && button(t("direct.choose"), () => input.click(), "main wide", { disabled: changing() }), "add");
+      view.bar = () => bar(!waiting.length && button([icon("add"), t("direct.choose")], () => input.click(), "fab", { disabled: changing() }), "add");
       return [
         notices, interrupted, sending,
         waiting.length > 0 ? h("div", { class: "grid" }, arriving)
@@ -657,7 +669,7 @@ const pages = {
           selecting = null;
           await erase(photos);
         }, "danger"))))
-      : bar(!missing && !waiting.length && button(t("photos.add"), () => input.click(), "main wide"), "add");
+      : bar(!missing && !waiting.length && button([icon("add"), t("photos.add")], () => input.click(), "fab"), "add");
 
     return [
       notices,
@@ -666,9 +678,10 @@ const pages = {
       interrupted, sending,
       !missing && h("div", { class: "heading" }, h("h2", {}, S.list ? tn("photos." + source, good.length) : t("photos.looking")), good.length > 0 && !waiting.length && !selecting && link(t("photos.select"), () => { selecting = new Set(); show(); })),
       bad > 0 && !selecting && h("div", { class: "notice mild", style: "margin-top:14px" }, h("h2", {}, tn("photos.skipped", bad)), h("a", { href: "#skipped" }, t("photos.skipped.see"))),
-      !missing && good.length > 1 && h("div", { class: "filters" }, Object.keys(count).length > 1 && picker("folder", t("frame.folder"), [["", `${t("photos.side.all")} (${good.length})`], ...Object.keys(count).sort().map(name => ["/" + name, `${name || t("photos.no_folder")} (${count[name]})`])],
-        folder === null ? "" : "/" + folder, value => { folder = value ? value.slice(1) : null; most = 60; show(); }),
-        picker("side", t("photos.side"), ["", "portrait", "landscape"].map(one => [one, t("photos.side." + (one || "all"))]), side, value => { side = value; most = 60; show(); })),
+      !missing && good.length > 1 && h("div", { class: "filters" },
+        Object.keys(count).length > 1 && h("select", field("folder", { class: "chip", "aria-label": t("frame.folder"), "aria-pressed": folder !== null && "true", onchange: e => { folder = e.target.value ? e.target.value.slice(1) : null; most = 60; show(); } }),
+          [["", t("photos.folders")], ...Object.keys(count).sort().map(name => ["/" + name, `${name || t("photos.no_folder")} (${count[name]})`])].map(([value, text]) => h("option", { value, selected: value === (folder === null ? "" : "/" + folder) }, text))),
+        ["portrait", "landscape"].map(one => h("button", field("side_" + one, { type: "button", class: "chip", "aria-pressed": String(side === one), onclick: () => { side = side === one ? "" : one; most = 60; show(); } }), side === one && icon("check"), t("photos.side." + one)))),
       !missing && todo.length > 0 && h("p", { class: "small" }, t("photos.measuring", { n: here.length - todo.length, total: here.length })),
       !missing && side && !todo.length && !chosen.length && h("p", {}, t("photos.side.none")),
       !missing && h("div", { class: "grid" },
@@ -950,9 +963,10 @@ function slider(key, title, text, props, onchange) {
   // While a finger is on it, the settings that arrive from the frame must not replace those being tried.
   const update = final => e => { if (final === !!slider.held) api.busy += final ? -1 : 1, slider.held = !final; value.textContent = onchange(+e.target.value, final); };
   let waiting = 0;
+  const place = at => `--at:${(at - props.min) / (props.max - props.min) * 100}%`;
   return h("label", { class: "slider" }, h("span", {}, title, value), h("input", field(key, {
-    type: "range", ...props, onchange: e => { cancelAnimationFrame(waiting); update(true)(e); },
-    oninput: e => { cancelAnimationFrame(waiting); waiting = requestAnimationFrame(() => update(false)(e)); },
+    type: "range", ...props, style: place(props.value), onchange: e => { cancelAnimationFrame(waiting); update(true)(e); },
+    oninput: e => { e.target.style = place(e.target.value); cancelAnimationFrame(waiting); waiting = requestAnimationFrame(() => update(false)(e)); },
   })));
 }
 const signed = step => step > 0 ? "+" + step : step < 0 ? "−" + -step : "0";
