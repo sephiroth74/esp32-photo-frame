@@ -356,7 +356,8 @@ struct Picture {
   PhotoLabel label;
   PhotoInfo info;
   char name[3 * PhotoLabel::kMostName], day[16], id[20], shape[16];
-  Buffer<char> own;
+  char where[3 * PhotoPosition::kMostPath];
+  Buffer<char> own, own_header;
   PfrHeader header;
   PfrDetails details;
   YieldingReader file;
@@ -427,8 +428,12 @@ static esp_err_t send_example(httpd_req_t *request) {
     read_thumbnail(p->file, p->bytes); // without one the answer is empty
   else if (const Status status = p->file.seek(0) ? shrink_photo(p->file, p->copy) : Status::ReadFailed; status != Status::Ok)
     return p->fail(request, status);
-  if (write_own(library.own(p->path), p->own))
-    httpd_resp_set_hdr(request, "X-Photo-Own", p->own.data());
+  if (write_own(library.own(p->path), p->own) && p->own_header.resize(3 * p->own.size())) {
+    encode(p->own.data(), p->own_header.data());
+    httpd_resp_set_hdr(request, "X-Photo-Own", p->own_header.data());
+  }
+  encode(p->path, p->where);
+  httpd_resp_set_hdr(request, "X-Photo-Path", p->where);
   httpd_resp_set_type(request, "image/jpeg");
   httpd_resp_set_hdr(request, "Cache-Control", "no-store");
   p->describe(request, true);
@@ -525,6 +530,70 @@ static esp_err_t erase_photos(httpd_req_t *request) {
   return send(request, "200 OK", json);
 }
 
+static bool on_display(const char *path) {
+  std::lock_guard lock(guard);
+  return *path && (!strcmp(path, known.paths.first) || !strcmp(path, known.paths.second));
+}
+
+// From now on two photos share the screen. With only one path, that photo is on its own again: if they are on the display, they
+// stay there until the next change.
+static esp_err_t join_photos(httpd_req_t *request) {
+  Buffer<uint8_t> body;
+  if (!receive(request, kMostBody, body))
+    return ESP_FAIL;
+  struct Two {
+    PhotoPaths paths;
+    int count = 0;
+  };
+  const std::unique_ptr<Two> two(new (std::nothrow) Two);
+  const bool read = two && read_paths(reinterpret_cast<const char *>(body.data()), body.size() - 1, two.get(), [](void *to, const char *path) {
+    Two &two = *static_cast<Two *>(to);
+    if (two.count < 2)
+      strlcpy(two.count ? two.paths.second : two.paths.first, path, sizeof(two.paths.first));
+    two.count++;
+  });
+  if (!read || two->count < 1 || two->count > 2)
+    return refuse(request);
+  if (!use_card(request, kMostSaving))
+    return ESP_OK;
+  const Status status = library_for(current_settings()).join(two->paths.first, two->paths.second);
+  if (status == Status::Ok && two->count == 2 && (on_display(two->paths.first) || on_display(two->paths.second))) {
+    internal::forget_look();
+    post(Request::Changed);
+  }
+  return send(request, status == Status::Ok ? "200 OK" : status == Status::BadArgument ? "409 Conflict" : "507 Insufficient Storage", "{}");
+}
+
+// How large some photos are. The frame has to open them, so the page asks for a few at a time.
+static esp_err_t send_sizes(httpd_req_t *request) {
+  constexpr int kMostPhotos = 50;
+  Buffer<uint8_t> body;
+  if (!receive(request, 4 * kMostBody, body))
+    return ESP_FAIL;
+  if (!use_card(request))
+    return ESP_OK;
+  const uint32_t from = millis();
+  struct Work {
+    Library library;
+    Size sizes[kMostPhotos];
+    int count = 0;
+  };
+  const std::unique_ptr<Work> work(new (std::nothrow) Work{library_for(current_settings())});
+  const bool read = work && read_paths(reinterpret_cast<const char *>(body.data()), body.size() - 1, work.get(), [](void *to, const char *path) {
+    Work &work = *static_cast<Work *>(to);
+    if (work.count == kMostPhotos || stopping || card::wanted())
+      return;
+    Size &size = work.sizes[work.count++];
+    if (!work.library.size_of(path, size))
+      size = {};
+  });
+  if (!read)
+    return refuse(request);
+  Serial.printf("sizes of %d photos for the phone, %u ms\n", work->count, unsigned(millis() - from));
+  Buffer<char> json;
+  return send(request, write_sizes(work->sizes, work->count, json), json); // fewer than asked if someone needs the card
+}
+
 // How one photo was adjusted. With a body, it changes.
 static esp_err_t adjust_photo(httpd_req_t *request) {
   const Query query(request);
@@ -544,12 +613,7 @@ static esp_err_t adjust_photo(httpd_req_t *request) {
       return refuse(request);
     if (!library.set_own(path, own))
       return send(request, "507 Insufficient Storage", "{}");
-    bool on_display;
-    {
-      std::lock_guard lock(guard);
-      on_display = !strcmp(path, known.paths.first) || !strcmp(path, known.paths.second);
-    }
-    if (on_display) {
+    if (on_display(path)) {
       internal::forget_look();
       post(Request::Changed);
     }
@@ -768,6 +832,8 @@ static constexpr Route kRoutes[] = {
     {HTTP_GET, "photos/own", false, nullptr, adjust_photo},
     {HTTP_PATCH, "photos/own", false, nullptr, adjust_photo},
     {HTTP_GET, "photos/example", false, nullptr, send_example},
+    {HTTP_POST, "photos/together", false, nullptr, join_photos},
+    {HTTP_POST, "photos/sizes", false, nullptr, send_sizes},
 };
 
 static esp_err_t serve(httpd_req_t *request) {

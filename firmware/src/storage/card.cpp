@@ -1,5 +1,6 @@
 #include "storage/card.h"
 #include "hardware.h"
+#include "storage/sectors.h"
 
 #if HAS_CARD
 #include <Arduino.h>
@@ -65,8 +66,10 @@ static State mount() {
   over_sdmmc = error == ESP_OK;
   if (error != ESP_OK && error != ESP_FAIL) // ESP_FAIL: the card answers, but its content cannot be read
     error = start_spi();
-  if (error == ESP_OK)
+  if (error == ESP_OK) {
+    sectors::attach(mounted);
     return State::Ready;
+  }
   mounted = nullptr;
   return error == ESP_FAIL ? State::Unreadable : State::Missing;
 }
@@ -92,6 +95,7 @@ void stop() {
   if (user != xTaskGetCurrentTaskHandle())
     return;
   esp_vfs_fat_sdcard_unmount(kFolder, mounted);
+  sectors::detach();
   mounted = nullptr;
   if (!over_sdmmc)
     spi_bus_free(kSpi);

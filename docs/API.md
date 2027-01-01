@@ -30,6 +30,8 @@ The frame cannot use https: anyone who can record the traffic of the same networ
 | `POST photos/delete` | `{"photos":["2025/sea.jpg"]}` | `{"failed":0}`: how many are still there. At most 16 KB |
 | `GET photos/thumbnail`, `GET photos/view` | | [A photo in small](#one-photo) |
 | `GET photos/own`, `PATCH photos/own` | Only the values to change | [What was adjusted](#one-photo) for that photo alone |
+| `POST photos/together` | `{"photos":["2025/sea.jpg","2026/Lake.jpg"]}` | From now on they share the screen, the first one above or on the left. With only one, that photo is on its own again. `409` = one of them is already prepared, or is not turned the other way from the frame |
+| `POST photos/sizes` | `{"photos":["2025/sea.jpg","x.jpg"]}` | `[[4000,3000],null]`: width and height as people see them. `null` = it cannot be opened. Up to 50 photos, and maybe fewer answers than questions |
 | `GET photos/example` | | A photo that the settings can change, [in small](#photos-for-the-preview) |
 | `GET folders` | | `["2025","2025/sea"]`: the folders of the card, at most 100. `503` = the frame is using the card, ask again in a while |
 | `GET details` | | [What helps](#details) whoever assists with the frame |
@@ -69,7 +71,7 @@ While it tries, the frame may not answer for a few seconds: the radio changes ch
  { "path": "IMG_4410.HEIC", "bytes": 2100000, "changed": 1798752554, "problem": "format" }]
 ```
 
-`path` starts from the main folder of the card and is the name of the photo in every other request. `changed` is the date of the file, in seconds. `problem` is there if the photo cannot be shown: `format`, `large`, `panel` (a `.pfr1` file for another display) or `damaged`, which is only known after trying to show it.
+`path` starts from the main folder of the card and is the name of the photo in every other request. `changed` is the date of the file, in seconds. `with` is the `path` of the photo that people put together with this one. `problem` is there if the photo cannot be shown: `format`, `large`, `panel` (a `.pfr1` file for another display) or `damaged`, which is only known after trying to show it.
 
 **Adding.** Send one file for each request, at most 4 MB: a JPEG, a PNG or a [`.pfr1`](PFR_FORMAT.md). The page sends JPEG files with the shortest side as long as the longest side of the display, and an EXIF block with only the date and a thumbnail of 160 pixels. The name is changed if the card does not accept it or if another photo already has it. Sending the same photo twice leaves only one.
 
@@ -81,7 +83,7 @@ With `?path=2025/sea.jpg`, percent-encoded, in all these requests.
 - **`photos/view`** is for the preview: a JPEG with the shortest side of 480 pixels, or the whole `.pfr1` file, always in version 2.
 - **`v=`** with the value of `changed` in both of them: the browser may keep the answer forever, and the address changes together with the file.
 - **Headers:** those of [the preview](#photos-for-the-preview), and `X-Photo-Drawn`: `date`, `name` or `date,name` if they are already written on the photo.
-- **`photos/own`** is `{"brightness":1.8,"contrast":1.4,"saturation":1.2,"fit":"crop"}`, only with the values that are different from the [settings](SETTINGS.md). `fit` is `pairs`, `crop` or `whole`. To go back to those of all the photos, send `null`. They do nothing on `.pfr1` files.
+- **`photos/own`** is `{"brightness":1.8,"contrast":1.4,"saturation":1.2,"dithering":"stucki","dithering_strength":0.8,"fit":"crop"}`, only with the values that are different from the [settings](SETTINGS.md). `fit` is `pairs`, `crop` or `whole`. `with` is there if the photo was put together with another one, and `"second":true` if the other one goes first: only `photos/together` changes them. To go back to those of all the photos, send `null`. They do nothing on `.pfr1` files.
 
 ## Details
 
@@ -110,7 +112,7 @@ To show the effect of a setting the page needs a photo that has not been convert
 | `turned=1` | Only the photos turned the other way from the frame |
 | `rough=1` | The thumbnail that phones write inside their photos: it takes less than a second. It may be empty. Without `rough` the frame reads the whole photo and makes a copy with the shortest side of 480 pixels: from 5 seconds for 12 megapixels to 10 seconds for 50 |
 
-The headers `X-Photo-Own` (the same as `photos/own`), `X-Photo-Name` (percent-encoded), `X-Photo-Taken`, `X-Photo-Shape` (width and height, upright) and `X-Photo-Id` describe the photo. The JPEG says how to turn it, and a thumbnail may have black bands around: the shape tells how much to cut.
+The headers `X-Photo-Path` and `X-Photo-Own` (the same as `photos/own`), both percent-encoded, `X-Photo-Name` (percent-encoded), `X-Photo-Taken`, `X-Photo-Shape` (width and height, upright) and `X-Photo-Id` describe the photo. The JPEG says how to turn it, and a thumbnail may have black bands around: the shape tells how much to cut.
 
 `404` = there are no others. `503` = something more urgent has interrupted it: ask again in a while. Whoever presses the button comes first, and then all the other requests.
 

@@ -81,7 +81,7 @@ Rules, checked in [`core/tests/test_settings.cpp`](../core/tests/test_settings.c
 
 - **A single value can be sent**, for example `{"frame": {"led": false}}`: the others stay as they are.
 - **A value that makes no sense is refused**, together with its name, and the current one stays. The good values next to it are used.
-- **Adjustments of a single photo** are not here: they are small files in the hidden folder `.photoframe` of the card, and stay with that photo.
+- **Adjustments of a single photo** are not here: they are small files in the hidden folder `.photoframe` of the card, and stay with that photo. So are the pairs chosen by people.
 - **Unknown names are ignored:** they may come from a newer version.
 - **If the power goes out while saving**, the previous settings remain.
 - **Missing or damaged file:** the frame starts from the default values.

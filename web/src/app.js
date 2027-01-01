@@ -1,7 +1,7 @@
 // The pages served by the frame. `api` is the only contact with it: api.js, or the pretend frame of fake.js in the draft.
 const $ = id => document.getElementById(id);
 const NAMES = { en: "English", it: "Italiano" };
-let S, locale, selecting = null, openRow = "", queue = [], setup = { step: 1 }, folder = null, most = 60;
+let S, locale, selecting = null, openRow = "", queue = [], setup = { step: 1 }, folder = null, side = "", most = 60;
 
 // --- Texts ---
 
@@ -74,12 +74,16 @@ const ADJUST = { brightness: [2.2, 2.2], contrast: [1.6, 2.2], saturation: [1.2,
 const toStep = (name, value) => Math.round(10 * Math.log(value / ADJUST[name][0]) / Math.log(ADJUST[name][1]));
 const fromStep = (name, step) => ADJUST[name][0] * ADJUST[name][1] ** (step / 10);
 
+// The one that people put together with this photo, if it is known.
+const companion = photo => photo?.adjust.with && (S.list?.includes(photo) ? S.list : S.photos).find(one => one.path === photo.adjust.with);
 function partsFor(photo) {
-  const fit = turned(photo) ? photo.adjust.fit || S.settings.photos.turned_other_way : "crop";
+  const joined = turned(photo) && companion(photo), together = joined && joined.source && turned(joined);
+  const fit = together ? "pairs" : turned(photo) ? photo.adjust.fit || S.settings.photos.turned_other_way : "crop";
   const part = one => ({ photo: one, pixels: pixelsOf(one), image: { ...S.settings.image, ...one.adjust }, fit: fit === "pairs" ? "whole" : fit });
+  if (together) return photo.adjust.second ? [part(joined), part(photo)] : [part(photo), part(joined)];
   if (fit !== "pairs") return [part(photo)];
   const index = S.photos.indexOf(photo);
-  const other = [...S.photos.slice(index + 1), ...S.photos.slice(0, Math.max(0, index))].find(one => one.id !== photo.id && turned(one) && (one.adjust.fit || "pairs") === "pairs");
+  const other = [...S.photos.slice(index + 1), ...S.photos.slice(0, Math.max(0, index))].find(one => one.id !== photo.id && turned(one) && !one.adjust.with && (one.adjust.fit || "pairs") === "pairs");
   return other ? [part(photo), part(other)] : [part(photo)];
 }
 
@@ -98,7 +102,7 @@ function preview() {
 // The next photo to ask for. null if those already here are enough.
 function another(other) {
   if (!S.looked.first) return { turned: false, n: 0 };
-  const side = S.settings.frame.orientation, enough = S.settings.photos.turned_other_way === "pairs" ? 2 : 1;
+  const side = S.settings.frame.orientation, enough = S.settings.photos.turned_other_way === "pairs" || currentPhoto()?.adjust.with ? 2 : 1;
   if (!other && !(currentPhoto() && turned(currentPhoto()))) return null;
   return S.looked[side] === "all" || S.photos.filter(turned).length >= enough ? null : { turned: true, n: S.looked[side] || 0 };
 }
@@ -110,7 +114,7 @@ function better(draw) {
 const drawn = () => show.page === "photo" ? opened : preview().draw;
 function missing() {
   if (show.page === "frame") return preview().missing;
-  if (show.page !== "photo" || !api.example || !opened?.ready || opened.prepared) return null;
+  if (show.page !== "photo" || !api.example || !opened?.ready || opened.prepared || companion(opened)) return null;
   const side = S.settings.frame.orientation, alone = turned(opened) && (opened.adjust.fit || S.settings.photos.turned_other_way) === "pairs" && partsFor(opened).length === 1;
   return alone && S.looked[side] !== "all" ? { turned: true, n: S.looked[side] || 0 } : better(opened);
 }
@@ -140,23 +144,33 @@ async function fetchPhotos() {
   if (show.page === "frame") $("frame").classList.remove("working");
 }
 
-// The photo of its own page: at first its thumbnail, then a better copy. The one before is forgotten, or they would fill the
-// memory of the phone.
+// The photo of its own page, and the one that people put together with it: at first the thumbnail, then a better copy. Those
+// before are forgotten, or they would fill the memory of the phone.
 let opened = null;
-async function openPhoto(photo) {
-  if (opened && opened !== photo) for (const key of ["source", "pixels", "rough", "known", "ready"]) delete opened[key];
+const loaded = new Set();
+function openPhoto(photo) {
   opened = photo;
-  if (photo.opening || photo.ready) return;
+  const needed = [photo, photo.known && companion(photo)].filter(Boolean);
+  for (const one of loaded) if (!needed.includes(one)) { for (const key of ["source", "pixels", "rough", "known", "ready"]) delete one[key]; loaded.delete(one); }
+  for (const one of needed) if (!one.opening && !one.ready && !one.problem) loadPhoto(one);
+}
+async function loadPhoto(photo) {
   photo.opening = true;
-  const still = () => opened === photo && show.page === "photo" && !photo.gone;
+  loaded.add(photo);
+  const still = () => (opened === photo || companion(opened) === photo) && ["photo", "pair"].includes(show.page) && !photo.gone;
   const take = async ({ file, shape }, rough) => {
     while (!Engine.wasm) await api.wait(200);
     const pixels = photo.prepared && (rough ? await blurred(file) : Engine.open(new Uint8Array(await file.arrayBuffer()))), source = !photo.prepared && await canvasOf(file, shape);
-    if (still()) { Object.assign(photo, photo.prepared ? { pixels } : { source, pixels: null }, { rough, ready: !rough }); show(!rough); }
+    if (still()) { Object.assign(photo, photo.prepared ? { pixels } : { source, pixels: null }, { rough, ready: !rough }); show(!rough, true); }
   };
   try {
+    if (!photo.thumb && !photo.asked) {
+      photo.asked = true;
+      const got = await api.thumbnail(photo).catch(() => { photo.asked = false; });
+      if (got) { square(photo); const { file, shape, ...about } = got; Object.assign(photo, about); fill(photo, { file, shape }); }
+    }
     if (photo.thumb) await take(photo.thumb, true);
-    if (!photo.prepared && still()) { photo.adjust = await api.own(photo); photo.known = true; if (still()) show(); }
+    if (!photo.prepared && still()) { photo.adjust = await api.own(photo); photo.with = photo.adjust.with; photo.known = true; if (still()) show(false, true); }
     const got = still() && await api.view(photo, still);
     if (got) {
       const { file, shape, ...about } = got;
@@ -165,7 +179,7 @@ async function openPhoto(photo) {
     } else if (still()) { photo.problem = "damaged"; }
   } catch { await api.wait(4000); } // and it tries again
   photo.opening = false;
-  if (still() && !photo.ready) show();
+  if (still() && !photo.ready) show(false, true);
 }
 // The thumbnail of a converted photo, as large as the display.
 async function blurred(file) {
@@ -224,7 +238,7 @@ function paint(photo, slowly) {
   if (!Engine.wasm) return;
   if (!ready && !photo?.source) photo = null; // it is arriving
   const parts = photo && !ready ? partsFor(photo) : [], shown = photo === S.shown ? S.photo : ready ? [photo] : parts.map(part => part.photo);
-  const key = JSON.stringify([w, ready && [photo.tag, photo.path, photo.rough, photo.drawn], parts.map(part => [part.photo.id, part.photo.rough, part.image, part.fit]), S.settings.on_photo, S.battery, S.problems, locale]);
+  const key = JSON.stringify([w, ready && [photo.tag, photo.path, photo.rough, photo.drawn], parts.map(part => [part.photo.id, part.photo.path, part.photo.rough, part.image, part.fit]), S.settings.on_photo, S.battery, S.problems, locale]);
   if (key === painted) return;
   painted = key;
   cancelAnimationFrame(dissolve);
@@ -305,10 +319,10 @@ function changesBar() {
   line(S.settings.change.by_itself && S.next_change ? t("saved.next", { time: clock(S.next_change) }) : t("saved.press"), link(t("saved.now"), () => redraw()));
 }
 // Something that is seen on the display has been saved.
-function saved() {
+function saved(text = t("saved.done")) {
   if (S.display !== "connect") pending = true;
   show();
-  if (S.display === "connect") say(t("saved.done"));
+  if (S.display === "connect") say(text);
 }
 
 async function save(patch, visible) {
@@ -326,12 +340,12 @@ function show(slowly, keepMessage) {
   let [name, argument] = location.hash.slice(1).split("/");
   const ready = S.mode === "ready";
   if (!ready) name = S.mode;
-  else if (!(S.pages.includes(name) || name === "skipped") && !(name === "photo" && photoAt(argument))) name = S.pages[0];
+  else if (!(S.pages.includes(name) || name === "skipped") && !(["photo", "pair"].includes(name) && photoAt(argument))) name = S.pages[0];
   document.documentElement.lang = locale;
   const view = { wall: "", photo: null, back: null, bar: () => bar(null) };
   const content = pages[name](argument, view);
   show.page = name;
-  const tab = { photo: "photos", skipped: "photos" }[name] || name;
+  const tab = { photo: "photos", pair: "photos", skipped: "photos" }[name] || name;
   document.title = ready ? `${t("nav." + tab)} – Photo Frame` : "Photo Frame";
   const walled = ready && S.pages.includes("frame");
   document.body.className = walled ? "walled" : ready ? "" : "alone";
@@ -367,7 +381,8 @@ function language(code) {
 
 // --- Photos ---
 
-// The square of a photo in the list. It stays the same when the page is drawn again, or it would blink.
+// A photo in the list, whole: one sees at once which way it is turned. It stays the same when the page is drawn again, or it
+// would blink.
 function square(photo) {
   if (!photo.img) {
     photo.img = h("img", { alt: "", draggable: "false" });
@@ -376,14 +391,15 @@ function square(photo) {
   }
   return photo.img;
 }
-// Black bands around a thumbnail stay out of the square.
+// It is as large as it can be, and black bands around a thumbnail are cut.
 function fill(photo, { file, shape }) {
   const { img } = photo;
   photo.thumb = { file, shape };
   img.onload = () => {
-    const w = img.naturalWidth, h = img.naturalHeight, ratio = shape ? shape[0] / shape[1] : w / h;
-    const scale = Math.min(w, h) / Math.min(w, h * ratio, h, w / ratio);
-    if (scale > 1.01) img.style.transform = `scale(${scale})`;
+    const ratio = shape ? shape[0] / shape[1] : img.naturalWidth / img.naturalHeight;
+    photo.wide ??= ratio > 1;
+    img.style.aspectRatio = ratio;
+    img.style[ratio > 1 ? "height" : "width"] = "auto";
   };
   img.src = URL.createObjectURL(file);
 }
@@ -428,6 +444,49 @@ async function canvasOf(file, shape) {
   source.getContext("2d", { willReadFrequently: true }).drawImage(image, (image.width - wide) / 2, (image.height - high) / 2, wide, high, 0, 0, source.width, source.height);
   return source;
 }
+// Which way the photos are turned: see api.remember(). todo: those on this page that are still unknown.
+let todo = [], measuring = false;
+async function measure() {
+  if (measuring || !todo.length || !api.sizes) return;
+  measuring = true;
+  try {
+    while (todo.length && S.mode === "ready") {
+      const some = todo.slice(0, 32);
+      (await api.sizes(some)).forEach((size, i) => { some[i].wide = size && size[0] > size[1]; });
+      show(false, true);
+    }
+    api.remember();
+  } catch { await api.wait(3000); }
+  measuring = false;
+}
+const isSide = (photo, side) => photo.wide != null && photo.wide === (side === "landscape");
+
+// From now on the two photos share the screen. Without the second, the first is on its own again.
+async function join(first, second) {
+  if (!await api.together(first, second).catch(() => false)) { say(t("saved.not")); return false; }
+  for (const photo of [first, second]) if (photo) for (const one of [photo, S.list.find(one => one.path === photo.with)]) if (one) {
+    delete one.with; delete one.adjust.with; delete one.adjust.second;
+  }
+  if (second) {
+    first.with = first.adjust.with = second.path;
+    second.with = second.adjust.with = first.path;
+    second.adjust.second = true;
+  }
+  if (api.example) Object.assign(S, { photos: [], looked: {} });
+  return true;
+}
+async function putTogether(first, second) {
+  const ready = [first, second].find(photo => photo.prepared), other = portrait() ? "landscape" : "portrait";
+  const why = ready ? t("pair.prepared", { name: ready.name }) : [first, second].some(photo => photo.wide != null && !isSide(photo, other)) && t("pair.only." + other);
+  if (why) return ask(t("pair.cannot"), why, t("ok"), "main", "");
+  if (!await join(first, second)) return;
+  selecting = null;
+  go("photo/" + encodeURIComponent(first.path));
+  await new Promise(done => addEventListener("hashchange", done, { once: true })); // it draws the page, and would hide the message
+  [first, second].some(isShown) ? saved(t("pair.joined")) : say(t("pair.joined"));
+}
+const isShown = photo => S.photo.some(one => one.path === photo.path);
+
 let listing = false;
 async function fetchList() {
   if (listing) return;
@@ -500,6 +559,13 @@ async function fetchDetails() {
   if (show.page === "info") show();
 }
 
+const tile = (photo, label, onclick, ...over) => h("button", {
+  type: "button", class: "tile", "aria-label": label + (photo.with ? ", " + t("pair.with", { name: nameAt(photo.with) }) : ""), "aria-pressed": selecting && String(selecting.has(photo)), "data-key": "photo" + photo.path, onclick,
+}, square(photo), photo.with && h("span", { class: "joined" }, drawing(portrait(), portrait() ? [[6, 6, 36, 29], [6, 39, 36, 29]] : [[6, 6, 29, 36], [39, 6, 29, 36]])), over);
+const nameAt = path => S.list.find(photo => photo.path === path)?.name || path;
+const dithering = name => name === "ordered" ? t("adjust.ordered") : name.replace(/(^|-)\w/g, letter => letter.toUpperCase());
+const strengthSlider = (value, onchange) => slider("strength", t("adjust.strength"), Math.round(value * 100) + "%", { min: 0, max: 100, step: 5, value: value * 100, class: "plain" }, (value, final) => { onchange(value / 100, final); return value + "%"; });
+
 const pages = {
   photos(_, view) {
     view.wall = "big";
@@ -523,18 +589,21 @@ const pages = {
     const count = {};
     for (const photo of good) count[place(photo)] = (count[place(photo)] || 0) + 1;
     if (!(folder in count)) folder = null;
-    const chosen = folder === null ? good : good.filter(photo => place(photo) === folder);
+    const here = folder === null ? good : good.filter(photo => place(photo) === folder);
+    const chosen = side ? here.filter(photo => isSide(photo, side)) : here;
+    todo = side ? here.filter(photo => photo.wide === undefined) : [];
+    measure();
 
     if (S.list && !S.list.length && !waiting.length && !missing) return [notices, h("h1", {}, t("photos.empty.title")), h("p", {}, t("photos.empty.what")), S.card.present && h("p", {}, t("photos.empty.card")), h("div", { class: "buttons" }, button(t("photos.add"), () => input.click(), "main wide")), input];
 
     view.bar = () => selecting
-      ? bar(h("div", {}, h("span", {}, selecting.size ? tn("photos.selected", selecting.size) : t("photos.select.hint")), link(t("cancel"), () => { selecting = null; show(); }),
-        selecting.size > 0 && button(t("delete"), async () => {
+      ? bar(h("div", { class: "choices" }, h("span", {}, selecting.size ? tn("photos.selected", selecting.size) : t("photos.select.hint")), link(t("cancel"), () => { selecting = null; show(); }),
+        selecting.size > 0 && h("div", { class: "buttons" }, selecting.size === 2 && button(t("pair.join"), () => putTogether(...selecting)), button(t("delete"), async () => {
           const photos = [...selecting];
           if (!await ask(tn("photos.delete", photos.length) + "?", t("photos.delete." + source), t("delete"))) return;
           selecting = null;
           await erase(photos);
-        }, "danger")))
+        }, "danger"))))
       : bar(!missing && !waiting.length && button(t("photos.add"), () => input.click(), "main wide", { disabled: full }), "add");
 
     return [
@@ -546,26 +615,30 @@ const pages = {
       !missing && h("div", { class: "heading" }, h("h2", {}, S.list ? tn("photos." + source, good.length) : t("photos.looking")), good.length > 0 && !waiting.length && !selecting && link(t("photos.select"), () => { selecting = new Set(); show(); })),
       !missing && source === "internal" && h("small", {}, full ? t("photos.room.none") : tn("photos.room", S.memory.room)),
       bad > 0 && !selecting && h("div", { class: "notice mild", style: "margin-top:14px" }, h("h2", {}, tn("photos.skipped", bad)), h("a", { href: "#skipped" }, t("photos.skipped.see"))),
-      !missing && Object.keys(count).length > 1 && picker("folder", t("frame.folder"), [["", `${t("frame.folder.all")} (${good.length})`], ...Object.keys(count).sort().map(name => ["/" + name, `${name || t("photos.no_folder")} (${count[name]})`])],
+      !missing && good.length > 1 && h("div", { class: "filters" }, Object.keys(count).length > 1 && picker("folder", t("frame.folder"), [["", `${t("photos.side.all")} (${good.length})`], ...Object.keys(count).sort().map(name => ["/" + name, `${name || t("photos.no_folder")} (${count[name]})`])],
         folder === null ? "" : "/" + folder, value => { folder = value ? value.slice(1) : null; most = 60; show(); }),
+        picker("side", t("photos.side"), ["", "portrait", "landscape"].map(one => [one, t("photos.side." + (one || "all"))]), side, value => { side = value; most = 60; show(); })),
+      !missing && todo.length > 0 && h("p", { class: "small" }, t("photos.measuring", { n: here.length - todo.length, total: here.length })),
+      !missing && side && !todo.length && !chosen.length && h("p", {}, t("photos.side.none")),
       !missing && h("div", { class: "grid" },
         waiting.slice(0, 30).map(item => h("div", { class: "tile waiting" }, item.photo && square(item.photo), item.progress !== null && h("div", { class: "progress" }, h("i", { style: `width:${item.progress * 100}%` })))),
-        chosen.slice(0, most).map(photo => h("button", {
-          type: "button", class: "tile", "aria-label": selecting ? photo.name : t("photos.open", { name: photo.name }), "aria-pressed": selecting && String(selecting.has(photo)), "data-key": "photo" + photo.path,
-          onclick: () => { if (!selecting) return go("photo/" + encodeURIComponent(photo.path)); selecting.has(photo) ? selecting.delete(photo) : selecting.add(photo); show(); },
-        }, square(photo), selecting ? h("span", { class: "mark" }) : S.photo.some(one => one.path === photo.path) && h("span", { class: "tag" }, t("photos.on_frame"))))),
+        chosen.slice(0, most).map(photo => tile(photo, selecting ? photo.name : t("photos.open", { name: photo.name }),
+          () => { if (!selecting) return go("photo/" + encodeURIComponent(photo.path)); selecting.has(photo) ? selecting.delete(photo) : selecting.add(photo); show(); },
+          selecting ? h("span", { class: "mark" }) : isShown(photo) && h("span", { class: "tag" }, t("photos.on_frame"))))),
       !missing && chosen.length > most && h("div", { id: "more" }),
       input,
     ];
   },
 
   photo(argument, view) {
-    const photo = photoAt(argument), shown = S.photo.some(one => one.path === photo.path);
+    const photo = photoAt(argument), shown = isShown(photo);
     if (api.view) openPhoto(photo); else opened = Object.assign(photo, { known: true, ready: true });
     Object.assign(view, { wall: "medium", photo, waiting: !photo.ready && !photo.problem, back: () => go("photos") });
     const change = (name, value) => { if (value == null) delete photo.adjust[name]; else photo.adjust[name] = value; };
     const keep = async () => { show(); await api.adjust(photo).catch(() => false) ? (shown ? saved() : say(t("saved"))) : say(t("saved.not")); };
     if (shown) view.bar = changesBar;
+    const image = { ...S.settings.image, ...photo.adjust }, other = companion(photo), sideways = photo.source && turned(photo);
+    const own = Object.keys(photo.adjust).filter(name => name !== "with" && name !== "second");
     return [
       h("h1", {}, photo.name), photo.taken && h("p", {}, day(photo.taken)),
       photo.problem && h("p", { class: "error" }, t("skipped.damaged")),
@@ -576,11 +649,33 @@ const pages = {
           photo.gone = true; go("photos"); await erase([photo]);
         })),
       photo.prepared ? h("p", { class: "small gap" }, t("photo.prepared")) : photo.known && [
+        sideways && other && [h("h2", { class: "gap" }, t("pair.with", { name: other.name })), h("p", { class: "small", style: "margin-top:4px" }, t("pair.with.what")),
+          h("div", { class: "buttons" }, button(t("pair.part"), async () => { if (await join(photo)) { show(true); say(t("pair.parted")); } }), h("a", { class: "button", href: "#photo/" + encodeURIComponent(other.path) }, t("photos.open", { name: other.name })))],
         h("h2", { class: "gap" }, t("photo.adjust")), h("p", { class: "small", style: "margin-top:4px" }, t("photo.adjust.what")),
-        photo.source && turned(photo) && picker("fit", t("photo.fit"), [["", t("photo.fit.default")], ...["pairs", "crop", "whole"].map(fit => [fit, t("frame.other." + fit)])], photo.adjust.fit || "", value => { change("fit", value || null); keep(); }),
-        sliders({ ...S.settings.image, ...photo.adjust }, (name, value, final) => { change(name, value); final ? keep() : paint(photo); }),
-        Object.keys(photo.adjust).length > 0 && link(t("adjust.reset"), () => { photo.adjust = {}; keep(); }),
+        sideways && !other && [picker("fit", t("photo.fit"), [["", t("photo.fit.default")], ...["pairs", "crop", "whole"].map(fit => [fit, t("frame.other." + fit)])], photo.adjust.fit || "", value => { change("fit", value || null); keep(); }),
+          (photo.adjust.fit || S.settings.photos.turned_other_way) === "pairs" && h("p", { class: "small", style: "margin:6px 0 0" }, t("pair.auto")),
+          h("div", { class: "buttons" }, h("a", { class: "button", href: "#pair/" + argument }, t("pair.choose")))],
+        sliders(image, (name, value, final) => { change(name, value); final ? keep() : paint(photo); }),
+        picker("dithering", t("adjust.dithering"), [["", `${t("photo.fit.default")} (${dithering(S.settings.image.dithering)})`], ...Engine.dithering.map(name => [name, dithering(name)])], photo.adjust.dithering || "", value => { change("dithering", value || null); keep(); }),
+        strengthSlider(image.dithering_strength, (value, final) => { change("dithering_strength", value); final ? keep() : paint(photo); }),
+        own.length > 0 && link(t("adjust.reset"), () => { own.forEach(name => delete photo.adjust[name]); keep(); }),
       ],
+    ];
+  },
+
+  // The other photo of a pair: only those that can share the screen with this one.
+  pair(argument, view) {
+    const photo = photoAt(argument), way = portrait() ? "landscape" : "portrait";
+    if (api.view) openPhoto(photo); else photo.ready = true;
+    Object.assign(view, { wall: "medium", photo, waiting: !photo.ready && !photo.problem, back: () => go("photo/" + argument) });
+    const others = (S.list || []).filter(one => one !== photo && !one.problem && !one.prepared), fitting = others.filter(one => isSide(one, way));
+    todo = others.filter(one => one.wide === undefined);
+    measure();
+    return [
+      h("h1", {}, t("pair.choose")), h("p", {}, t(portrait() ? "pair.below" : "pair.beside", { name: photo.name })),
+      todo.length > 0 ? h("p", { class: "small" }, t("photos.measuring", { n: others.length - todo.length, total: others.length })) : !fitting.length && h("p", {}, t("pair.none." + way)),
+      h("div", { class: "grid" }, fitting.slice(0, most).map(one => tile(one, one.name, () => putTogether(photo, one)))),
+      fitting.length > most && h("div", { id: "more" }),
     ];
   },
 
@@ -649,8 +744,8 @@ const pages = {
         h("small", {}, t("frame.colors.what")), S.prepared && h("small", {}, t("frame.colors.prepared")),
         sliders(image, (name, value, final) => { image[name] = value; final ? save({ image: { [name]: value } }, true) : paint(preview().draw); }),
         h("details", { open: openRow === "colors" && show.more, ontoggle: e => { show.more = e.target.open; } }, h("summary", field("more"), h("b", {}, t("adjust.more"))), h("div", {},
-          picker("dithering", t("adjust.dithering"), Engine.dithering.map(name => [name, name === "ordered" ? t("adjust.ordered") : name.replace(/(^|-)\w/g, letter => letter.toUpperCase())]), image.dithering, dithering => save({ image: { dithering } }, true)),
-          slider("strength", t("adjust.strength"), Math.round(image.dithering_strength * 100) + "%", { min: 0, max: 100, step: 5, value: image.dithering_strength * 100, class: "plain" }, (value, final) => { image.dithering_strength = value / 100; final ? save({ image: { dithering_strength: value / 100 } }, true) : paint(preview().draw); return value + "%"; }),
+          picker("dithering", t("adjust.dithering"), Engine.dithering.map(name => [name, dithering(name)]), image.dithering, dithering => save({ image: { dithering } }, true)),
+          strengthSlider(image.dithering_strength, (value, final) => { image.dithering_strength = value; final ? save({ image: { dithering_strength: value } }, true) : paint(preview().draw); }),
           toggle("real", image.colors === "real", t("adjust.real"), "", on => save({ image: { colors: on ? "real" : "pure" } }, true)))),
         !recommended && link(t("adjust.reset"), () => save({ image: { brightness: 2.2, contrast: 1.6, saturation: 1.2, dithering: "floyd-steinberg", dithering_strength: 1, colors: "pure" } }, true))),
       row("more", t("frame.more"), t(frame.led ? "frame.more.summary" : "frame.more.summary_off"),

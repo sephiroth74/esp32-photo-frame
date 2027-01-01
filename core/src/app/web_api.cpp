@@ -181,12 +181,17 @@ void PhotoListWriter::put(const char *text, size_t length) {
 
 void PhotoListWriter::add(const ListedPhoto &photo) {
   const auto put = [this](const char *text) { this->put(text, std::strlen(text)); };
+  const auto put_path = [&](const char *path) {
+    for (const char *c = path; *c; c++) { // control characters cannot be there
+      if (*c == '"' || *c == '\\')
+        this->put("\\", 1);
+      this->put(c, 1);
+    }
+  };
   put(length_ ? ",\n{\"path\":\"" : "[{\"path\":\"");
-  for (const char *c = photo.path; *c; c++) { // control characters cannot be there
-    if (*c == '"' || *c == '\\')
-      this->put("\\", 1);
-    this->put(c, 1);
-  }
+  put_path(photo.path);
+  if (*photo.with)
+    put("\",\"with\":\""), put_path(photo.with);
   char rest[80];
   const char *problem = photo.status == Status::Ok                                                    ? nullptr
                         : photo.status == Status::UnsupportedPhoto                                   ? "format"
@@ -223,6 +228,15 @@ OwnResult read_own(const char *json, size_t length, PhotoOwn &own) {
   number("brightness", own.brightness, 0.2f, 5); // as in settings.cpp
   number("contrast", own.contrast, 0.2f, 5);
   number("saturation", own.saturation, 0, 3);
+  number("dithering_strength", own.strength, 0, 1);
+  if (const JsonVariantConst dithering = document["dithering"]; dithering.isNull()) {
+    if (!dithering.isUnbound())
+      own.dither = PhotoOwn::kSameDither;
+  } else if (Dither method; dithering.is<const char *>() && parse_dither(dithering.as<const char *>(), method)) {
+    own.dither = int(method);
+  } else {
+    result.ok = false;
+  }
   if (const JsonVariantConst fit = document["fit"]; !fit.isUnbound()) {
     const char *name = fit.isNull() ? "" : (fit.is<const char *>() ? fit.as<const char *>() : "?");
     bool found = false;
@@ -244,8 +258,15 @@ bool write_own(const PhotoOwn &own, Buffer<char> &json) {
   number("brightness", own.brightness);
   number("contrast", own.contrast);
   number("saturation", own.saturation);
+  if (own.dither >= 0)
+    document["dithering"] = to_string(Dither(own.dither));
+  number("dithering_strength", own.strength);
   if (own.fit != PhotoOwn::Fit::Same)
     document["fit"] = kFits[int(own.fit)];
+  if (*own.with)
+    document["with"] = own.with;
+  if (own.second)
+    document["second"] = true;
   return write_json(document, json);
 }
 
@@ -287,6 +308,21 @@ bool write_networks(const FoundNetwork *networks, int count, Buffer<char> &json)
 bool write_text(const char *name, const char *value, Buffer<char> &json) {
   JsonDocument document;
   document[name] = value;
+  return write_json(document, json);
+}
+
+bool write_sizes(const Size *sizes, int count, Buffer<char> &json) {
+  JsonDocument document;
+  const JsonArray list = document.to<JsonArray>();
+  for (int i = 0; i < count; i++) {
+    if (sizes[i] == Size{}) {
+      list.add(nullptr);
+      continue;
+    }
+    const JsonArray size = list.add<JsonArray>();
+    size.add(sizes[i].w);
+    size.add(sizes[i].h);
+  }
   return write_json(document, json);
 }
 

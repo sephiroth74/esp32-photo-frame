@@ -235,6 +235,17 @@ static void test_photos() {
   for (const char *bad : {"{\"brightness\":50}", "{\"contrast\":\"high\"}", "{\"fit\":\"round\"}", "{\"fit\":3}"})
     CHECK(read(bad).readable && !read(bad).ok && own == PhotoOwn{});
   CHECK(!read("[1]").readable && !read("").readable && !read("{\"fit\"").readable);
+  CHECK(read("{\"dithering\":\"stucki\",\"dithering_strength\":0.7,\"with\":\"x.jpg\",\"second\":true}").ok);
+  CHECK(own.dither == int(Dither::Stucki) && own.strength == 0.7f && !*own.with && !own.second);
+  std::strcpy(own.with, "sea/b.jpg"), own.second = true;
+  CHECK(write_own(own, json) &&
+        !std::strcmp(json.data(), "{\"dithering\":\"stucki\",\"dithering_strength\":0.7,\"with\":\"sea/b.jpg\",\"second\":true}"));
+  for (const char *bad : {"{\"dithering\":\"round\"}", "{\"dithering\":2}", "{\"dithering_strength\":1.5}"})
+    CHECK(!read(bad).ok && own.dither == int(Dither::Stucki) && own.strength == 0.7f);
+  CHECK(read("{\"dithering\":null,\"dithering_strength\":null}").ok && own.dither == PhotoOwn::kSameDither && own.strength == PhotoOwn::kSame);
+
+  const Size sizes[] = {{4000, 3000}, {}, {480, 800}};
+  CHECK(write_sizes(sizes, 3, json) && !std::strcmp(json.data(), "[[4000,3000],null,[480,800]]"));
 
   std::string paths;
   const auto use = [](void *to, const char *path) { *static_cast<std::string *>(to) += std::string(path) + "|"; };

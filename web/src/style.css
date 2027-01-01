@@ -106,6 +106,9 @@ body.alone #top, body.desk #top { position: absolute; }
 #bar > div { display: flex; align-items: center; gap: 14px; padding: 12px var(--side); background: var(--ink); color: var(--paper); }
 #bar > div > span { flex: 1; }
 #bar .link { color: var(--paper); white-space: nowrap; }
+#bar .choices { flex-wrap: wrap; }
+#bar .buttons { width: 100%; margin: 0; flex-wrap: nowrap; }
+#bar .buttons .button { flex: 1; }
 #bar.add { padding: 10px var(--side); background: linear-gradient(transparent, var(--paper) 40%); }
 
 /* Notices: something needs fixing */
@@ -123,10 +126,13 @@ body.alone #top, body.desk #top { position: absolute; }
 .heading { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
 .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin: 12px calc(4px - var(--side)) 0; }
 .tile { position: relative; aspect-ratio: 1; overflow: hidden; background: var(--soft); }
-.tile img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.tile img { position: absolute; inset: 0; margin: auto; width: 100%; height: 100%; object-fit: cover; }
 .tile img:not([src]) { visibility: hidden; }
 .tile .unseen { position: absolute; inset: 0; padding: 8px; overflow: hidden; overflow-wrap: anywhere; font-size: 13px; text-align: left; }
-.heading + .field { margin-top: 10px; }
+.filters { display: flex; gap: 14px; margin-top: 10px; }
+.filters .field { flex: 1; min-width: 0; margin: 0; }
+.tile .joined { position: absolute; top: 6px; left: 6px; line-height: 0; }
+.tile .joined svg { width: 24px; height: 24px; }
 .tile:focus-visible { outline-offset: -5px; outline-color: var(--paper); box-shadow: inset 0 0 0 9px var(--blue); }
 .tile .tag { position: absolute; inset: auto 0 0; padding: 3px 8px; font-size: 13px; font-weight: 700; text-align: left; color: var(--ink); background: var(--paper); }
 .tile .mark { position: absolute; top: 8px; right: 8px; width: 28px; height: 28px; border: 2px solid var(--ink); border-radius: 50%; background: var(--paper); }

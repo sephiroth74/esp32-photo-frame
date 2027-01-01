@@ -85,6 +85,7 @@ const Fake = (() => {
     },
     async show(photo) { state.current = photo.id; await this.refresh(); },
     async adjust() { return true; },
+    async together() { await wait(300); return true; },
     async erase(photos) {
       await wait(500);
       for (const list of ["photos", "skipped"]) state[list] = state[list].filter(photo => !photos.includes(photo));
@@ -94,7 +95,7 @@ const Fake = (() => {
     async upload(photo, progress) {
       for (let i = 1; i <= 12; i++) { await wait(90); progress(i / 12); }
       if (Fake.gone) throw "gone";
-      Object.assign(photo, { id: Math.max(0, ...Scenes.map(s => s.id), ...state.photos.map(s => s.id)) + 1, path: "Photo Frame/" + photo.file, pixels: null });
+      Object.assign(photo, { id: Math.max(0, ...Scenes.map(s => s.id), ...state.photos.map(s => s.id)) + 1, path: "Photo Frame/" + photo.file, pixels: null, wide: photo.source.width > photo.source.height });
       state.photos = [photo, ...state.photos];
       state.memory.room--;
       return "";

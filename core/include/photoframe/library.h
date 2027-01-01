@@ -40,13 +40,23 @@ struct PhotoPaths {
   bool operator==(const PhotoPaths &o) const { return !std::strcmp(first, o.first) && !std::strcmp(second, o.second); }
 };
 
-// What people adjusted for one photo. kSame and Same: like all the others.
+// What people adjusted for one photo. kSame, Same and kSameDither: like all the others.
 struct PhotoOwn {
   enum class Fit : uint8_t { Same, Pairs, Crop, Whole };
   static constexpr float kSame = -1;
+  static constexpr int kSameDither = -1;
   float brightness = kSame, contrast = kSame, saturation = kSame;
   Fit fit = Fit::Same;
-  bool operator==(const PhotoOwn &) const = default;
+  float strength = kSame;
+  int dither = kSameDither; // or a Dither
+  // The photo that people want on the screen together with this one, whatever fit says. second: the other one goes first. Only
+  // Library::join() changes them.
+  char with[PhotoPosition::kMostPath] = "";
+  bool second = false;
+  bool operator==(const PhotoOwn &o) const {
+    return brightness == o.brightness && contrast == o.contrast && saturation == o.saturation && fit == o.fit && strength == o.strength &&
+           dither == o.dither && !std::strcmp(with, o.with) && second == o.second;
+  }
 };
 
 struct ListedPhoto {
@@ -54,6 +64,7 @@ struct ListedPhoto {
   size_t bytes;
   int64_t changed; // date of the file, in seconds
   Status status;   // why it cannot be shown, as far as is known
+  const char *with = ""; // people put these two together
 };
 
 class Library {
@@ -93,7 +104,7 @@ public:
     bool saved = false;     // a new copy was written
     bool pair = false;      // there are two photos
     PhotoLabels labels;     // in a pair, also of the other one
-    char partner[PhotoPosition::kMostPath] = ""; // the path of the other one
+    PhotoPaths paths;       // the same. The first one may not be the one at the position: see join()
   };
 
   explicit Library(const Config &config) : config_(config) {}
@@ -120,6 +131,12 @@ public:
   bool erase(const char *path) const;
   PhotoOwn own(const char *path) const;
   bool set_own(const char *path, const PhotoOwn &own) const;
+  // From now on these two share the screen, first above or on the left, when it is the turn of first. It lasts as long as both
+  // are there and are turned the other way from the frame. Each of them leaves the one it was with: if second is empty, this is
+  // all. BadArgument if they cannot share the screen.
+  Status join(const char *first, const char *second) const;
+  // Width and height, as people see it.
+  bool size_of(const char *path, Size &size) const;
   // Paths that arrive from outside must not lead to other files.
   static bool valid(const char *path);
 
@@ -139,6 +156,12 @@ private:
   struct Way {
     RenderOptions options;
     bool pairs;
+    bool joined; // maybe: see chosen_with()
+  };
+  // The photo that shares the screen with another one because people want it.
+  struct Companion {
+    bool found = false, second = false; // second: of the two, the other one goes first
+    char path[PhotoPosition::kMostPath] = "";
   };
 
   bool is_example(const char *path, bool only_turned, PhotoLabel &label) const;
@@ -154,12 +177,25 @@ private:
     int from = 0, to = 0;
   };
   int find(uint64_t name, int from) const;
-  Status open(PhotoPosition &position, Others others, Frame &frame);
-  bool open_pair(FileReader &file, uint64_t name, uint32_t origin, const RenderOptions &options, Others others, Frame &frame, uint64_t &partner, Status &status);
+  Status open(PhotoPosition &position, const Companion &companion, Others others, Frame &frame);
+  // The one of a pair that is being opened.
+  struct First {
+    FileReader &file;
+    uint64_t name;
+    uint32_t origin;
+    const RenderOptions &options;
+  };
+  enum class Tried : uint8_t { Done, Unsuitable, Failed };
+  bool open_pair(First &first, Others others, Frame &frame, uint64_t &partner, Status &status);
+  Tried open_with(First &first, const char *path, Frame &frame, Status &status);
+  bool chosen_with(const char *path, PhotoOwn &own) const;
+  void look_for(const char *path, Companion &companion) const;
+  bool shares(const char *path) const;
+  bool leave(const char *path) const;
   Way way_for(uint64_t name) const;
   PhotoOwn read_own(uint64_t name) const;
   void list_one(const char *path, const char *full, size_t bytes, int64_t changed) const;
-  void list_failures();
+  void list_notes();
   void forget(uint64_t name) const;
   bool too_large(const Reader &file, const PhotoInfo &info) const;
   bool turned(const PhotoInfo &info) const;
@@ -182,7 +218,8 @@ private:
   void (*listing_)(void *to, const ListedPhoto &photo) = nullptr; // instead of looking for the next one
   void *listing_to_ = nullptr;
   Buffer<uint64_t> failures_; // photos that could not be opened the last time
-  size_t failure_count_ = 0;
+  Buffer<uint64_t> joined_;   // photos that people put together with another one
+  size_t failure_count_ = 0, joined_count_ = 0;
   int found_count_ = 0;
   size_t photos_ = 0, others_ = 0; // others: files that no version of the frame can show, like HEIC
   Buffer<Copy> copies_;

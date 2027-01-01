@@ -531,8 +531,7 @@ static bool open_photo(Which which, Opened &photo, Problem &problem) {
                   unsigned(millis() - from));
     if (result != Library::Result::Failed) {
       reached = attempt.position;
-      strlcpy(photo.paths.first, attempt.position.path, sizeof(photo.paths.first));
-      strlcpy(photo.paths.second, outcome.partner, sizeof(photo.paths.second));
+      photo.paths = outcome.paths;
       photo.labels = outcome.labels;
       problem = result == Library::Result::NoneReadable ? Problem::PhotosUnreadable : Problem::None;
       return result == Library::Result::Shown;

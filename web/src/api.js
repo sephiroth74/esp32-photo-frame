@@ -74,7 +74,8 @@ const api = {
     for (;;) {
       const photo = await this.send("GET", `photos/example?turned=${+turned}&n=${n}&rough=${+rough}`, null, 120, async answer => {
         if (!answer.ok) return answer.status === 503 ? "busy" : null;
-        return { ...await this.about(answer), adjust: JSON.parse(answer.headers.get("X-Photo-Own") || "{}"), rough };
+        const read = name => decodeURIComponent(answer.headers.get("X-Photo-" + name) || "");
+        return { ...await this.about(answer), path: read("Path"), adjust: JSON.parse(read("Own") || "{}"), rough };
       });
       if (photo === "busy") await this.wait(2000); // the frame is using the card
       else if (photo?.file.size === 0) rough = false; // it has no thumbnail
@@ -100,9 +101,34 @@ const api = {
       // The name is the one that the frame would write. The old app added a code to those of its files.
       const name = path => { const file = path.slice(path.lastIndexOf("/") + 1); return file.replace(/\.\w+$/, "").replace(/\.pfr1$/i.test(file) ? /_(?=\d*[a-f])[\da-f]{8}$/ : "", ""); };
       const known = new Map((this.state.list || []).map(photo => [photo.path, photo])); // with their thumbnails
+      let wide = {};
+      try { wide = JSON.parse(localStorage.wide || "{}"); } catch {}
       this.state.list = list.sort((a, b) => b.changed - a.changed || a.path.localeCompare(b.path))
-        .map(photo => known.get(photo.path)?.changed === photo.changed ? known.get(photo.path) : { ...photo, name: name(photo.path), prepared: /\.pfr1$/i.test(photo.path), adjust: {} });
+        .map(photo => known.get(photo.path)?.changed === photo.changed ? Object.assign(known.get(photo.path), { with: photo.with })
+          : { ...photo, name: name(photo.path), prepared: /\.pfr1$/i.test(photo.path), adjust: {}, wide: wide[photo.path + "|" + photo.changed] });
       return;
+    }
+  },
+  // Width and height of some photos, in the same order: maybe not all of them. null = it cannot be opened.
+  async sizes(photos) {
+    for (;;) {
+      const { status, list } = await this.call("POST", "photos/sizes", { photos: photos.map(photo => photo.path) }, 60);
+      if (status === 200 && list.length) return list;
+      if (status !== 200 && status !== 503) throw "missing";
+      await this.wait(1500);
+    }
+  },
+  // The frame has to open the photos to know which ones are wider than they are high: the phone asks only once.
+  remember() {
+    const wide = (this.state.list || []).filter(photo => photo.wide !== undefined).map(photo => [photo.path + "|" + photo.changed, photo.wide]);
+    try { localStorage.wide = JSON.stringify(Object.fromEntries(wide)); } catch {}
+  },
+  // From now on they share the screen, the first one above or on the left. Without the second, the first is on its own again.
+  async together(first, second) {
+    for (;;) {
+      const { status } = await this.call("POST", "photos/together", { photos: [first, second].filter(Boolean).map(photo => photo.path) }, 100);
+      if (status !== 503) return status === 200;
+      await this.wait(1500);
     }
   },
   async about(answer) {
@@ -133,7 +159,7 @@ const api = {
     }
   },
   async adjust(photo) {
-    const values = Object.fromEntries(["brightness", "contrast", "saturation", "fit"].map(name => [name, photo.adjust[name] ?? null]));
+    const values = Object.fromEntries(["brightness", "contrast", "saturation", "dithering", "dithering_strength", "fit"].map(name => [name, photo.adjust[name] ?? null]));
     return (await this.call("PATCH", "photos/own?path=" + encodeURIComponent(photo.path), values, 100)).status === 200;
   },
 
@@ -169,7 +195,7 @@ const api = {
         const { status, responseText } = await once().catch(() => ({ status: 0 }));
         if (status === 200) {
           const { path } = JSON.parse(responseText), { list } = this.state;
-          const added = { path, name: photo.name, taken: photo.taken, bytes: photo.body.size, changed: Math.floor(Date.now() / 1000), prepared: !!photo.prepared, adjust: {}, thumb: { file: photo.small } };
+          const added = { path, name: photo.name, taken: photo.taken, bytes: photo.body.size, changed: Math.floor(Date.now() / 1000), prepared: !!photo.prepared, adjust: {}, wide: photo.source.width > photo.source.height, thumb: { file: photo.small } };
           this.state.list = [added, ...(list || []).filter(one => one.path !== path)];
           return "";
         }

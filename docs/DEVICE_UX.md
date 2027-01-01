@@ -164,6 +164,8 @@ With a 4:3 photo on the 7.3" panel, cropping removes about 55% of the image, the
 
 **How pairs are made:** when it is the turn of a photo turned the other way, the next one like it, in the same order, comes with it: the first above and the other below, or on the left and on the right if the frame is landscape. When the turn of the other one comes, it is skipped, because it has already been shown. The photo stays alone, and whole, if there is no other among the 32 that follow, or if the three tried cannot be opened.
 
+**Pairs chosen by people:** on the [Photos page](WEB_UX.md#photos) two photos can be put together. They are then always shown together, when it is the turn of the first one chosen, whatever the setting says. The automatic pairs leave them alone. If one of them is deleted, or the frame is turned, each goes back to being a photo like the others.
+
 **Settings that change this screen**, all from the phone or the apps. [Names and limits](SETTINGS.md):
 
 | Setting | Default | Alternatives |

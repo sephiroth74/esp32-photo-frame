@@ -89,7 +89,8 @@ private:
   bool full_ = false;
 };
 
-// What people adjusted for one photo. Only the values that are there change; null = like all the others.
+// What people adjusted for one photo. Only the values that are there change; null = like all the others. The photo it was put
+// together with is only written.
 struct OwnResult {
   bool readable = false;
   bool ok = false; // and every value is possible
@@ -100,6 +101,7 @@ bool write_own(const PhotoOwn &own, Buffer<char> &json);
 bool read_paths(const char *json, size_t length, void *to, void (*use)(void *to, const char *path));
 
 bool write_text(const char *name, const char *value, Buffer<char> &json); // {"path":"2025/sea.jpg"}
+bool write_sizes(const Size *sizes, int count, Buffer<char> &json); // [[4000,3000],null]; null = it cannot be opened
 bool write_folders(const FolderName *names, int count, Buffer<char> &json);
 
 enum class Joining : uint8_t { No, Trying, Joined, WrongPassword, TooFar, Failed };

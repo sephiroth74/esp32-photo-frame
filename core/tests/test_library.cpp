@@ -693,7 +693,7 @@ static void test_managing() {
     PhotoPosition at;
     Library library(p);
     for (int i = 0; i < 3 && library.next(at, frame) == Result::Shown && at.round == 0; i++)
-      shown += std::string(at.path, 1) + (library.outcome().pair ? "+" + std::string(library.outcome().partner, 1) : "") + " ";
+      shown += std::string(at.path, 1) + (library.outcome().pair ? "+" + std::string(library.outcome().paths.second, 1) : "") + " ";
     return shown;
   };
   CHECK(pairs() == "1+2 3 ");
@@ -705,6 +705,159 @@ static void test_managing() {
   CHECK(Library(p).set_own("2.jpg", {}) && Library(p).set_own("2.jpg", {PhotoOwn::kSame, PhotoOwn::kSame, PhotoOwn::kSame, PhotoOwn::Fit::Pairs}));
   CHECK(Library(p).set_own("3.jpg", {PhotoOwn::kSame, PhotoOwn::kSame, PhotoOwn::kSame, PhotoOwn::Fit::Pairs}));
   CHECK_MSG(pairs() == "1 2+3 ", "%s", pairs().c_str());
+}
+
+// Two photos that people put together.
+static void test_together() {
+  Folder folder;
+  for (int i = 1; i <= 6; i++) // the third is turned like the frame
+    folder.write(std::to_string(i) + ".jpg", i == 3 ? header(300, 400, kGreen) : header(400, 300, i == 5 ? kBlue : i == 2 ? kYellow : kRed));
+  folder.write("7.pfr1", {1, 2, 3});
+  Library::Config c = pairs_config(folder);
+  Frame frame;
+  const auto round = [&] {
+    std::string shown;
+    PhotoPosition at;
+    Library library(c);
+    for (int i = 0; i < 8 && library.next(at, frame) == Result::Shown && at.round == 0; i++) {
+      const PhotoPaths &paths = library.outcome().paths;
+      CHECK(!std::strcmp(paths.first, at.path) && library.outcome().pair == (*paths.second != 0));
+      shown += std::string(paths.first, 1) + (*paths.second ? "+" + std::string(paths.second, 1) : "") + " ";
+    }
+    return shown;
+  };
+  const auto shows = [&](const char *expected) {
+    for (int i = 0; i < 2; i++) { // the second time from the copies
+      const std::string shown = round();
+      CHECK_MSG(shown == expected, "%s instead of %s", shown.c_str(), expected);
+    }
+  };
+  const Library library(c);
+  shows("1+2 3 4+5 6 ");
+  CHECK(library.join("2.jpg", "5.jpg") == Status::Ok);
+  shows("1+4 2+5 3 6 ");
+  CHECK(!std::strcmp(library.own("2.jpg").with, "5.jpg") && !library.own("2.jpg").second);
+  CHECK(!std::strcmp(library.own("5.jpg").with, "2.jpg") && library.own("5.jpg").second);
+  Library lister(c);
+  std::map<std::string, std::string> with;
+  CHECK(lister.list(&with, [](void *to, const ListedPhoto &photo) { (*static_cast<std::map<std::string, std::string> *>(to))[photo.path] = photo.with; }));
+  CHECK(with.size() == 7 && with["2.jpg"] == "5.jpg" && with["5.jpg"] == "2.jpg" && with["1.jpg"].empty());
+
+  // Either of them opens the pair, always in the same order.
+  for (const char *name : {"2.jpg", "5.jpg"}) {
+    PhotoPosition at;
+    std::strcpy(at.path, name);
+    Library one(c);
+    CHECK(one.load(at, frame) == Status::Ok && !std::strcmp(at.path, name) && at.partner == 0 && one.outcome().known);
+    CHECK(!std::strcmp(one.outcome().paths.first, "2.jpg") && !std::strcmp(one.outcome().paths.second, "5.jpg"));
+    CHECK(ink_at(frame, c, 240, 100) == kYellow && ink_at(frame, c, 240, 700) == kBlue);
+    char path[PhotoPosition::kMostPath];
+    PhotoLabel label;
+    CHECK(one.example(at, true, 1, path, label) && !std::strcmp(path, name[0] == '2' ? "5.jpg" : "2.jpg")); // the preview needs it
+  }
+
+  // The second one may come first in the order, and the way to fill the screen does not matter.
+  CHECK(library.join("5.jpg", "1.jpg") == Status::Ok && !*library.own("2.jpg").with);
+  shows("2+4 3 5+1 6 ");
+  PhotoOwn own = library.own("1.jpg");
+  own.fit = PhotoOwn::Fit::Crop, own.dither = int(Dither::Stucki), own.strength = .5f;
+  CHECK(library.set_own("1.jpg", own) && library.own("1.jpg") == own && !std::strcmp(own.with, "5.jpg"));
+  shows("2+4 3 5+1 6 ");
+  c.pairs = false;
+  shows("2 3 4 5+1 6 ");
+  c.pairs = true;
+
+  // On a landscape frame they are as large as the screen.
+  const Library::Config portrait = c;
+  c = pairs_config(folder, false);
+  shows("1 2 3 4 5 6 ");
+  c = portrait;
+
+  // One that cannot be used any more leaves the other one free. So does another photo with the same name.
+  const std::vector<uint8_t> red = header(400, 300, kRed);
+  // Cropped, the first photo is then alone.
+  folder.write("5.jpg", header(400, 300, 100), 1700000100);
+  CHECK(round() == "2+4 3 6 "); // it is found out now
+  shows("1 2+4 3 6 ");
+  folder.write("5.jpg", header(300, 400, kRed), 1700000200);
+  shows("1 2+4 3 5 6 ");
+  CHECK(library.erase("5.jpg") && !*library.own("1.jpg").with && library.own("1.jpg").dither == int(Dither::Stucki));
+  folder.write("5.jpg", red, 1700000300);
+  CHECK(!*library.own("1.jpg").with && !*library.own("5.jpg").with);
+  CHECK(library.set_own("1.jpg", {}));
+  shows("1+2 3 4+5 6 ");
+
+  // Put together, then apart.
+  CHECK(library.join("1.jpg", "6.jpg") == Status::Ok && library.join("6.jpg", "") == Status::Ok && folder.copies(".own").empty());
+  CHECK(library.join("1.jpg", "") == Status::Ok); // it was alone
+  shows("1+2 3 4+5 6 ");
+  for (const char *wrong : {"1.jpg", "3.jpg", "7.pfr1", "8.jpg", "../2.jpg"})
+    CHECK(library.join("1.jpg", wrong) == Status::BadArgument);
+  CHECK(library.join("3.jpg", "1.jpg") == Status::BadArgument && library.join("../2.jpg", "") == Status::BadArgument);
+  CHECK(folder.copies(".own").empty());
+
+  // With only some of the photos, a pair needs both.
+  folder.write("sea/a.jpg", red), folder.write("sea/b.jpg", red), folder.write("sea/c.jpg", red);
+  CHECK(library.join("sea/a.jpg", "sea/c.jpg") == Status::Ok && library.join("sea/b.jpg", "1.jpg") == Status::Ok);
+  c.inside = "sea";
+  Library inside(c);
+  std::string shown;
+  for (PhotoPosition at; inside.next(at, frame) == Result::Shown && at.round == 0;)
+    shown += std::string(inside.outcome().paths.first) + "+" + inside.outcome().paths.second + " ";
+  CHECK_MSG(shown == "sea/a.jpg+sea/c.jpg sea/b.jpg+ ", "%s", shown.c_str());
+
+  // Only these two: the turn never ends up on nothing.
+  Folder two;
+  two.write("1.jpg", red), two.write("2.jpg", red);
+  c = pairs_config(two);
+  Library only(c);
+  CHECK(only.join("2.jpg", "1.jpg") == Status::Ok);
+  PhotoPosition at;
+  for (int i = 0; i < 4; i++)
+    CHECK(only.next(at, frame) == Result::Shown && only.outcome().pair && !std::strcmp(at.path, "2.jpg") && at.round == uint32_t(i));
+
+  // Many rounds at random: every photo once, and these two always together.
+  c = pairs_config(folder);
+  c.order = PhotoOrder::Random;
+  CHECK(Library(c).join("4.jpg", "2.jpg") == Status::Ok && folder.copies(".own").size() == 6);
+  Library random(c);
+  PhotoPosition turn;
+  std::map<uint32_t, std::multiset<std::string>> rounds;
+  for (int i = 0; i < 60; i++) {
+    if (random.next(turn, frame) != Result::Shown)
+      break;
+    const PhotoPaths &paths = random.outcome().paths;
+    for (const char *path : {paths.first, paths.second})
+      if (*path)
+        rounds[turn.round].insert(path);
+    CHECK(std::strcmp(paths.first, "2.jpg") && (std::strcmp(paths.first, "4.jpg") != 0) == (std::strcmp(paths.second, "2.jpg") != 0));
+  }
+  CHECK(rounds.size() > 5);
+  for (const auto &[number, photos] : rounds)
+    for (const std::string &photo : photos)
+      CHECK_MSG(photos.count(photo) == 1, "%s twice in round %u", photo.c_str(), unsigned(number));
+
+  // Files of the first version, without dithering and without the other photo.
+  const std::string note = two.path(".photoframe/") + [] {
+    char name[40];
+    const uint64_t number = Library::fingerprint("1.jpg");
+    std::snprintf(name, sizeof(name), "%x/%08x%08x.own", unsigned(number >> 60), unsigned(number >> 32), unsigned(number));
+    return std::string(name);
+  }();
+  const float values[] = {3, -1, .5f};
+  std::vector<uint8_t> old = {1, 2};
+  old.insert(old.end(), reinterpret_cast<const uint8_t *>(values), reinterpret_cast<const uint8_t *>(values) + sizeof(values));
+  FILE *file = std::fopen(note.c_str(), "wb");
+  CHECK(file && std::fwrite(old.data(), 1, old.size(), file) == old.size() && std::fclose(file) == 0);
+  CHECK(only.own("1.jpg") == (PhotoOwn{3, PhotoOwn::kSame, .5f, PhotoOwn::Fit::Crop}));
+
+  Size size;
+  CHECK(library.size_of("3.jpg", size) && size == Size({300, 400}) && !library.size_of("7.pfr1", size) && !library.size_of("9.jpg", size));
+  Frame ready;
+  Buffer<uint8_t> converted;
+  CHECK(ready.create(*c.panel) == Status::Ok && pfr_encode(ready, pfr_header_for(ready, 1), converted));
+  folder.write("7.pfr1", {converted.data(), converted.data() + converted.size()});
+  CHECK(library.size_of("7.pfr1", size) && size == Size({480, 800}));
 }
 
 static void test_labels() {
@@ -968,6 +1121,7 @@ int main() {
   test_unused_copies();
   test_unreadable();
   test_managing();
+  test_together();
   test_labels();
   test_png_files();
   test_ready_files();
