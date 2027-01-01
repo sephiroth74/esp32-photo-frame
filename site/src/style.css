@@ -1,0 +1,63 @@
+/* Same inks, letters and blue rule as the page of the frame (web/src/style.css). The wall is the background of the render. */
+@font-face { font-family: Ubuntu; font-weight: 400; src: url(regular.woff2); font-display: swap; }
+@font-face { font-family: Ubuntu; font-weight: 700; src: url(bold.woff2); font-display: swap; }
+:root { --paper: #fff; --ink: #23172a; --blue: #2c4a8b; --wall: #b1b1b1; --line: color-mix(in srgb, var(--ink) 22%, var(--paper)); --side: clamp(20px, 6vw, 88px); }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; font: 18px/1.5 Ubuntu, system-ui, sans-serif; color: var(--ink); background: var(--paper); }
+h1, h2 { margin: 0; font-weight: 700; text-wrap: balance; }
+h2 { font-size: 28px; line-height: 1.2; }
+p { margin: 0 0 18px; max-width: 34em; text-wrap: pretty; }
+p:last-child { margin-bottom: 0; }
+a { color: var(--blue); text-underline-offset: 3px; }
+:focus-visible { outline: 3px solid var(--blue); outline-offset: 3px; }
+.lead { font-size: 22px; line-height: 1.42; }
+.button { display: inline-flex; align-items: center; min-height: 50px; padding: 10px 22px; border: 2px solid var(--ink); border-radius: 6px; font-weight: 700; text-decoration: none; color: var(--ink); background: var(--paper); }
+.button.main { background: var(--blue); border-color: var(--blue); color: var(--paper); }
+
+/* The frame on its table */
+.wall { background: var(--wall); display: grid; align-items: center; }
+.wall img { display: block; width: 100%; height: auto; mask-image: linear-gradient(to top, transparent, #000 16%); }
+.wall h1 { font-size: clamp(44px, 6.4vw, 84px); line-height: 1.02; letter-spacing: -.02em; }
+.wall h1::after { content: ""; display: block; width: 72px; height: 6px; margin: 20px 0 26px; background: var(--blue); }
+.wall > div { padding: 0 var(--side) 48px; }
+
+main { padding: 0 var(--side); }
+section { padding: 56px 0; display: grid; gap: 22px; }
+section + section { border-top: 1px solid var(--line); }
+dl { margin: 0; }
+dl div { padding: 0 0 18px; }
+dl div:last-child { padding: 0; }
+dt { font-weight: 700; }
+dd { margin: 0; }
+
+/* The drawing, and a part of it where every dot of the display is 10 pixels wide */
+.inks h2 { margin-bottom: 20px; }
+.pictures { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 16px; align-items: stretch; }
+#drawing, #close { background: url(drawing.png) 0 0 / 100% 100%; }
+#drawing { position: relative; aspect-ratio: 3 / 5; cursor: crosshair; touch-action: pan-y; }
+#part { position: absolute; border: 2px solid var(--paper); box-shadow: 0 0 0 2px var(--ink); pointer-events: none; }
+#close { background-size: 4800px 8000px; background-position: -900px -2400px; image-rendering: pixelated; }
+
+footer { margin-top: 24px; padding: 28px var(--side) 40px; border-top: 1px solid var(--line); font-size: 16px; }
+footer nav { display: flex; flex-wrap: wrap; gap: 8px 28px; margin-bottom: 14px; }
+footer nav a { display: inline-flex; align-items: center; min-height: 44px; }
+
+/* Pages to read */
+.text { max-width: calc(36em + 2 * var(--side)); padding-top: 32px; padding-bottom: 32px; }
+.text h1 { font-size: clamp(34px, 5vw, 46px); line-height: 1.1; margin-top: 20px; }
+.text h1::after { content: ""; display: block; width: 52px; height: 4px; margin: 14px 0 20px; background: var(--blue); }
+.text h2 { font-size: 23px; margin: 40px 0 12px; }
+.text ul { margin: 0 0 18px; padding-left: 1.2em; max-width: 33em; }
+.text li + li { margin-top: 6px; }
+
+@media (min-width: 860px) {
+  .wall { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); min-height: min(660px, 88vh); }
+  .wall img { order: 2; mask-image: linear-gradient(to right, transparent, #000 22%); }
+  .wall > div { padding: 48px 0 48px var(--side); }
+  section { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); column-gap: 48px; padding: 84px 0; }
+  .inks { align-items: start; }
+  dl div { display: grid; grid-template-columns: 9em 1fr; }
+  #close { min-height: 420px; }
+}

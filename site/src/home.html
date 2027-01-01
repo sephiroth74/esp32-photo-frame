@@ -1,0 +1,48 @@
+<header class="wall">
+  <img src="{{root}}frame.jpg" width="1400" height="1120" alt="{{t:home.picture}}">
+  <div>
+    <h1>Photo Frame</h1>
+    <p class="lead">{{t:home.lead}}</p>
+    <p>{{t:home.setup}}</p>
+  </div>
+</header>
+<main>
+  <section class="inks">
+    <div>
+      <h2>{{t:inks.title}}</h2>
+      <p>{{t:inks.what}}</p>
+      <p id="try" hidden>{{t:inks.try}}</p>
+    </div>
+    <div class="pictures">
+      <div id="drawing" role="img" aria-label="{{t:inks.picture}}"><span id="part"></span></div>
+      <div id="close" role="img" aria-label="{{t:inks.zoom}}"></div>
+    </div>
+  </section>
+  <section>
+    <h2>{{t:sources.title}}</h2>
+    <dl>
+      <div><dt>{{t:sources.card}}</dt><dd>{{t:sources.card.what}}</dd></div>
+      <div><dt>{{t:sources.phone}}</dt><dd>{{t:sources.phone.what}}</dd></div>
+      <div><dt>{{t:sources.drive}}</dt><dd>{{t:sources.drive.what}}</dd></div>
+    </dl>
+  </section>
+  <section id="drive">
+    <h2>{{t:drive.title}}</h2>
+    <div>
+      <p>{{t:drive.why}}</p>
+      <p><strong>{{t:drive.reads}}</strong> {{t:drive.reads.what}}</p>
+      <p><strong>{{t:drive.folder}}</strong> {{t:drive.folder.what}}</p>
+      <p><strong>{{t:drive.direct}}</strong> {{t:drive.direct.what}}</p>
+      <p><strong>{{t:drive.stop}}</strong> {{t:drive.stop.what}}</p>
+      <p>{{t:drive.more}}</p>
+    </div>
+  </section>
+  <section>
+    <h2>{{t:build.title}}</h2>
+    <div>
+      <p>{{t:build.what}}</p>
+      <p><a class="button" href="{{github}}">{{t:build.link}}</a></p>
+    </div>
+  </section>
+</main>
+<script src="{{root}}home.js"></script>
