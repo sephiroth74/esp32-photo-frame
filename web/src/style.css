@@ -231,6 +231,21 @@ dialog { width: min(440px, 100vw - 32px); padding: 24px; border: 0; border-radiu
 dialog::backdrop { background: rgb(35 23 42 / .6); }
 dialog p { margin: 10px 0 0; }
 
+/* What the buttons of the frame do */
+.buttons.top { margin: 0 0 24px; }
+.keys { padding-bottom: 0; }
+.keys h2:focus { outline: none; }
+.keys h3 { margin: 26px 0 0; font-size: 18px; }
+.keys h3 + p { margin-top: 4px; }
+.keys dl { margin-top: 14px; }
+.keys .buttons { position: sticky; bottom: 0; margin-top: 8px; padding: 14px 0 24px; background: var(--paper); }
+.led { display: flex; align-items: center; gap: 8px; font-size: 15px; }
+.led i { flex: none; width: 13px; height: 13px; border: 2px solid var(--ink); border-radius: 50%; }
+.led .blue { background: var(--blue); border-color: var(--blue); }
+.led .red, .led .blinking { background: var(--red); border-color: var(--red); }
+.led .blinking { animation: blinking .5s steps(1) infinite alternate; }
+@keyframes blinking { 50% { background: none; } }
+
 /* Computers: the wall stays on the left, the pages change on the right. */
 @media (min-width: 880px) {
   :root { --side: 48px; --nav: 64px; }
@@ -256,4 +271,4 @@ dialog p { margin: 10px 0 0; }
   body.walled #bar { left: var(--column); }
   #bar > div { border-radius: 6px; }
 }
-@media (prefers-reduced-motion: reduce) { * { transition: none !important; } #frame.working #picture { animation: none; opacity: .6; } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } #frame.working #picture { animation: none; opacity: .6; } .led .blinking { animation: none; } }

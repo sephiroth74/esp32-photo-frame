@@ -122,9 +122,11 @@ The password is entered on Google's page, never here. The frame only sees the ph
 
 ## Information
 
-<img src="images/web/info.png" width="180">
+<img src="images/web/info.png" width="180"> <img src="images/web/info-buttons.png" width="180">
 
-Problems first, with code and time, then battery, memory, display and version. Under "Details for support" there is what the frame knows about itself: board, serial number, processor, memory, software, SD card, Wi-Fi signal, battery voltage, and why it started the last time. "Copy the details" puts everything in a text for those who help. The full reset is only explained: it is done [with the button](DEVICE_UX.md#7-erase-everything), in front of the frame.
+At the top, "What the buttons on the frame do" opens a list with everything that can be done with NEXT and RST: how long to hold NEXT, the color of the LED when it is time to let go, and what it does when the display shows a message instead of a photo. It follows [the gestures of the frame](DEVICE_UX.md#buttons-and-led): change it together with them. The colors are missing if the LED is turned off, and a short press "draws the same photo again" when the photos [come from the phone](#without-the-sd-card-and-without-google-drive).
+
+Then problems, with code and time, then battery, memory, display and version. Under "Details for support" there is what the frame knows about itself: board, serial number, processor, memory, software, SD card, Wi-Fi signal, battery voltage, and why it started the last time. "Copy the details" puts everything in a text for those who help. The full reset is only explained: it is done [with the button](DEVICE_UX.md#7-erase-everything), in front of the frame.
 
 ## Limits
 

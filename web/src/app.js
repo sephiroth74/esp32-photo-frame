@@ -290,6 +290,25 @@ function ask(title, text, action, kind = "danger", other = t("cancel")) {
   });
 }
 
+// What the buttons of the frame do: the gestures of core/src/app/flow.cpp, which depend on how long NEXT is held and on what the
+// display shows.
+function showKeys() {
+  const light = S.features.led && S.settings.frame.led;
+  const rows = list => h("dl", {}, list.map(([name, what, led]) => h("div", {}, h("dt", {}, name),
+    led && light && h("dd", { class: "led" }, h("i", { class: led }), t("keys.led." + led)), h("dd", {}, what))));
+  const hold = (name, led) => [t("keys." + name), t(name === "short" && direct() ? "keys.short.same" : `keys.${name}.what`), led];
+  const dialog = h("dialog", { class: "keys", "aria-labelledby": "keys", onclose: () => dialog.remove() },
+    h("h2", { id: "keys", tabindex: -1, autofocus: true }, t("keys.title")),
+    h("h3", {}, "NEXT"), h("p", {}, t("keys.next"), light && " " + t("keys.next.led")),
+    rows([hold("short", "white"), hold("long", "blue"), hold("cancel", "blinking"), hold("reset", "red")]),
+    h("h3", {}, t("keys.elsewhere")), h("p", {}, t("keys.elsewhere.what")),
+    rows(["connect", "photos", "problem", "battery", "erase", "welcome"].map(name => [t("keys.on." + name), t(`keys.on.${name}.what`)])),
+    h("h3", {}, "RST"), h("p", {}, t("keys.rst")),
+    h("div", { class: "buttons" }, button(t("close"), () => dialog.close(), "main wide")));
+  document.body.append(dialog);
+  dialog.showModal();
+}
+
 async function finish() { await api.done(); S.mode = "finished"; show(); }
 const batteryLow = () => S.battery.percent != null && S.battery.percent < 20 && !S.battery.cable;
 // redrawing: the display is changing because of a button of this page. pending: something changed after it was last drawn.
@@ -867,7 +886,7 @@ const pages = {
       say(t("info.copied"));
     };
     const list = rows => h("dl", {}, rows.map(([name, value]) => h("div", {}, h("dt", {}, name), h("dd", {}, value))));
-    return [h("h1", {}, t("info.title")),
+    return [h("h1", {}, t("info.title")), h("div", { class: "buttons top" }, button(t("keys.open"), showKeys)),
       S.problems.length ? S.problems.map(p => h("div", { class: "notice" }, h("h2", {}, t("problem." + p.id)), h("p", {}, remedy(p)), h("p", { class: "small" }, p.since ? t("info.since", { code: p.code, time: moment(p.since) }) : p.code))) : h("p", {}, t("info.fine")),
       list(facts),
       h("h2", { class: "gap" }, t("info.support")), d ? list(technical) : h("p", { role: "status" }, t("info.looking")),
