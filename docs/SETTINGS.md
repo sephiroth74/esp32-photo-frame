@@ -89,9 +89,10 @@ One file for each combination of board and panel. `custom_hardware` in `firmware
 | `name` | yes | Description |
 | `button` | yes | `pin`: NEXT, to ground. From 0 to 21, because it has to wake the board up |
 | `display` | yes | `panel`: id from `core/src/panel.cpp`. `power`: switches on the regulator of the display. `busy`, `reset`, `dc`, `cs`, `sck`, `mosi` |
+| `led` | no | RGB LED of type WS2812: `pin`, and `power`, which switches on its regulator. It can be the same as the display |
 | `card` | no | SD slot: `clk`, `cmd`, `d0`, `d3`. On cards used over SPI they are SCK, MOSI, MISO and CS |
 | `jpeg` | no | Limits of the photos converted by the board: `most_megabytes`, `most_megapixels`. Without this section the frame only shows `.pfr1` files |
 
 A section that is missing means that the frame does not have that part: without `card`, the SD card cannot be chosen as a source.
 
-The build stops if a pin does not exist, is used twice, or is taken by the flash, the memory or the USB port.
+The build stops if a pin does not exist, is used twice (only the display and the LED can share their `power`), or is taken by the flash, the memory or the USB port.

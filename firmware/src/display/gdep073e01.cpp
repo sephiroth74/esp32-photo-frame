@@ -1,6 +1,7 @@
 // 7.3" 800x480, six colors. Commands and values are those of the Good Display library used by the previous firmware.
 #if PANEL_GDEP073E01
 #include "display.h"
+#include "../power.h"
 #include "hardware.h"
 #include <Arduino.h>
 #include <SPI.h>
@@ -62,9 +63,16 @@ static bool wait(uint32_t timeout) {
   return true;
 }
 
+void hold() {
+  // Low is also the reset of the panel. Pins left high would keep feeding it through its inputs.
+  for (const int pin : {PIN_EPD_RST, PIN_EPD_DC, PIN_EPD_CS, PIN_EPD_SCK, PIN_EPD_MOSI}) {
+    pinMode(pin, OUTPUT);
+    digitalWrite(pin, LOW);
+  }
+}
+
 static bool start() {
-  pinMode(PIN_EPD_POWER, OUTPUT);
-  digitalWrite(PIN_EPD_POWER, HIGH);
+  power::on(power::User::Display);
   pinMode(PIN_EPD_BUSY, INPUT_PULLDOWN); // an unplugged display looks busy, so it is noticed
   pinMode(PIN_EPD_RST, OUTPUT);
   pinMode(PIN_EPD_DC, OUTPUT);
@@ -100,12 +108,8 @@ static void stop() {
   wait(kPowerTimeout);
   SPI.endTransaction();
   SPI.end();
-  // Pins left high would keep feeding the panel through its inputs.
-  for (const int pin : {PIN_EPD_RST, PIN_EPD_DC, PIN_EPD_CS, PIN_EPD_SCK, PIN_EPD_MOSI}) {
-    pinMode(pin, OUTPUT);
-    digitalWrite(pin, LOW);
-  }
-  digitalWrite(PIN_EPD_POWER, LOW);
+  hold();
+  power::off(power::User::Display);
 }
 
 bool show(const pf::Frame &frame, Times *times) {

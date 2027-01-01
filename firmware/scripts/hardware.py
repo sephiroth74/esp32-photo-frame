@@ -12,10 +12,12 @@ SECTIONS = {
     "button": (True, {"pin": "PIN_BUTTON"}),
     "display": (True, {"panel": None, "power": "PIN_EPD_POWER", "busy": "PIN_EPD_BUSY", "reset": "PIN_EPD_RST",
                        "dc": "PIN_EPD_DC", "cs": "PIN_EPD_CS", "sck": "PIN_EPD_SCK", "mosi": "PIN_EPD_MOSI"}),
+    "led": (False, {"pin": "PIN_LED", "power": "PIN_LED_POWER"}),
     "card": (False, {"clk": "PIN_SD_SCK", "cmd": "PIN_SD_MOSI", "d0": "PIN_SD_MISO", "d3": "PIN_SD_CS"}),
     "jpeg": (False, {"most_megabytes": "JPEG_MOST_BYTES", "most_megapixels": "JPEG_MOST_PIXELS"}),
 }
 OTHERS = {"display.panel", "jpeg.most_megabytes", "jpeg.most_megapixels"}
+SHARED = {"display.power", "led.power"}  # a single regulator can feed both: see src/power.h
 
 
 def check(data, octal_psram=False):
@@ -53,7 +55,7 @@ def check(data, octal_psram=False):
                 fail(f"{name}: {json.dumps(value)} is not a usable pin")
             if value in (19, 20):
                 fail(f"{name}: pins 19 and 20 are for the USB port")
-            if value in used:
+            if value in used and not {name, used[value]} <= SHARED:
                 fail(f"{name}: pin {value} is already used by {used[value]}")
             used[value] = name
             macros[macro] = value

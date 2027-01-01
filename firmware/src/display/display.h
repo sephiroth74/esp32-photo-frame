@@ -12,4 +12,7 @@ struct Times {
 // It takes as long as the refresh. False if the display does not respond.
 bool show(const pf::Frame &frame, Times *times = nullptr);
 
+// To be called when the board starts: the LED can switch on the same power, and the display must stay still.
+void hold();
+
 } // namespace display

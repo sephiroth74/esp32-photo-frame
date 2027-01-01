@@ -1,6 +1,7 @@
 {
   "name": "ProS3-D with the 7.3\" display",
   "button": { "pin": 1 },
+  "led": { "pin": 18, "power": 17 },
   "display": {
     "panel": "GDEP073E01",
     "power": 17,

@@ -1,6 +1,9 @@
 // Tries the SD card and the settings: finds the photos, converts them, and keeps the copies in the folder .photoframe of
 // the card.
-// The photos themselves are only read. The NEXT button loads the next photo and shows it. Lines sent over the serial port:
+// The photos themselves are only read.
+//
+// The NEXT button: short = next photo on the display, long = blue flash, 20 seconds = three red flashes. The LED follows
+// docs/DEVICE_UX.md. Lines sent over the serial port:
 //
 //   card            what card it is, and how fast it reads
 //   next [COUNT]    loads the next photos, without showing them
@@ -10,7 +13,10 @@
 //   set JSON        changes some settings and saves them. Example: set {"photos":{"order":"name","folder":"holidays"}}
 //   defaults        goes back to the default settings
 //   go PATH         the next photo is the one after this path
+//   light none|working|ok|failure     it also tells if the LED is powered
+//   press MS        as if the button were held for so many milliseconds; other commands can follow meanwhile
 //   clear           deletes the copies, to measure the conversion again
+#include "../controls.h"
 #include "../display/display.h"
 #include "../features.h"
 #include "../jpeg.h"
@@ -78,9 +84,12 @@ static void describe_card() {
 }
 
 static bool load(bool next) {
+  controls::signal(Signal::Working);
   static const char *const results[] = {"shown", "no photos", "no photo can be opened", "the card does not respond"};
-  if (!start_card())
+  if (!start_card()) {
+    controls::signal(Signal::Failure);
     return false;
+  }
   Library::Config config;
   config.folder = card::kFolder;
   config.inside = settings.folder;
@@ -103,7 +112,9 @@ static bool load(bool next) {
                 unsigned(memory_peak() / 1024), unsigned(crc32(frame.data(), frame.bytes())), unsigned(library.photos()),
                 unsigned(position.round));
   card::stop();
-  return result == Library::Result::Shown;
+  const bool ok = result == Library::Result::Shown;
+  controls::signal(ok ? Signal::None : Signal::Failure);
+  return ok;
 }
 
 static void show() {
@@ -163,7 +174,18 @@ static void change_settings(const char *json) {
     Serial.printf("%d refused, the first is %s\n", result.refused, result.first);
   const uint32_t from = millis();
   const bool saved = save_settings(internal::kSettings, settings);
+  controls::use_light(settings.led);
   Serial.printf("%s, %u ms\n", saved ? "saved" : "NOT saved", unsigned(millis() - from));
+}
+
+// The pin is pulled to ground as the button does, without risks if someone presses it at the same time.
+static void press(void *ms) {
+  const gpio_num_t pin = gpio_num_t(PIN_BUTTON);
+  gpio_set_level(pin, 0);
+  gpio_set_direction(pin, GPIO_MODE_INPUT_OUTPUT_OD);
+  vTaskDelay(pdMS_TO_TICKS(uint32_t(ms)));
+  gpio_set_direction(pin, GPIO_MODE_INPUT);
+  vTaskDelete(nullptr);
 }
 
 static void run(char *line) {
@@ -182,24 +204,35 @@ static void run(char *line) {
     change_settings(line + 4);
   } else if (!strcmp(line, "defaults")) {
     settings = default_settings(panel, kFeatures);
+    controls::use_light(settings.led);
     Serial.println(save_settings(internal::kSettings, settings) ? "saved" : "NOT saved");
   } else if (!strncmp(line, "go ", 3)) {
     strlcpy(position.path, line + 3, sizeof(position.path));
+  } else if (!strncmp(line, "light ", 6)) {
+    static const char *const names[] = {"none", "working", "ok", "failure"};
+    for (int i = 0; i < 4; i++)
+      if (!strcmp(line + 6, names[i]))
+        controls::signal(Signal(i));
+    delay(100);
+    Serial.printf("LED %s\n", REG_READ(GPIO_OUT_REG) >> PIN_LED_POWER & 1 ? "powered" : "without power");
+  } else if (!strncmp(line, "press ", 6)) {
+    xTaskCreate(press, "press", 2048, reinterpret_cast<void *>(uint32_t(atoi(line + 6))), 4, nullptr);
   } else if (!strcmp(line, "clear")) {
     clear_copies();
   } else {
-    Serial.println("commands: card, next [COUNT], again, show, settings, set JSON, defaults, go PATH, clear");
+    Serial.println("commands: card, next [COUNT], again, show, settings, set JSON, defaults, go PATH, light NAME, press MS, clear");
   }
   Serial.println("done");
 }
 
 void setup() {
-  pinMode(PIN_BUTTON, INPUT_PULLUP);
   Serial.begin(115200);
   delay(1000);
   set_allocator(test_alloc, heap_caps_free);
+  display::hold();
   load_all_settings();
   position.round = esp_random();
+  controls::start(settings.led);
   Serial.printf("== card test: %s, ready ==\n", panel.name);
 }
 
@@ -218,6 +251,15 @@ void loop() {
       line[length++] = c;
     }
   }
-  if (digitalRead(PIN_BUTTON) == LOW && load(true))
-    show();
+  Gesture gesture;
+  while (controls::next(gesture)) {
+    static const char *const names[] = {"released without a gesture", "short", "long", "full reset"};
+    Serial.printf("button: %s\n", names[int(gesture)]);
+    if (gesture == Gesture::Short && load(true))
+      show();
+    else if (gesture == Gesture::Long)
+      controls::signal(Signal::Ok);
+    else if (gesture == Gesture::Reset)
+      controls::signal(Signal::Failure);
+  }
 }

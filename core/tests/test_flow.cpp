@@ -1,5 +1,6 @@
 // Behaviour of the frame. Every row of the tables in docs/DEVICE_UX.md is checked here.
 #include "photoframe/flow.h"
+#include "photoframe/light.h"
 #include "test_util.h"
 
 using namespace pf;
@@ -138,6 +139,44 @@ static void test_button() {
   CHECK(b.poll(20001) == Gesture::None && b.release(21000) == Gesture::None); // only once
   b.press(0xFFFFFF00u); // the millisecond counter restarts from zero every 49 days
   CHECK(b.release(3000) == Gesture::Long);
+}
+
+static void test_light() {
+  constexpr Rgb off = {};
+  const auto red = [](Rgb c) { return c.r > 0 && c.g == 0 && c.b == 0; };
+  const auto blue = [](Rgb c) { return c.b > 0 && c.r == 0 && c.g == 0; };
+  Light light;
+  CHECK(light.color(Led::Off, 0) == off);
+  light.signal(Signal::Ok, 1000);
+  CHECK(blue(light.color(Led::Off, 1000)) && blue(light.color(Led::Off, 1499)) && light.color(Led::Off, 1500) == off);
+  // Three red flashes, and no more.
+  light.signal(Signal::Failure, 5000);
+  int flashes = 0;
+  bool lit = false;
+  for (uint32_t t = 5000; t < 9000; t += 10) {
+    const Rgb c = light.color(Led::Off, t);
+    CHECK(c == off || red(c));
+    flashes += !lit && !(c == off);
+    lit = !(c == off);
+  }
+  CHECK(flashes == 3 && !lit);
+  // It pulses without ever going off, until another signal.
+  light.signal(Signal::Working, 0xFFFFFF00u);
+  uint8_t least = 255, most = 0;
+  for (uint32_t t = 0; t < 60000; t += 10) {
+    const Rgb c = light.color(Led::Off, 0xFFFFFF00u + t);
+    CHECK(blue(c));
+    least = c.b < least ? c.b : least, most = c.b > most ? c.b : most;
+  }
+  CHECK(least < 6 && most > 30);
+  // The button comes first, and then the signal goes on.
+  CHECK(light.color(Led::White, 100) == (Rgb{20, 20, 20}) && red(light.color(Led::Red, 100)) && blue(light.color(Led::Off, 100)));
+  int on = 0;
+  for (uint32_t t = 0; t < 1000; t += 10)
+    on += red(light.color(Led::RedBlink, t));
+  CHECK(on == 50);
+  light.signal(Signal::None, 100);
+  CHECK(light.color(Led::Off, 100) == off);
 }
 
 static void test_schedule() {
@@ -566,6 +605,7 @@ static void test_faults() {
 
 int main() {
   test_button();
+  test_light();
   test_schedule();
   test_first_start();
   test_photo();
