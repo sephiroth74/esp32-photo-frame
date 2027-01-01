@@ -54,6 +54,12 @@ final class ImportExtension: CSImportExtension {
         attributes.setValue(NSNumber(value: payloadLen), forCustomKey: payloadLenKey)
         attributes.setValue(NSNumber(value: headerLen), forCustomKey: headerLenKey)
 
+        // Version 2 knows when the photo was taken and its original name.
+        attributes.contentCreationDate = header.date
+        if !header.photos.isEmpty {
+            attributes.title = header.photos.map(\.name).joined(separator: ", ")
+        }
+
         // Una descrizione riassuntiva che spesso Finder mostra
         attributes.contentDescription = "PFR1 v\(version) — \(width)x\(height) — rot: \(rotation) — mode: \(colorMode)"
     }

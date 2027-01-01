@@ -5,49 +5,32 @@
 //  Created by Itsuki on 2025/09/29.
 //
 
-import QuickLookThumbnailing
+import CoreGraphics
+import Foundation
 import OSLog
-internal import AppKit
+import QuickLookThumbnailing
 
 private let logger = Logger(subsystem: "it.sephiroth.CustomQLThumbnailProvider", category: "Thumbnail")
 
+/// The small photo that Finder shows in place of the icon.
 final class ThumbnailProvider: QLThumbnailProvider {
 
     override func provideThumbnail(for request: QLFileThumbnailRequest,
                                    _ handler: @escaping (QLThumbnailReply?, Error?) -> Void) {
-        logger.error("Thumbnail provider invoked for: \(request.fileURL.lastPathComponent, privacy: .public)")
-        logger.debug("provideThumbnail called for: \(request.fileURL.lastPathComponent, privacy: .public)")
-        if let values = try? request.fileURL.resourceValues(forKeys: [.contentTypeKey]),
-           let type = values.contentType {
-            logger.debug("Requested UTType: \(type.identifier, privacy: .public)")
-        } else {
-            logger.debug("Requested UTType: <unknown>")
-        }
-        logger.debug("Maximum size requested: \(String(describing: request.maximumSize), privacy: .public)")
-
         do {
-            let data = try Data(contentsOf: request.fileURL)
-            logger.debug("Loaded data: \(data.count) bytes")
-            let (image, _) = try PFR1Decoder.decode(from: data)
-            logger.debug("Decoded image size: \(String(describing: image.size), privacy: .public)")
-
-            let imageSize = image.size
-            let maxSize = request.maximumSize
-            let scale = min(maxSize.width / imageSize.width, maxSize.height / imageSize.height)
-            let targetSize = CGSize(width: max(1, imageSize.width * scale),
-                                    height: max(1, imageSize.height * scale))
-            logger.debug("Target thumbnail size: \(String(describing: targetSize), privacy: .public)")
-
-            let reply = QLThumbnailReply(contextSize: targetSize, currentContextDrawing: {
-                image.draw(in: NSRect(origin: .zero, size: targetSize))
+            let longest = max(request.maximumSize.width, request.maximumSize.height) * request.scale
+            let image = try PFR1Decoder.decodeSmall(from: Data(contentsOf: request.fileURL), pixels: longest)
+            let scale = min(request.maximumSize.width / CGFloat(image.width), request.maximumSize.height / CGFloat(image.height))
+            let size = CGSize(width: max(1, CGFloat(image.width) * scale), height: max(1, CGFloat(image.height) * scale))
+            handler(QLThumbnailReply(contextSize: size) { context in
+                context.interpolationQuality = .high
+                // The context is in pixels, and already turned the way Core Graphics draws.
+                context.draw(image, in: CGRect(x: 0, y: 0, width: context.width, height: context.height))
                 return true
-            })
-
-            handler(reply, nil)
+            }, nil)
         } catch {
-            logger.error("Thumbnail error: \(String(describing: error), privacy: .public)")
+            logger.error("Cannot open the photo: \(String(describing: error), privacy: .public)")
             handler(nil, error)
         }
     }
 }
-

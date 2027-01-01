@@ -104,6 +104,8 @@ struct QuickLookApp: App {
         window.titleVisibility = .visible
         //window.titlebarAppearsTransparent = true
         window.isMovableByWindowBackground = true
+        // Otherwise the title bar covers the top of the photo.
+        window.styleMask.remove(.fullSizeContentView)
         //window.styleMask.remove(.titled)
         //window.styleMask.remove(.resizable)
         //window.toolbar = nil
@@ -164,18 +166,7 @@ struct PFR1InspectorView: View {
     private func load() {
         DispatchQueue.global(qos: .userInitiated).async {
             do {
-                let data = try Data(contentsOf: url)
-                let header = try PFR1Decoder.decodeHeader(from: data)
-                let text = """
-Name: \(url.lastPathComponent)
-Size: \(data.count) bytes
-Width: \(header.width)
-Height: \(header.height)
-Rotation: \(header.rotation)
-Color Mode: \(header.colorMode)
-Version: \(header.version)
-Payload: \(header.payloadLen)
-"""
+                let text = try PFR1Decoder.describe(url)
                 DispatchQueue.main.async { self.info = text; self.error = nil }
             } catch { DispatchQueue.main.async { self.error = error.localizedDescription } }
         }
@@ -204,18 +195,7 @@ struct PFR1InfoPopoverView: View {
     private func load() {
         DispatchQueue.global(qos: .userInitiated).async {
             do {
-                let data = try Data(contentsOf: url)
-                let header = try PFR1Decoder.decodeHeader(from: data)
-                let text = """
-Name: \(url.lastPathComponent)
-Size: \(data.count) bytes
-Width: \(header.width)
-Height: \(header.height)
-Rotation: \(header.rotation)
-Color: \(header.colorMode)
-Version: \(header.version)
-Payload: \(header.payloadLen)
-"""
+                let text = try PFR1Decoder.describe(url)
                 DispatchQueue.main.async { self.info = text; self.error = nil }
             } catch { DispatchQueue.main.async { self.error = error.localizedDescription } }
         }
