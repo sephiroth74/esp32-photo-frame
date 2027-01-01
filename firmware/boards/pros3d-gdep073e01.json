@@ -14,5 +14,6 @@
   },
   "card": { "clk": 12, "cmd": 14, "d0": 13, "d3": 15 },
   "usb": { "pin": 33 },
+  "battery": { "sensor": "MAX17048", "sda": 8, "scl": 9 },
   "jpeg": { "most_megabytes": 20, "most_megapixels": 52 }
 }

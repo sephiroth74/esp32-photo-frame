@@ -15,9 +15,11 @@ SECTIONS = {
     "led": (False, {"pin": "PIN_LED", "power": "PIN_LED_POWER"}),
     "card": (False, {"clk": "PIN_SD_SCK", "cmd": "PIN_SD_MOSI", "d0": "PIN_SD_MISO", "d3": "PIN_SD_CS"}),
     "usb": (False, {"pin": "PIN_USB"}),
+    "battery": (False, {"sensor": None, "sda": "PIN_BATTERY_SDA", "scl": "PIN_BATTERY_SCL"}),
     "jpeg": (False, {"most_megabytes": "JPEG_MOST_BYTES", "most_megapixels": "JPEG_MOST_PIXELS"}),
 }
-OTHERS = {"display.panel", "jpeg.most_megabytes", "jpeg.most_megapixels"}
+SENSORS = {"MAX17048"}  # see src/board/battery.cpp
+OTHERS = {"display.panel", "battery.sensor", "jpeg.most_megabytes", "jpeg.most_megapixels"}
 SHARED = {"display.power", "led.power"}  # a single regulator can feed both: see include/board/power.h
 
 
@@ -50,6 +52,8 @@ def check(data, octal_psram=False):
                     macros[macro] = int(value * 1_000_000)
                 elif not isinstance(value, str):
                     fail(f"{name}: it must be a text")
+                elif name == "battery.sensor" and value not in SENSORS:
+                    fail(f"{name}: unknown. Available: {', '.join(sorted(SENSORS))}")
                 continue
             # ESP32-S3: 22 to 25 do not exist, 26 to 32 are for the flash, and octal PSRAM takes 33 to 37 too.
             if type(value) is not int or not (0 <= value <= 21 or (38 if octal_psram else 33) <= value <= 48):

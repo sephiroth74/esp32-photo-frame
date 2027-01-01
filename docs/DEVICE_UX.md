@@ -2,13 +2,12 @@
 
 Describes what the display shows, what the buttons do and what happens when something goes wrong. The images come from the same code that will run on the board (`photoframe screens`), at actual size for the 7.3" panel.
 
-**Where we are:** screens, gestures, timing and reactions to errors are written in `core/src/app/flow.cpp` and tested in `core/tests/test_flow.cpp`. The firmware in `firmware/src/app/` runs them on the board: photos on the SD card, sleep, button and LED work. Battery level, WiFi and Google Drive are still missing, so for now:
+**Where we are:** screens, gestures, timing and reactions to errors are written in `core/src/app/flow.cpp` and tested in `core/tests/test_flow.cpp`. The firmware in `firmware/src/app/` runs them on the board: photos on the SD card, sleep, button, LED and battery work. WiFi and Google Drive are still missing, so for now:
 
 - the frame starts directly with the photos, without Welcome;
 - the time is unknown: the photo changes at regular intervals, also at night;
 - holding NEXT for 3 seconds gives three red flashes, except to confirm the full reset;
-- a card without photos shows `IMG-01` instead of No photos;
-- a battery that is running out is not noticed.
+- a card without photos shows `IMG-01` instead of No photos.
 
 ## Rules
 
@@ -131,7 +130,7 @@ Empty battery and NEXT for 20 seconds apply to every screen.
 
 | Icon | Meaning | When it appears |
 |---|---|---|
-| Battery | Almost empty | At the next photo change |
+| Battery | 20% or less, and the cable is not plugged in | At the next photo change |
 | WiFi with a warning | Home WiFi unreachable | After 3 attempts in a row |
 | Card with a warning | SD removed or unreadable, or no photo can be opened | After 3 attempts in a row |
 | Cloud with a warning | Google Drive is not responding, or needs a new sign-in | After 3 attempts; at once if a new sign-in is needed |
@@ -274,7 +273,7 @@ The bar takes a white strip at the top and covers that part of the photo. The ti
 
 <img src="images/frame/6-battery.png" width="240">
 
-**When it appears:** the battery can no longer change photos. It is drawn while there is still energy for one last refresh.
+**When it appears:** below 5%, or when the voltage is too low for the board (under 3.45 V: an old battery can get there with more than 5% left). It is drawn while there is still energy for one last refresh, and the photos stop changing. They start again from 10%, or as soon as the cable is plugged in.
 
 | Gesture | Effect |
 |---|---|
@@ -333,7 +332,7 @@ A photo within the limits is skipped too, if the free memory is not enough when 
 - **Where:** anywhere on the card, also inside folders, up to eight levels deep. Hidden files and folders are ignored.
 - **Which:** JPEG and `.pfr1` files. If there are only other pictures, for example HEIC, NEXT shows `IMG-01`.
 - **Converted only once:** the frame keeps a copy of every converted photo in the hidden folder `.photoframe` of the card. From then on the photo is ready in less than a second, plus the refresh. A copy takes 192 KB for the 7.3" panel and 960 KB for the 7.09" one.
-- **The next photo is prepared in advance:** it is converted while the display refreshes, so the next change does not have to wait. If you change the settings or the photos in the meantime, the right photo is converted when its turn comes. On battery the frame sleeps only when it has finished: with very large photos it takes up to 20 seconds longer.
+- **The next photo is prepared in advance:** it is converted while the display refreshes, so the next change does not have to wait. If you change the settings or the photos in the meantime, the right photo is converted when its turn comes. On battery the frame sleeps only when it has finished: with very large photos it takes up to 20 seconds longer. With the battery at 20% or less nothing is prepared.
 - **Always up to date:** if you replace a photo, or change how photos are converted, the copy is made again. Copies of deleted photos are deleted a few at a time.
 - **Card full or write-protected:** the photos are shown all the same, but converted every time, and none is prepared in advance.
 - **Your photos are never changed or deleted.** The folder `.photoframe` can be deleted at any time.

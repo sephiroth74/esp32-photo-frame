@@ -4,6 +4,7 @@
 //   - the time is unknown: the photo changes at regular intervals, without the night pause
 //   - there is no setup: the frame starts with the photos on the card
 //   - holding NEXT for 3 seconds gives three red flashes, except to confirm the full reset
+#include "board/battery.h"
 #include "board/controls.h"
 #include "display/display.h"
 #include "board/features.h"
@@ -35,6 +36,8 @@ static Frame frame;
 static PhotoPosition position; // of the photo on the display
 static SavedState saved;       // as it is in the internal memory
 static bool usb = false;
+static Charge charge;
+static BatteryLevel level = BatteryLevel::Ok;
 static bool pulsing = false; // someone pressed the button: the LED says that the frame is working
 static bool changed = false; // since the board woke up
 static bool skip = false;    // the photo at position crashed the board
@@ -85,6 +88,39 @@ static void keep(const PhotoPosition &reached) {
   Serial.printf("copy %s, %u ms\n", ok ? "saved" : "NOT saved", unsigned(millis() - from));
 }
 
+// ---- Power ----
+
+static void read_battery(bool was_empty) {
+  charge = test::battery(battery::read());
+  level = battery_level(charge, was_empty);
+}
+
+static bool usb_plugged() {
+#if HAS_USB
+  return test::usb(digitalRead(PIN_USB) == HIGH);
+#else
+  return test::usb(false);
+#endif
+}
+
+static void check_usb() {
+  static bool before = usb;
+  const bool plugged = usb_plugged();
+  if (plugged == before && plugged != usb) { // the same twice, one second apart
+    usb = plugged;
+    Serial.printf("USB %s\n", usb ? "plugged in" : "unplugged");
+    flow.usb(usb, now());
+  }
+  before = plugged;
+}
+
+static void check_battery() {
+  const BatteryLevel before = level;
+  read_battery(flow.state().shown == Screen::Battery);
+  if (level != before)
+    flow.battery(level, now());
+}
+
 // ---- Button ----
 
 static void receive(Gesture gesture) {
@@ -118,6 +154,7 @@ static void finish_refresh() {
   const uint32_t from = millis();
   while (display::refreshing()) {
     receive_gestures();
+    test::run(flow, settings, now()); // on battery there is no other moment: then it sleeps
     delay(10);
   }
   const bool ok = display::finish();
@@ -126,10 +163,17 @@ static void finish_refresh() {
   ok ? flow.drawn(now()) : flow.display_failed(now());
 }
 
+static StatusBar status_bar() {
+  StatusBar status;
+  status.battery = charge.percent;
+  status.usb = usb;
+  status.badges = flow.badges();
+  return status;
+}
+
 static void show_screen(Screen screen) {
   ScreenContent content;
-  content.status.usb = usb;
-  content.status.badges = flow.badges();
+  content.status = status_bar();
   content.problem = flow.state().problem;
   content.card = HAS_CARD;
   content.converts = kJpegEnabled;
@@ -187,7 +231,7 @@ static Problem open_photo(bool next, PhotoPosition &reached) {
 // While the display refreshes: if the next photo has to be converted, it is done now, and its copy on the card will be ready.
 // Only the copy remains: if the settings or the photos change in the meantime, it is not used.
 static void prepare_next() {
-  if (!kJpegEnabled || card_full)
+  if (!kJpegEnabled || card_full || (level != BatteryLevel::Ok && !usb))
     return;
   Serial.println("preparing the next one");
   PhotoPosition next = position;
@@ -208,17 +252,23 @@ static void show_photo(bool next) {
     }
     flow.source_ok();
   }
-  // The copy must be without icons: it is saved before drawing them, or during the refresh if there are none.
-  const uint8_t badges = settings.icons ? flow.badges() : 0;
-  if (badges) {
-    if (from_card)
-      keep(reached);
-    draw_badges(badges, panel, render_options(settings, panel).rotation, frame);
+  // The copy must be clean: it is saved before drawing over the photo, or during the refresh if there is nothing to draw.
+  const uint8_t badges = settings.icons ? flow.badges() : 0, rotation = render_options(settings, panel).rotation;
+  const bool drawn_over = settings.bar || badges;
+  if (drawn_over && from_card)
+    keep(reached);
+  if (settings.bar) {
+    PhotoOverlay overlay;
+    overlay.bar = true;
+    overlay.status = status_bar();
+    draw_photo_overlay(overlay, panel, rotation, frame);
+  } else if (badges) {
+    draw_badges(badges, panel, rotation, frame);
   }
   if (!start_refresh())
     return;
   if (from_card) {
-    if (!badges)
+    if (!drawn_over)
       keep(reached);
     prepare_next();
   }
@@ -234,14 +284,15 @@ static void sleep_now() {
   Gesture gesture;
   while (controls::next(gesture))
     if (gesture != Gesture::None) {
-      flow.boot(Boot::Button, BatteryLevel::Ok, usb, now());
+      flow.boot(Boot::Button, level, usb, now());
       receive(gesture);
       return;
     }
   remember();
-  Serial.printf("sleeping for %u s%s\n", unsigned(flow.sleep_seconds()), changed ? "" : ", or as already planned");
+  const uint32_t seconds = test::sleep(flow.sleep_seconds());
+  Serial.printf("sleeping for %u s%s\n", unsigned(seconds), changed ? "" : ", or as already planned");
   const bool stuck = controls::stop();
-  rest::start(flow.sleep_seconds(), !changed, stuck);
+  rest::start(seconds, !changed, stuck);
 }
 
 static void run(Command command) {
@@ -281,25 +332,6 @@ static void run_commands() {
   }
   if (std::exchange(pulsing, false))
     controls::signal(Signal::None);
-}
-
-static bool usb_plugged() {
-#if HAS_USB
-  return test::usb(digitalRead(PIN_USB) == HIGH);
-#else
-  return test::usb(false);
-#endif
-}
-
-static void check_usb() {
-  static bool before = usb;
-  const bool plugged = usb_plugged();
-  if (plugged == before && plugged != usb) { // the same twice, one second apart
-    usb = plugged;
-    Serial.printf("USB %s\n", usb ? "plugged in" : "unplugged");
-    flow.usb(usb, now());
-  }
-  before = plugged;
 }
 
 // ---- Start ----
@@ -351,15 +383,16 @@ void setup() {
   }
   attempt.mark = 0;
   usb = usb_plugged();
+  read_battery(state.flow.shown == Screen::Battery);
   static const char *const wakes[] = {"power on", "restart", "FAULT", "timer", "button", "button released"};
-  Serial.printf("\n%s; memory %s, settings %d, from %u to %u ms; USB %d; last photo \"%s\"%s\n", wakes[int(wake)],
-                ready ? "ready" : "FAULTY", int(file), unsigned(from), unsigned(lit), usb, position.path,
+  Serial.printf("\n%s; memory %s, settings %d, from %u to %u ms; USB %d; battery %d%%, %d mV; last photo \"%s\"%s\n", wakes[int(wake)],
+                ready ? "ready" : "FAULTY", int(file), unsigned(from), unsigned(lit), usb, charge.percent, charge.millivolts, position.path,
                 skip ? ", skipped: it crashed the board" : "");
   Serial.printf("== frame: %s, ready ==\n", panel.name);
 
   flow = Flow(state.flow, settings.timing);
   flow.clock(-1);
-  flow.boot(boot_cause(wake, state.working), BatteryLevel::Ok, usb, now());
+  flow.boot(boot_cause(wake, state.working), level, usb, now());
   if (wake == rest::Wake::Released)
     flow.gesture(Gesture::None, now());
 }
@@ -370,6 +403,8 @@ void loop() {
   if (now() != second) {
     second = now();
     check_usb();
+    if (second % 60 == 0)
+      check_battery();
     flow.tick(second);
   }
   run_commands();

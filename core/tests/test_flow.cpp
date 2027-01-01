@@ -372,6 +372,30 @@ static void test_source_unreachable() {
   EXPECT(h.boot(Boot::Timer), "Next Problem Sleep");
 }
 
+static void test_battery_level() {
+  using L = BatteryLevel;
+  CHECK(battery_level({}, false) == L::Ok && battery_level({}, true) == L::Ok); // no sensor
+  CHECK(battery_level({100, 4180}, false) == L::Ok && battery_level({21, 3740}, false) == L::Ok);
+  CHECK(battery_level({20, 3730}, false) == L::Low && battery_level({5, 3610}, false) == L::Low);
+  CHECK(battery_level({4, 3600}, false) == L::Empty);
+  CHECK(battery_level({30, 3440}, false) == L::Empty); // an old battery: the voltage drops before the percentage
+  CHECK(battery_level({0, 4100}, false) == L::Ok);     // the sensor has just been powered
+  CHECK(battery_level({9, 3680}, true) == L::Empty && battery_level({9, 3680}, false) == L::Low);
+  CHECK(battery_level({10, 3690}, true) == L::Low && battery_level({12, 3590}, true) == L::Empty);
+  // While it runs down it goes through the three levels only once, and the same when it charges.
+  const int volts[] = {3270, 3610, 3690, 3710, 3730, 3750, 3770, 3790, 3800, 3820, 3840,
+                       3850, 3870, 3910, 3950, 3980, 4020, 4080, 4110, 4150, 4200}; // every 5%
+  L level = L::Ok;
+  int changes = 0;
+  for (int i = 20; i >= -20; i--) {
+    const int step = i < 0 ? -i : i;
+    const L now = battery_level({step * 5, volts[step]}, level == L::Empty);
+    changes += now != level;
+    level = now;
+  }
+  CHECK_MSG(changes == 4 && level == L::Ok, "%d changes", changes);
+}
+
 static void test_battery() {
   Frame_ f(at(S::Photo));
   EXPECT(f.boot(Boot::Timer, BatteryLevel::Empty), "Battery Sleep");
@@ -390,6 +414,11 @@ static void test_battery() {
   u.boot(Boot::PowerOn, BatteryLevel::Empty);
   CHECK(u.shown() == S::Battery);
   EXPECT(u.boot(Boot::Timer, BatteryLevel::Ok), "Hotspot Welcome"); // not set up yet
+  Frame_ c(at(S::Photo)); // with the cable plugged in there is nothing to do about it
+  c.flow.boot(Boot::Button, BatteryLevel::Low, true, c.now);
+  CHECK(c.flow.badges() == 0);
+  c.flow.usb(false, c.now);
+  CHECK(c.flow.badges() == kBadgeBattery);
 }
 
 // The photo changes only when the button is pressed.
@@ -614,6 +643,7 @@ int main() {
   test_no_photos();
   test_problem();
   test_source_unreachable();
+  test_battery_level();
   test_battery();
   test_button_only();
   test_usb();

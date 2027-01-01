@@ -18,8 +18,8 @@ Wake wake();
 // It was already down when the board went to sleep, and it still is.
 bool button_stuck();
 
-// seconds: 0 = until the button is pressed. unchanged: nothing happened since the board woke up, so the photo changes when
-// it was already going to. stuck: the button must not wake the board up, only its release.
+// seconds: 0 = until the button is pressed. unchanged: nothing happened since the button woke the board up, so the photo
+// changes when it was already going to. stuck: the button must not wake the board up, only its release.
 [[noreturn]] void start(uint32_t seconds, bool unchanged, bool stuck);
 
 // Since the power was connected, or since RST.

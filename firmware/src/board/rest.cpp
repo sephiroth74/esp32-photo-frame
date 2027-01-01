@@ -61,7 +61,7 @@ const Report &report() { return counts; }
 void start(uint32_t seconds, bool unchanged, bool stuck) {
   const uint64_t now = esp_rtc_get_time_us();
   uint64_t until = seconds ? now + seconds * kSecond : 0;
-  if (unchanged && until && wake_at)
+  if (unchanged && until && wake_at && wake() != Wake::Timer) // the timer has already had its turn
     until = std::min(until, std::max(wake_at, now + kSecond));
   slept_at = now;
   wake_at = until;

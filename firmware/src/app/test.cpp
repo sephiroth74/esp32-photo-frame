@@ -1,11 +1,13 @@
 #include "app/test.h"
 #if PF_CONSOLE
+#include "board/battery.h"
 #include "board/console.h"
 #include "board/controls.h"
 #include "board/features.h"
 #include "board/rest.h"
 #include "storage/internal.h"
 #include <Arduino.h>
+#include <algorithm>
 
 using namespace pf;
 
@@ -13,13 +15,24 @@ namespace test {
 
 // They stay during sleep.
 RTC_DATA_ATTR static uint32_t every = 0;
-RTC_DATA_ATTR static int8_t forced_usb = -1;
+RTC_DATA_ATTR static int8_t forced_usb = -1, forced_percent = -1;
+RTC_DATA_ATTR static uint32_t forced_wakes = 0;
 static bool crash = false;
 
-void start(Settings &settings) {
+static void apply_every(Settings &settings) {
   if (every)
     settings.timing.interval_s = every;
 }
+
+void start(Settings &settings) {
+  apply_every(settings);
+  if (forced_wakes && --forced_wakes == 0)
+    forced_percent = -1;
+}
+
+Charge battery(const Charge &real) { return forced_percent < 0 ? real : Charge{forced_percent, 3600}; }
+
+uint32_t sleep(uint32_t seconds) { return every && seconds ? std::min(seconds, every) : seconds; }
 
 bool usb(bool real) { return forced_usb < 0 ? real : forced_usb != 0; }
 
@@ -36,6 +49,8 @@ static void print_status(const Flow &flow, uint32_t now_s) {
   Serial.printf("woken up %u times by itself, %u with the button; last sleep %u s of %u\n", unsigned(r.by_itself),
                 unsigned(r.by_button), unsigned(r.last_seconds), unsigned(r.last_wanted));
   Serial.printf("free memory: %u KB, PSRAM %u KB\n", unsigned(ESP.getFreeHeap() / 1024), unsigned(ESP.getFreePsram() / 1024));
+  const Charge charge = ::battery::read();
+  Serial.printf("battery: %d%%, %d mV\n", charge.percent, charge.millivolts);
 #if HAS_USB
   Serial.printf("USB pin: %d\n", digitalRead(PIN_USB));
 #endif
@@ -64,17 +79,23 @@ void run(Flow &flow, Settings &settings, uint32_t now_s) {
       console::press(atoi(line + 6));
     } else if (!strncmp(line, "every ", 6)) {
       every = atoi(line + 6);
-      start(settings);
+      apply_every(settings);
       flow.configure(settings.timing, now_s);
     } else if (!strncmp(line, "usb ", 4)) {
       forced_usb = !strcmp(line + 4, "on") ? 1 : (!strcmp(line + 4, "off") ? 0 : -1);
+    } else if (!strncmp(line, "battery ", 8)) {
+      char *rest = nullptr;
+      forced_percent = int8_t(strtol(line + 8, &rest, 10));
+      forced_wakes = strtoul(rest, nullptr, 10);
+      if (forced_wakes)
+        forced_wakes++; // counted at every start
     } else if (!strcmp(line, "crash")) {
       crash = true;
     } else if (!strcmp(line, "hang")) {
       while (true)
         delay(1000);
     } else {
-      Serial.println("commands: status, settings, set JSON, press MS, every SECONDS, usb on|off|auto, crash, hang");
+      Serial.println("commands: status, settings, set JSON, press MS, every SECONDS, usb on|off|auto, battery PERCENT [N], crash, hang");
     }
     Serial.println("done");
   }

@@ -73,6 +73,18 @@ uint32_t seconds_to_next_photo(const FlowConfig &config, int minute_of_day) {
   return config.interval_s + (config.night_end + kDay - landing) % kDay * 60;
 }
 
+// --- Battery ---
+
+BatteryLevel battery_level(const Charge &charge, bool was_empty) {
+  constexpr int kSurelyFine = 3850; // millivolts. A sensor that has just been powered may still say 0%
+  const int percent = was_empty ? 10 : 5, millivolts = was_empty ? 3600 : 3450;
+  if (charge.percent < 0 || charge.millivolts >= kSurelyFine)
+    return BatteryLevel::Ok;
+  if (charge.percent < percent || charge.millivolts < millivolts)
+    return BatteryLevel::Empty;
+  return charge.percent <= 20 ? BatteryLevel::Low : BatteryLevel::Ok; // the icon of the status bar turns red here too
+}
+
 // --- Screens ---
 
 void Flow::push(Command command) {
@@ -114,7 +126,7 @@ void Flow::stop_network() {
 }
 
 uint8_t Flow::badges() const {
-  uint8_t badges = battery_ == BatteryLevel::Low ? kBadgeBattery : 0;
+  uint8_t badges = battery_ == BatteryLevel::Low && !usb_ ? kBadgeBattery : 0;
   if (state_.failures >= kFailuresBeforeBadge) {
     switch (state_.failing) {
     case Problem::Network: badges |= kBadgeWifi; break;

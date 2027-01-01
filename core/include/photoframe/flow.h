@@ -48,7 +48,19 @@ const char *problem_code(Problem problem); // "SD-01"
 
 enum Badge : uint8_t { kBadgeBattery = 1, kBadgeWifi = 2, kBadgeDrive = 4, kBadgeCard = 8 };
 
-enum class BatteryLevel : uint8_t { Ok, Low, Empty };
+enum class BatteryLevel : uint8_t {
+  Ok,
+  Low,   // time to recharge: the icon appears
+  Empty, // just enough to say so on the display
+};
+
+struct Charge {
+  int percent = -1; // -1 = unknown
+  int millivolts = 0;
+};
+// An unknown charge is Ok. was_empty: to start again it takes a little more than what it took to stop, otherwise the frame
+// would go back and forth.
+BatteryLevel battery_level(const Charge &charge, bool was_empty);
 
 enum class Boot : uint8_t { PowerOn, Timer, Button, Crash }; // PowerOn also after RST; Crash also after a power cut
 
