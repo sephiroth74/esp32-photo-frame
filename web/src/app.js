@@ -140,7 +140,7 @@ async function fetchPhotos() {
       }
       paint(drawn(), !next.photo);
     }
-  } catch { setTimeout(fetchPhotos, 5000); } finally { fetching = false; }
+  } catch (error) { console.error(error); setTimeout(fetchPhotos, 5000); } finally { fetching = false; }
   if (show.page === "frame") $("frame").classList.remove("working");
 }
 
@@ -169,7 +169,7 @@ async function loadPhoto(photo) {
       const got = await api.thumbnail(photo).catch(() => { photo.asked = false; });
       if (got) { square(photo); const { file, shape, ...about } = got; Object.assign(photo, about); fill(photo, { file, shape }); }
     }
-    if (photo.thumb) await take(photo.thumb, true);
+    if (photo.thumb) await take(photo.thumb, true).catch(console.error); // the better copy may still arrive
     if (!photo.prepared && still()) { photo.adjust = await api.own(photo); photo.with = photo.adjust.with; photo.known = true; if (still()) show(false, true); }
     const got = still() && await api.view(photo, still);
     if (got) {
@@ -177,17 +177,17 @@ async function loadPhoto(photo) {
       Object.assign(photo, about);
       await take(got, false);
     } else if (still()) { photo.problem = "damaged"; }
-  } catch { await api.wait(4000); } // and it tries again
+  } catch (error) { console.error(error); await api.wait(4000); } // and it tries again
   photo.opening = false;
   if (still() && !photo.ready) show(false, true);
 }
 // The thumbnail of a converted photo, as large as the display.
 async function blurred(file) {
   const image = await createImageBitmap(file, { imageOrientation: "from-image" }), { width, height } = S.panel;
-  const [w, h] = (image.width > image.height) === (width > height) ? [width, height] : [height, width];
-  const c = h("canvas", { width: w, height: h }).getContext("2d");
-  c.drawImage(image, 0, 0, w, h);
-  return c.getImageData(0, 0, w, h);
+  const size = (image.width > image.height) === (width > height) ? [width, height] : [height, width];
+  const c = h("canvas", { width: size[0], height: size[1] }).getContext("2d");
+  c.drawImage(image, 0, 0, ...size);
+  return c.getImageData(0, 0, ...size);
 }
 
 // Much like core/src/ui/screens.cpp writes them. parts: name and date of the photo, or of the two of a pair.
