@@ -42,6 +42,18 @@ int main() {
       Buffer<uint8_t> expected;
       CHECK(pfr_encode(frame, pfr_header_for(frame, 1), expected));
       CHECK(file && size == expected.size() && std::memcmp(file, expected.data(), size) == 0);
+
+      // The same file, opened by an image that was turned in another way.
+      preview = pf_image_preview(image, &size);
+      const std::vector<uint8_t> seen(preview, preview + size);
+      pf_image *opened = pf_image_create(panel->id, 0);
+      CHECK(pf_image_open(opened, expected.data(), expected.size()) == 0);
+      CHECK(pf_image_width(opened) == pf_image_width(image) && pf_image_height(opened) == pf_image_height(image));
+      preview = pf_image_preview(opened, &size);
+      CHECK(preview && size == seen.size() && std::memcmp(preview, seen.data(), size) == 0);
+      expected[expected.size() / 2] ^= 1;
+      CHECK(pf_image_open(opened, expected.data(), expected.size()) != 0 && pf_image_open(opened, expected.data(), 100) != 0);
+      pf_image_free(opened);
       options.dither = 9;
       CHECK(pf_image_begin(image, 400, 300, &options) != 0);
       pf_image_free(image);

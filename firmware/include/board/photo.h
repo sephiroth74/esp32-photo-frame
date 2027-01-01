@@ -4,6 +4,7 @@
 #pragma once
 #include "hardware.h"
 #include "photoframe/library.h"
+#include "photoframe/small.h"
 
 constexpr bool kConvertsPhotos = HAS_PHOTOS;
 #if HAS_PHOTOS
@@ -15,3 +16,5 @@ constexpr pf::PhotoLimits kPhotoLimits = {};
 // Draws the photo on a frame already created for the panel. The orientation written in the photo replaces options.exif.
 // Whatever goes wrong, the photo has to be skipped and the frame drawn again.
 pf::Status render_photo(pf::Reader &file, const pf::Panel &panel, const pf::RenderOptions &options, pf::Frame &frame);
+// A small copy for the pages.
+pf::Status shrink_photo(pf::Reader &file, pf::SmallCopy &copy);

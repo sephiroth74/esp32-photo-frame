@@ -15,7 +15,8 @@ namespace {
 // Collects the blocks given by the decoder into rows, and passes them on.
 struct Rows {
   static constexpr int kMost = 16; // rows of the tallest block
-  Renderer renderer;
+  void (*push)(void *, const uint8_t *) = nullptr;
+  void *context = nullptr;
   Buffer<uint8_t> strip;
   int width = 0, height = 0;
 
@@ -31,7 +32,7 @@ struct Rows {
     }
     if (block->x + columns >= self.width)
       for (int y = 0; y < rows; y++)
-        self.renderer.push(self.strip.data() + size_t(y) * self.width * 3);
+        self.push(self.context, self.strip.data() + size_t(y) * self.width * 3);
     return 1;
   }
 };
@@ -65,39 +66,74 @@ int32_t seek_file(JPEGFILE *file, int32_t position) {
 void close_file(void *) {} // whoever opened the file closes it
 
 // Plain JPEGs, sent from top to bottom. Progressive ones are left to the other decoder.
-Status render_plain(Reader &file, const Panel &panel, RenderOptions options, Frame &frame, bool &progressive) {
+struct PlainJpeg {
   Decoder decoder;
   Rows rows;
-  if (!decoder.jpeg)
-    return Status::OutOfMemory;
-  JPEGDEC &jpeg = *decoder.jpeg;
-  if (!jpeg.open(&file, int(file.size()), close_file, read_file, seek_file, Rows::draw))
-    return Status::BadPhoto;
-  const Size stored = {jpeg.getWidth(), jpeg.getHeight()};
-  progressive = jpeg.getJPEGType() == JPEG_MODE_PROGRESSIVE;
-  if (progressive)
+  Size size;
+  uint8_t orientation = 1;
+  bool progressive = false;
+
+  Status open(Reader &file) {
+    if (!decoder.jpeg)
+      return Status::OutOfMemory;
+    JPEGDEC &jpeg = *decoder.jpeg;
+    if (!jpeg.open(&file, int(file.size()), close_file, read_file, seek_file, Rows::draw))
+      return Status::BadPhoto;
+    size = {jpeg.getWidth(), jpeg.getHeight()};
+    progressive = jpeg.getJPEGType() == JPEG_MODE_PROGRESSIVE;
+    const int exif = jpeg.getOrientation();
+    orientation = exif >= 1 && exif <= 8 ? uint8_t(exif) : 1;
     return Status::Ok;
+  }
+  Size reduced(int parts) const { return {(size.w + parts - 1) / parts, (size.h + parts - 1) / parts}; }
 
-  const int orientation = jpeg.getOrientation();
-  options.exif = orientation >= 1 && orientation <= 8 ? uint8_t(orientation) : 1;
-  const Size upright = upright_size(stored, options.exif);
-  options.dest = photo_area(panel, stored, options); // now: the size of the reduced photo is rounded
-  const Size target = {options.dest.w, options.dest.h};
-  // Decoding at half size is much faster, and loses nothing visible when the photo has to shrink that much anyway.
-  const bool half = upright.w >= target.w * 2 && upright.h >= target.h * 2;
-  rows.width = half ? (stored.w + 1) / 2 : stored.w;
-  rows.height = half ? (stored.h + 1) / 2 : stored.h;
+  // The rows are as wide as reduced(parts). parts: 1, 2, 4 or 8.
+  Status decode(int parts, void (*push)(void *, const uint8_t *), void *context) {
+    rows.width = reduced(parts).w, rows.height = reduced(parts).h;
+    rows.push = push, rows.context = context;
+    if (!rows.strip.resize(size_t(rows.width) * 3 * Rows::kMost))
+      return Status::OutOfMemory;
+    decoder.jpeg->setPixelType(RGB8888);
+    decoder.jpeg->setUserPointer(&rows);
+    const int scale = parts == 8 ? JPEG_SCALE_EIGHTH : (parts == 4 ? JPEG_SCALE_QUARTER : (parts == 2 ? JPEG_SCALE_HALF : 0));
+    const bool decoded = decoder.jpeg->decode(0, 0, scale);
+    decoder.jpeg->close();
+    return decoded ? Status::Ok : Status::BadPhoto;
+  }
+};
 
-  const Status status = rows.strip.resize(size_t(rows.width) * 3 * Rows::kMost)
-                            ? rows.renderer.begin(panel, {rows.width, rows.height}, options, frame)
-                            : Status::OutOfMemory;
-  if (status != Status::Ok)
+Status render_plain(Reader &file, const Panel &panel, RenderOptions options, Frame &frame, bool &progressive) {
+  PlainJpeg jpeg;
+  Status status = jpeg.open(file);
+  progressive = jpeg.progressive;
+  if (status != Status::Ok || progressive)
     return status;
-  jpeg.setPixelType(RGB8888);
-  jpeg.setUserPointer(&rows);
-  const bool decoded = jpeg.decode(0, 0, half ? JPEG_SCALE_HALF : 0);
-  jpeg.close();
-  return decoded && rows.renderer.complete() ? Status::Ok : Status::BadPhoto;
+  options.exif = jpeg.orientation;
+  const Size upright = upright_size(jpeg.size, options.exif);
+  options.dest = photo_area(panel, jpeg.size, options); // now: the size of the reduced photo is rounded
+  // Decoding at half size is much faster, and loses nothing visible when the photo has to shrink that much anyway.
+  const int parts = upright.w >= options.dest.w * 2 && upright.h >= options.dest.h * 2 ? 2 : 1;
+  Renderer renderer;
+  status = renderer.begin(panel, jpeg.reduced(parts), options, frame);
+  if (status == Status::Ok)
+    status = jpeg.decode(parts, [](void *to, const uint8_t *rgb) { static_cast<Renderer *>(to)->push(rgb); }, &renderer);
+  return status == Status::Ok && !renderer.complete() ? Status::BadPhoto : status;
+}
+
+Status shrink_plain(Reader &file, SmallCopy &copy, bool &progressive) {
+  PlainJpeg jpeg;
+  Status status = jpeg.open(file);
+  progressive = jpeg.progressive;
+  if (status != Status::Ok || progressive)
+    return status;
+  const Size target = small_size(jpeg.size);
+  int parts = 8;
+  while (parts > 1 && (jpeg.reduced(parts).w < target.w || jpeg.reduced(parts).h < target.h))
+    parts /= 2;
+  status = copy.begin(jpeg.size, jpeg.reduced(parts), jpeg.orientation);
+  if (status == Status::Ok)
+    status = jpeg.decode(parts, SmallCopy::push, &copy);
+  return status == Status::Ok ? copy.finish() : status;
 }
 
 } // namespace
@@ -112,10 +148,21 @@ Status render_photo(Reader &file, const Panel &panel, const RenderOptions &optio
   return file.seek(0) ? render_progressive(file, panel, options, frame) : Status::ReadFailed;
 }
 
+Status shrink_photo(Reader &file, SmallCopy &copy) {
+  if (is_png(file))
+    return shrink_png(file, copy);
+  bool progressive = false;
+  const Status status = shrink_plain(file, copy, progressive);
+  if (!progressive)
+    return status;
+  return file.seek(0) ? shrink_progressive(file, copy) : Status::ReadFailed;
+}
+
 #else
 
 pf::Status render_photo(pf::Reader &, const pf::Panel &, const pf::RenderOptions &, pf::Frame &) {
   return pf::Status::UnsupportedPhoto;
 }
+pf::Status shrink_photo(pf::Reader &, pf::SmallCopy &) { return pf::Status::UnsupportedPhoto; }
 
 #endif

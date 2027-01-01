@@ -23,6 +23,15 @@ static const char *screen_name(Screen screen) {
   return names[uint8_t(screen)];
 }
 
+static void write_label(const PhotoLabel &label, JsonObject photo) {
+  photo["name"] = static_cast<const char *>(label.name);
+  if (label.taken.year) {
+    char day[16];
+    std::snprintf(day, sizeof(day), "%04d-%02d-%02d", label.taken.year % 10000, label.taken.month % 100, label.taken.day % 100);
+    photo["taken"] = day;
+  }
+}
+
 bool write_status(const WebStatus &s, const Settings &settings, Buffer<char> &json) {
   static constexpr const char *modes[] = {"setup", "code", "ready"};
   JsonDocument document;
@@ -69,6 +78,19 @@ bool write_status(const WebStatus &s, const Settings &settings, Buffer<char> &js
   wifi["lost"] = s.home_lost;
   wifi["own"] = !*s.home;
   document["card"]["present"] = s.card;
+  if (s.card && s.photos >= 0)
+    document["card"]["photos"] = s.photos;
+  if (s.picture) {
+    char tag[12];
+    std::snprintf(tag, sizeof(tag), "%08x", unsigned(s.picture));
+    document["picture"] = tag;
+    document["outdated"] = !s.panel || s.look != look_of(settings, *s.panel);
+    document["prepared"] = s.prepared;
+  }
+  const JsonArray photo = document["photo"].to<JsonArray>();
+  for (const PhotoLabel *label : {&s.labels.first, &s.labels.second})
+    if (!label->empty())
+      write_label(*label, photo.add<JsonObject>());
   const JsonObject memory = document["memory"].to<JsonObject>();
   memory["used"] = uint64_t(s.memory_used) * 1024;
   memory["total"] = uint64_t(s.memory_total) * 1024;
@@ -108,6 +130,14 @@ bool write_networks(const FoundNetwork *networks, int count, Buffer<char> &json)
     network["bars"] = wifi_bars(networks[i].dbm);
     network["open"] = networks[i].open;
   }
+  return write_json(document, json);
+}
+
+bool write_folders(const FolderName *names, int count, Buffer<char> &json) {
+  JsonDocument document;
+  const JsonArray list = document.to<JsonArray>();
+  for (int i = 0; i < count; i++)
+    list.add(static_cast<const char *>(names[i].path));
   return write_json(document, json);
 }
 

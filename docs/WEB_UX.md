@@ -1,6 +1,6 @@
 # Web pages
 
-These are the pages that the frame serves to phones and computers. **Where we are:** the frame serves first setup, code, Wi-Fi and Information, and keeps the choices made there. Photos, Frame and Google Drive only exist in the draft, which talks to a pretend frame (`web/src/fake.js`). The real one is behind `web/src/api.js`, with the requests described in [API.md](API.md).
+These are the pages that the frame serves to phones and computers. **Where we are:** the frame serves first setup, code, Frame, Wi-Fi and Information, and keeps the choices made there. Photos and Google Drive only exist in the draft, which talks to a pretend frame (`web/src/fake.js`). The real one is behind `web/src/api.js`, with the requests described in [API.md](API.md).
 
 To try the draft, with a list of all the situations:
 
@@ -18,7 +18,7 @@ The texts are in `i18n/en.json` and `i18n/it.json`, section `web`.
 3. **The frame only redraws when asked.** A refresh takes 30 seconds and uses battery: changes wait for the next photo, or for "Update now".
 4. **Errors appear where you caused them**, and say how to fix them. Problems use the same words as the display.
 5. **Phone first.** On a computer the frame stays on the left and the pages change on the right.
-6. **Nothing comes from the internet.** The phone may be on the network of the frame, without internet. The page served by the frame is 57 KB compressed; the engine that shows the photos will add about 20 KB.
+6. **Nothing comes from the internet.** The phone may be on the network of the frame, without internet. The page served by the frame is 75 KB compressed, with the engine that shows the photos.
 
 The language is that of the phone and can be changed. The one on the display stays as compiled.
 

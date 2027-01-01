@@ -706,6 +706,71 @@ static void test_inside() {
   CHECK(Library(c).next(position, frame) == Result::Failed);
 }
 
+// To see on the phone what the settings do.
+static void test_examples() {
+  Folder folder;
+  folder.write("1 wide.jpg", header(400, 300, kRed));
+  folder.write("2 tall.jpg", header(300, 400, kBlack));
+  folder.write("3 ready.pfr1", {1, 2, 3});
+  folder.write("4 damaged.jpg", {1, 2, 3});
+  folder.write("5 wide because turned.jpg", header(300, 400, kBlue, 6));
+  folder.write("6 tall.jpg", header(300, 400, kBlack));
+  const auto examples = [](const Library::Config &c, const char *current, bool only_turned) {
+    PhotoPosition position;
+    std::strcpy(position.path, current);
+    std::string found;
+    char path[PhotoPosition::kMostPath];
+    PhotoLabel label;
+    for (int n = 0; n < 9 && Library(c).example(position, only_turned, n, path, label); n++) {
+      found += path[0];
+      CHECK(!std::strncmp(path, label.name, std::strlen(label.name)) && label.name[0]);
+    }
+    return found;
+  };
+  Library::Config c = pairs_config(folder);
+  CHECK(examples(c, "", false) == "1256" && examples(c, "", true) == "15");
+  CHECK(examples(c, "2 tall.jpg", false) == "2561" && examples(c, "2 tall.jpg", true) == "51");
+  CHECK(examples(c, "3 ready.pfr1", false) == "5612"); // the current one is not an original
+  CHECK(examples(pairs_config(folder, false), "6 tall.jpg", true) == "62");
+  c.order = PhotoOrder::Random;
+  std::string any = examples(c, "5 wide because turned.jpg", false);
+  CHECK(any[0] == '5');
+  std::sort(any.begin(), any.end());
+  CHECK(any == "1256");
+  c.limits.pixels = 300 * 400 - 1;
+  CHECK(examples(c, "", false).empty());
+  c.convert = nullptr;
+  CHECK(examples(c, "", false).empty());
+  CHECK(folder.copies("").empty());
+
+  // Many ready files do not hide the others.
+  Folder large;
+  for (int i = 0; i < 60; i++)
+    large.write("a" + std::to_string(i) + ".pfr1", {1});
+  large.write("z.jpg", header(400, 300, kRed));
+  CHECK(examples(pairs_config(large), "a5.pfr1", false) == "z");
+}
+
+static void test_folders() {
+  Folder folder;
+  for (const char *name : {"a.jpg", "sea/2026/c.JPG", "sea 10/d.png", "sea 9/e.pfr1", "texts/notes.txt", ".hidden/f.jpg", "deep/er/and/deeper/g.jpg"})
+    folder.write(name, {1});
+  FolderName names[10];
+  std::string found;
+  const auto list = [&](int most) {
+    const int count = list_folders(folder.root.c_str(), names, most);
+    found.clear();
+    for (int i = 0; i < count; i++)
+      found += std::string(names[i].path) + ";";
+    return found;
+  };
+  CHECK_MSG(list(10) == "deep;deep/er;deep/er/and;deep/er/and/deeper;sea;sea 9;sea 10;sea/2026;", "%s", found.c_str());
+  CHECK(list(3) == "deep;deep/er;deep/er/and;" && list(0).empty());
+  CHECK(list_folders("/tmp/photoframe-test-missing", names, 10) == 0);
+  folder.write(std::string(200, 'n') + "/h.jpg", {1}); // its name cannot be written in the settings
+  CHECK(list_folders(folder.root.c_str(), names, 10) == 8);
+}
+
 static void test_long_paths() {
   Folder folder;
   std::string deep;
@@ -770,6 +835,8 @@ int main() {
   test_png_files();
   test_ready_files();
   test_inside();
+  test_examples();
+  test_folders();
   test_long_paths();
   return test_result();
 }

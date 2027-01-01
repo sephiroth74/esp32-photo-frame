@@ -175,13 +175,13 @@ With a 4:3 photo on the 7.3" panel, cropping removes about 55% of the image, the
 | Photo change | every 4 hours | from 5 minutes to 30 days, or only with NEXT |
 | Night pause | 23:00 to 7:00 | other times, or no pause |
 | Problem icons | on | off |
-| Status bar on the photo | off | on: date and time, WiFi, battery |
+| Status bar on the photo | off | on: date and time, WiFi, battery; at the top or at the bottom, normal or small |
 | Text on the photo | none | date taken, photo name, or both |
 | Position of the text | bottom left | bottom or top; left, center or right |
 
-With status bar and text turned on, and with text on a pair:
+With status bar and text turned on, with a small bar at the bottom, and with text on a pair:
 
-<img src="images/frame/2-photo-bar-and-text.png" width="190"> <img src="images/frame/2-photo-pair-and-text.png" width="190">
+<img src="images/frame/2-photo-bar-and-text.png" width="190"> <img src="images/frame/2-photo-small-bar.png" width="190"> <img src="images/frame/2-photo-pair-and-text.png" width="190">
 
 **Date taken:** the one the camera wrote in the photo. If it is missing, the one in the name of the file, like `IMG-20250814-WA0001` or `2025-08-14 18.30`: WhatsApp removes the first one, and `.pfr1` files do not have it. Without either, no date is written.
 
@@ -189,7 +189,7 @@ With status bar and text turned on, and with text on a pair:
 
 In a pair each photo has its own text, in the same position of its half. The text never covers the status bar or the icons. Texts that are too long end with "…".
 
-The bar takes a white strip at the top and covers that part of the photo. The time is that of the last drawing, not the current one: this is why it says "Updated".
+The bar takes a white strip at the top or at the bottom, and covers that part of the photo. It is 8 mm high, or 5 mm when it is small. The time is that of the last drawing, not the current one: this is why it says "Updated".
 
 ## 3 Connect
 

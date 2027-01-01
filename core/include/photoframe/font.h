@@ -23,7 +23,7 @@ struct Font {
 
 struct FontSet {
   uint16_t ppi;
-  const Font *title, *body, *small, *code;
+  const Font *title, *body, *small, *tiny, *code;
 };
 
 // Fonts closest to the requested PPI. The firmware only contains those of its own panel.

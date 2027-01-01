@@ -46,6 +46,8 @@ The web interface and the apps send and receive this same JSON. These are the de
   "on_photo": {
     "problem_icons": true,
     "status_bar": false,
+    "status_bar_size": "normal",
+    "status_bar_position": "top",
     "date": false,
     "name": false,
     "text_position": "bottom-left"
@@ -71,6 +73,8 @@ The web interface and the apps send and receive this same JSON. These are the de
 | `image.dithering_strength` | 0 to 1 | |
 | `image.colors` | `pure`, `real` | Colors used to choose the inks: ideal, or those measured on the panel, if known |
 | `on_photo.problem_icons`, `status_bar`, `date`, `name` | `true`, `false` | What is drawn over the photo. Date and name: [where they come from](DEVICE_UX.md#2-photo) |
+| `on_photo.status_bar_size` | `normal`, `small` | 8 or 5 millimetres |
+| `on_photo.status_bar_position` | `top`, `bottom` | Where it covers the photo |
 | `on_photo.text_position` | `bottom-left`, `bottom-center`, `bottom-right`, `top-left`, `top-center`, `top-right` | Where date and name are written. In a pair, in each half |
 
 Rules, checked in [`core/tests/test_settings.cpp`](../core/tests/test_settings.cpp):

@@ -35,6 +35,10 @@ int pf_image_begin(pf_image *image, int width, int height, const pf_options *opt
 int pf_image_rows(pf_image *image, const uint8_t *pixels, int rows, int channels);
 int pf_image_complete(const pf_image *image); /* 1 when the whole photo has arrived */
 
+/* Opens a finished .pfr1 file, to see it with pf_image_preview. The image turns as the file says, so its width and height may
+   change. 0 = ok, otherwise an error code. */
+int pf_image_open(pf_image *image, const uint8_t *file, size_t size);
+
 /* Finished .pfr1 file. The pointer is valid until the next call on the same image. NULL if memory runs out. */
 const uint8_t *pf_image_encode(pf_image *image, size_t *size);
 /* RGBA preview, width x height as seen by the viewer. Same lifetime. */

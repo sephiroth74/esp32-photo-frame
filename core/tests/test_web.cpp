@@ -122,6 +122,26 @@ static void test_status() {
   CHECK(has(json, "{\"id\":\"card_missing\",\"code\":\"SD-01\"}"));
   s.has_battery = false;
   CHECK(!has(status_of(s, settings), "\"battery\""));
+
+  CHECK(has(json, "\"photo\":[]") && !has(json, "picture") && !has(json, "\"photos\":1"));
+  s.photos = 12;
+  s.picture = 0xab12;
+  s.look = look_of(settings, *s.panel) + 1;
+  std::strcpy(s.labels.first.name, "Gita \"al lago\"");
+  s.labels.first.taken = {2026, 5, 1, 5};
+  s.labels.second.taken = {1999, 12, 31, 5};
+  json = status_of(s, settings);
+  CHECK(has(json, "\"card\":{\"present\":true,\"photos\":12}") && has(json, "\"picture\":\"0000ab12\",\"outdated\":true,\"prepared\":false"));
+  CHECK_MSG(has(json, "\"photo\":[{\"name\":\"Gita \\\"al lago\\\"\",\"taken\":\"2026-05-01\"},{\"name\":\"\",\"taken\":\"1999-12-31\"}]"), "%s",
+            json.c_str());
+
+  s.look--;
+  CHECK(has(status_of(s, settings), "\"outdated\":false"));
+
+  const FolderName folders[] = {{"2025"}, {"2025/mare"}};
+  Buffer<char> list;
+  CHECK(write_folders(folders, 2, list) && std::string(list.data()) == "[\"2025\",\"2025/mare\"]");
+  CHECK(write_folders(folders, 0, list) && std::string(list.data()) == "[]");
 }
 
 static void test_networks() {

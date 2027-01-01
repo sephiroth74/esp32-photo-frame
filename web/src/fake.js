@@ -8,7 +8,7 @@ const Fake = (() => {
     display: "connect", // what the display shows: connect, or photo when the frame is reachable through the cable
     address: "photoframe-a7.local", hotspot: "PhotoFrame-A7",
     panel: { id: "GDEP073E01", width: 800, height: 480, ppi: 128, inches: 7.3, colors: 6 },
-    version: "2.0.0", next_change: "15:00", battery: { measured: true, percent: 78, cable: false },
+    now: "2027-01-01T14:30", version: "2.0.0", next_change: "15:00", battery: { measured: true, percent: 78, cable: false },
     wifi: { network: "Rossi", bars: 3, lost: false, own: false },
     card: { present: true, photos: Scenes.length, used: 3.2e9, total: 32e9 },
     memory: { used: 2.1e6, total: 9.9e6, room: 38 },
@@ -19,7 +19,7 @@ const Fake = (() => {
       change: { by_itself: true, every_minutes: 240, night_pause: true, night_from: "23:00", night_to: "07:00" },
       frame: { orientation: "portrait", upside_down: false, led: true },
       image: { brightness: 2.2, contrast: 1.6, saturation: 1.2, dithering: "floyd-steinberg", dithering_strength: 1, colors: "pure" },
-      on_photo: { problem_icons: true, status_bar: false, date: false, name: false, text_position: "bottom-left" },
+      on_photo: { problem_icons: true, status_bar: false, status_bar_size: "normal", status_bar_position: "top", date: false, name: false, text_position: "bottom-left" },
     },
   };
   const queued = (...items) => { state.queue = items.map(([id, progress]) => ({ photo: Scenes[id], progress, done: progress === 1 })); };
@@ -59,6 +59,7 @@ const Fake = (() => {
     },
     async save(patch) { for (const [section, values] of Object.entries(patch)) Object.assign(state.settings[section], values); },
     watch() {},
+    async see() {},
     async done() {},
     async setup(home, settings) { for (const [section, values] of Object.entries(settings)) Object.assign(state.settings[section], values); },
     async retry() { state.card.present = true; state.problems = []; },

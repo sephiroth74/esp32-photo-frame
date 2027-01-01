@@ -19,6 +19,8 @@ struct PhotoLabels {
   bool operator==(const PhotoLabels &) const = default;
 };
 
+enum class BarSize : uint8_t { Normal, Small }; // of the status bar over the photo
+
 // Where it is written on the photo.
 enum class LabelPlace : uint8_t { BottomLeft, BottomCenter, BottomRight, TopLeft, TopCenter, TopRight };
 constexpr int kLabelPlaceCount = 6;

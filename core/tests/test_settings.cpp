@@ -76,6 +76,8 @@ static void test_defaults() {
   "on_photo": {
     "problem_icons": true,
     "status_bar": false,
+    "status_bar_size": "normal",
+    "status_bar_position": "top",
     "date": false,
     "name": false,
     "text_position": "bottom-left"
@@ -92,7 +94,7 @@ static void test_round_trip() {
     "change":{"by_itself":false,"every_minutes":5,"night_pause":false,"night_from":"00:00","night_to":"23:59"},
     "frame":{"orientation":"landscape","upside_down":true,"led":false},
     "image":{"brightness":0.75,"contrast":1,"saturation":0,"dithering":"jarvis","dithering_strength":0.5,"colors":"real"},
-    "on_photo":{"problem_icons":false,"status_bar":true,"date":true,"name":true,"text_position":"top-center"}})";
+    "on_photo":{"problem_icons":false,"status_bar":true,"status_bar_size":"small","status_bar_position":"bottom","date":true,"name":true,"text_position":"top-center"}})";
   CHECK(read(changed, s).ok());
   for (int i = 0; i < 2; i++) { // as read, and after writing and reading it again
     CHECK(s.source == Source::Drive && std::string(s.folder) == "Città/mare \"2026\"" && s.order == PhotoOrder::Name);
@@ -100,7 +102,7 @@ static void test_round_trip() {
     CHECK(s.timing.night_start == 0 && s.timing.night_end == 23 * 60 + 59 && !s.portrait && s.upside_down && !s.led);
     CHECK(s.image.brightness == 0.75f && s.image.contrast == 1 && s.image.saturation == 0 && s.image.strength == 0.5f);
     CHECK(s.image.dither == Dither::Jarvis && s.image.palette == kColor.measured && !s.icons && s.bar && s.date && s.name &&
-          s.place == LabelPlace::TopCenter);
+          s.place == LabelPlace::TopCenter && s.bar_size == BarSize::Small && s.bar_at_bottom);
     const std::string json = json_of(s);
     s = default_settings(kColor, kAll);
     CHECK(read(json, s).ok());
@@ -154,6 +156,29 @@ static void test_refused() {
   s = default_settings(kMono, kCardOnly);
   CHECK(read(R"({"photos":{"source":"drive"}})", s, kCardOnly, kMono).refused == 1 && s.source == Source::Card);
   CHECK(read(R"({"image":{"colors":"real"}})", s, kCardOnly, kMono).refused == 1);
+}
+
+// The picture on the display is good as long as this number does not change.
+static void test_look() {
+  const Settings before = default_settings(*find_panel("GDEP073E01"), {true, false, false, true});
+  const Panel &panel = *find_panel("GDEP073E01");
+  const uint32_t look = look_of(before, panel);
+  const auto changes = [&](auto change) {
+    Settings after = before;
+    change(after);
+    return look_of(after, panel) != look;
+  };
+  CHECK(look != 0 && !changes([](Settings &) {}));
+  CHECK(changes([](Settings &s) { s.portrait = false; }) && changes([](Settings &s) { s.upside_down = true; }));
+  CHECK(changes([](Settings &s) { s.image.brightness = 1; }) && changes([](Settings &s) { s.image.contrast = 1; }));
+  CHECK(changes([](Settings &s) { s.image.saturation = 1; }) && changes([](Settings &s) { s.image.strength = .5f; }));
+  CHECK(changes([](Settings &s) { s.image.dither = Dither::Atkinson; }) && changes([&](Settings &s) { s.image.palette = panel.measured; }));
+  CHECK(changes([](Settings &s) { s.other_way = OtherWay::Crop; }) && changes([](Settings &s) { s.other_way = OtherWay::Whole; }));
+  CHECK(!changes([](Settings &s) { s.date = s.bar = true, s.led = false, s.timing.interval_s = 900, s.order = PhotoOrder::Name; }));
+  CHECK(look_of(before, *find_panel("GDEB0709E01")) != look);
+  Settings chosen = before, restarted = before; // what the page sends has more digits than the file
+  CHECK(read(R"({"image":{"brightness":2.78721437,"dithering_strength":0.33333}})", chosen).ok() && read(json_of(chosen), restarted).ok());
+  CHECK(look_of(chosen, panel) == look_of(restarted, panel) && look_of(chosen, panel) != look);
 }
 
 static void test_not_json() {
@@ -220,6 +245,7 @@ int main() {
   test_round_trip();
   test_partial();
   test_refused();
+  test_look();
   test_not_json();
   test_file();
   return test_result();

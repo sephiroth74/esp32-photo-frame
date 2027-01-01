@@ -44,6 +44,8 @@ int draw_badges(uint8_t badges, const Panel &panel, uint8_t rotation, Frame &fra
 struct PhotoOverlay {
   const char *locale = nullptr;
   bool bar = false; // status bar; it already contains the problem icons
+  BarSize bar_size = BarSize::Normal;
+  bool bar_at_bottom = false;
   StatusBar status;
   bool pair = false;  // two photos: each one has its texts in its half
   PhotoLabels labels; // what is empty is not written

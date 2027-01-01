@@ -25,7 +25,7 @@ struct Features {
 enum class OtherWay : uint8_t { Pairs, Crop, Whole };
 
 struct Settings {
-  static constexpr size_t kMostFolder = 128, kMostTimeZone = 64;
+  static constexpr size_t kMostFolder = sizeof(FolderName), kMostTimeZone = 64;
 
   // Where the photos come from, and in which order
   Source source = Source::Card;
@@ -46,6 +46,8 @@ struct Settings {
 
   // Drawn over the photo
   bool icons = true, bar = false, date = false, name = false;
+  BarSize bar_size = BarSize::Normal;
+  bool bar_at_bottom = false;
   LabelPlace place = LabelPlace::BottomLeft; // of date and name
 };
 
@@ -73,6 +75,8 @@ SettingsFile load_settings(const char *path, const Panel &panel, const Features 
 bool save_settings(const char *path, const Settings &settings);
 
 RenderOptions render_options(const Settings &settings, const Panel &panel);
+// A number that changes with the settings that change how a photo is converted. Never 0.
+uint32_t look_of(const Settings &settings, const Panel &panel);
 // Only the parts that people want to see over the photo.
 PhotoLabels shown_labels(const Settings &settings, PhotoLabels labels);
 // The photos chosen, among those in folder. settings must stay where it is as long as the library is used.

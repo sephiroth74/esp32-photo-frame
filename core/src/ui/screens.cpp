@@ -60,15 +60,21 @@ public:
     return found && text_width(content_.home_network, *fonts_.body) <= mm10(600);
   }
   bool draw() {
-    status_bar(mm10(45));
+    top_ = mm10(45);
+    status_bar(top_, BarSize::Normal);
+    top_ += mm10(kBars[0].size + kBars[0].space) + line();
     return canvas_.width() >= canvas_.height() ? landscape() : portrait();
   }
 
-  // White band at the top with the status bar, over the photo.
-  int photo_bar_height() const { return mm10(15 + 55 + 12); }
-  bool photo_bar() {
-    canvas_.fill({0, 0, canvas_.width(), photo_bar_height()}, kWhite);
-    status_bar(mm10(15));
+  // White band with the status bar, over the photo.
+  int photo_bar_height(BarSize size) const {
+    const BarLook &look = kBars[int(size)];
+    return mm10(look.edge + look.size + look.space);
+  }
+  bool photo_bar(BarSize size, bool at_bottom) {
+    const int height = photo_bar_height(size), top = at_bottom ? canvas_.height() - height : 0;
+    canvas_.fill({0, top, canvas_.width(), height}, kWhite);
+    status_bar(at_bottom ? canvas_.height() - mm10(kBars[int(size)].edge + kBars[int(size)].size) : mm10(kBars[int(size)].edge), size, at_bottom);
     return done();
   }
 
@@ -301,10 +307,17 @@ private:
   }
 
   // Date and time on the left; problems, WiFi and battery on the right.
-  void status_bar(int top) {
+  struct BarLook { // tenths of a millimetre
+    int edge, size, space, gap; // from the edge of the photo, of the icons, from there to the line, between the icons
+  };
+  static constexpr BarLook kBars[] = {{15, 55, 12, 18}, {9, 36, 8, 12}};
+  int line() const { return mm10(2) > 0 ? mm10(2) : 1; }
+
+  void status_bar(int top, BarSize bar, bool line_above = false) {
     const StatusBar &status = content_.status;
-    const Font &font = *fonts_.small;
-    const int margin = mm10(60), size = mm10(55), gap = mm10(18), line = mm10(2) > 0 ? mm10(2) : 1;
+    const BarLook &look = kBars[int(bar)];
+    const Font &font = bar == BarSize::Small ? *fonts_.tiny : *fonts_.small;
+    const int margin = mm10(60), size = mm10(look.size), gap = mm10(look.gap);
     const int baseline = top + (size + font.ascent * 3 / 4) / 2;
     int x = canvas_.width() - margin;
     if (status.battery >= 0) {
@@ -341,8 +354,8 @@ private:
         expand("{date}, {time}", text);
       fits_ &= canvas_.text(margin, baseline, text, font, kBlack) <= x - gap - margin;
     }
-    canvas_.fill({margin, top + size + mm10(12), canvas_.width() - 2 * margin, line}, kBlack);
-    top_ = top + size + mm10(12) + line;
+    const int y = line_above ? top - mm10(look.space) - line() : top + size + mm10(look.space);
+    canvas_.fill({margin, y, canvas_.width() - 2 * margin, line()}, kBlack);
   }
 
   // Title at the top, code or icon in the center with the text below, note at the bottom.
@@ -546,14 +559,16 @@ bool draw_photo_overlay(const PhotoOverlay &overlay, const Panel &panel, uint8_t
     return false;
   const Size view = panel.viewer(rotation);
   const bool at_top = overlay.place >= LabelPlace::TopLeft;
-  const int bar = overlay.bar ? layout.photo_bar_height() : 0;
-  const bool ok = !overlay.bar || layout.photo_bar();
+  const int bar = overlay.bar ? layout.photo_bar_height(overlay.bar_size) : 0;
+  const bool ok = !overlay.bar || layout.photo_bar(overlay.bar_size, overlay.bar_at_bottom);
   const int icons = overlay.bar ? 0 : draw_badges(overlay.status.badges, panel, rotation, frame);
   for (int i = 0; i < (overlay.pair ? 2 : 1); i++) {
     Rect area = overlay.pair ? pair_slot(view, i, pair_gap(panel)) : Rect{0, 0, view.w, view.h};
-    if (at_top && area.y == 0)
+    if (at_top && area.y == 0 && !overlay.bar_at_bottom)
       area.y += bar, area.h -= bar;
-    if (!at_top && area.x + area.w == view.w && area.y + area.h == view.h)
+    if (!at_top && area.y + area.h == view.h && overlay.bar_at_bottom)
+      area.h -= bar;
+    if (!at_top && area.x + area.w == view.w && area.y + area.h == view.h) // never together with the bar
       area.w -= icons;
     layout.photo_caption(i ? overlay.labels.second : overlay.labels.first, area, overlay.place);
   }

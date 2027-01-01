@@ -1,4 +1,5 @@
 #include "photoframe/exif.h"
+#include "photoframe/jpeg_writer.h"
 #include "photoframe/png.h"
 #include <cstring>
 
@@ -90,6 +91,41 @@ ExifInfo read_exif(const uint8_t *data, size_t len) {
     at += 2 + size;
   }
   return {};
+}
+
+bool read_thumbnail(Reader &file, Buffer<uint8_t> &jpeg) {
+  uint8_t head[10];
+  if (!file.seek(0) || file.read(head, 2) != 2 || head[0] != 0xFF || head[1] != 0xD8)
+    return false;
+  for (size_t at = 2;;) {
+    if (!file.seek(at) || file.read(head, 10) != 10 || head[0] != 0xFF)
+      return false;
+    const uint8_t marker = head[1];
+    const size_t size = size_t(head[2]) << 8 | head[3];
+    if (marker < 0xE0 || size < 8) // it comes before everything else
+      return false;
+    at += 2 + size;
+    if (marker != 0xE1 || std::memcmp(head + 4, "Exif\0\0", 6) != 0)
+      continue;
+    Buffer<uint8_t> data;
+    if (!data.resize(size - 8) || file.read(data.data(), data.size()) != data.size() || data.size() < 8)
+      return false;
+    const ExifInfo info = read_exif_block(data.data(), data.size());
+    const Tiff tiff = {data.data(), data.size(), data[0] == 'I'};
+    const size_t main = tiff.get(4, 4), second = tiff.get(main + 2 + size_t(tiff.get(main, 2)) * 12, 4);
+    const size_t start = tiff.find(second, 0x0201), length = tiff.find(second, 0x0202);
+    const size_t from = start ? tiff.get(start + 8, 4) : 0, bytes = length ? tiff.get(length + 8, 4) : 0;
+    if (bytes < 4 || from > data.size() || data.size() - from < bytes || data[from] != 0xFF || data[from + 1] != 0xD8)
+      return false;
+    uint8_t turn[kTurnBytes];
+    write_turn(info.orientation, turn);
+    if (!jpeg.resize(bytes + kTurnBytes))
+      return false;
+    std::memcpy(jpeg.data(), data.data() + from, 2);
+    std::memcpy(jpeg.data() + 2, turn, kTurnBytes);
+    std::memcpy(jpeg.data() + 2 + kTurnBytes, data.data() + from + 2, bytes - 2);
+    return true;
+  }
 }
 
 bool read_info(Reader &file, PhotoInfo &info) {

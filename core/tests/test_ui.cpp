@@ -91,11 +91,12 @@ int main() {
   for (size_t p = 0; const Panel *panel = panel_at(p); p++)
     for (uint8_t rotation = 0; rotation < 4; rotation++)
       for (const char *name : {"", "Mare", "àèìòùàèìòùàèìòùàèìòùàèìòùàèìòùàèìòùàèìòùàèìòùàèìòùàèìòùàèìòùàèìòùàèìòù"})
-        for (bool bar : {false, true})
+        for (int kind = 0; kind < 5; kind++) // no bar, normal or small, at the top or at the bottom
           for (const char *locale : {"it", "en"}) {
             PhotoOverlay o;
             o.locale = locale;
-            o.bar = bar;
+            const bool bar = kind > 0, small = kind == 2 || kind == 4, low = kind > 2;
+            o.bar = bar, o.bar_size = small ? BarSize::Small : BarSize::Normal, o.bar_at_bottom = low;
             o.status = sample(locale, Link::Home).status;
             for (bool pair : {false, true}) {
               o.pair = pair;
@@ -107,7 +108,7 @@ int main() {
               CHECK(draw_photo_overlay(o, *panel, rotation, frame));
               // Each text in its place, without covering the bar or the icons.
               const Size view = panel->viewer(rotation);
-              const int margin = (panel->ppi * 30 + 127) / 254, bar_height = (panel->ppi * 82 + 127) / 254;
+              const int margin = (panel->ppi * 30 + 127) / 254, bar_height = bar ? (panel->ppi * (small ? 53 : 82) + 127) / 254 : 0;
               const auto at = [&](int px, int py) {
                 const Point p = to_native({px, py}, panel->native(), rotation);
                 return frame.get(p.x, p.y);
@@ -121,7 +122,8 @@ int main() {
                   Rect area = pair ? pair_slot(view, i, pair_gap(*panel)) : Rect{0, 0, view.w, view.h};
                   const bool top = place >= 3, last = i == int(pair);
                   // The row in the middle of the box border: from there, its left and right ends are found.
-                  const int y = top ? area.y + margin + (bar && area.y == 0 ? bar_height : 0) + 2 : area.y + area.h - margin - 3;
+                  const int y = top ? area.y + margin + (!low && area.y == 0 ? bar_height : 0) + 2
+                                    : area.y + area.h - (low && area.y + area.h == view.h ? bar_height : 0) - margin - 3;
                   const int end = area.x + area.w - (last && !top ? badges : 0);
                   int from = area.x, to = end - 1;
                   while (from < to && at(from, y) == kBlack)
@@ -132,7 +134,7 @@ int main() {
                   const int column = place % 3;
                   CHECK_MSG(from < to && left >= margin && right >= margin && (column != 0 || left <= margin + corner) &&
                                 (column != 2 || right <= margin + corner) && (column != 1 || std::abs(left - right) <= 1),
-                            "%s, rotation %d, bar %d, pair %d, text %d, place %d: %d %d", panel->id, rotation, bar, pair, i, place, left, right);
+                            "%s, rotation %d, kind of bar %d, pair %d, text %d, place %d: %d %d", panel->id, rotation, kind, pair, i, place, left, right);
                 }
               }
             }

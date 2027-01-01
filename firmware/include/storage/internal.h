@@ -1,19 +1,26 @@
 // The memory of the board: settings and photos sent from the phone. Files appear in the folder kFolder.
 #pragma once
+#include "photoframe/pfr.h"
 
 namespace internal {
 
 constexpr char kFolder[] = "/internal";
 constexpr char kSettings[] = "/internal/settings.json";
 constexpr char kState[] = "/internal/state.bin";
-constexpr char kPhoto[] = "/internal/photo.pfr1"; // the one on the display, to draw it again without the card
-constexpr char kPhotoTemporary[] = "/internal/photo.tmp";
 
 // The first time it is formatted. false if it is faulty: everything works with the default settings.
 bool start();
 
 // Kilobytes. Takes some milliseconds.
 void usage(unsigned &used, unsigned &total);
+
+// The picture on the display, without texts, to draw it again without the card and to show it on the phone. look: the settings
+// it was made with, see look_of(); when reading, 0 = any. These functions can be called from any task.
+bool save_photo(const pf::Frame &frame, uint8_t rotation, uint32_t look);
+bool read_photo(const pf::Panel &panel, uint32_t look, pf::Frame &frame);
+bool read_photo(pf::Buffer<uint8_t> &file);
+// Changes with the picture. 0 = there is none.
+uint32_t photo_tag(uint32_t &look);
 
 // Full reset: nothing is left.
 bool erase();

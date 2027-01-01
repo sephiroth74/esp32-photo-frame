@@ -64,6 +64,8 @@ function drawing(portrait, photos) {
 const portrait = () => S.settings.frame.orientation === "portrait";
 const turned = photo => (photo.source.width > photo.source.height) === portrait();
 const currentPhoto = () => S.photos.find(photo => photo.id === S.current) || S.photos[0];
+// What changes how a photo is converted.
+const look = () => JSON.stringify([S.settings.frame.orientation, S.settings.photos.turned_other_way, S.settings.image]);
 const pixelsOf = photo => photo.pixels ||= photo.source.getContext("2d").getImageData(0, 0, photo.source.width, photo.source.height);
 
 // Same steps as a slider in both directions: 0 is the recommended value, 10 is the farthest one.
@@ -80,55 +82,111 @@ function partsFor(photo) {
   return other ? [part(photo), part(other)] : [part(photo)];
 }
 
-// Texts as core/src/ui/screens.cpp writes them. The final page will use that code too.
+// The real frame sends the picture of its display, S.shown, which is the preview until a setting changes the photo. Then the
+// preview is made here from the same photo, or from one turned the other way when that is what people are choosing. They are
+// asked for one at a time, and only when they are needed: first a rough copy of each, then a better one.
+function preview() {
+  if (api.example && S.seen !== S.picture) return { draw: S.shown }; // it is arriving
+  const unchanged = S.shown && (S.shown.look === look() || (S.prepared && S.shown.pixels.height > S.shown.pixels.width === portrait()));
+  const other = openRow === "other" && !(unchanged && S.photo.length === 2);
+  if (unchanged && !other && !(openRow === "colors" && S.prepared)) return { draw: S.shown };
+  const first = api.example && !S.looked.first ? null : currentPhoto();
+  const draw = (other ? S.photos.find(turned) || first : first) || S.shown;
+  return { draw, missing: api.example && (another(other) || better(draw)) };
+}
+// The next photo to ask for. null if those already here are enough.
+function another(other) {
+  if (!S.looked.first) return { turned: false, n: 0 };
+  const side = S.settings.frame.orientation, enough = S.settings.photos.turned_other_way === "pairs" ? 2 : 1;
+  if (!other && !(currentPhoto() && turned(currentPhoto()))) return null;
+  return S.looked[side] === "all" || S.photos.filter(turned).length >= enough ? null : { turned: true, n: S.looked[side] || 0 };
+}
+function better(draw) {
+  const photo = draw && draw !== S.shown && partsFor(draw).map(part => part.photo).find(one => one.rough);
+  return photo ? { ...photo.from, photo } : null;
+}
+let fetching = false;
+async function fetchPhotos() {
+  if (fetching) return;
+  fetching = true;
+  try {
+    for (let next; S.mode === "ready" && show.page === "frame" && (next = preview().missing);) {
+      const { looked } = S, side = S.settings.frame.orientation;
+      $("frame").classList.toggle("working", !next.photo);
+      const got = await api.example(next.turned, next.n, !next.photo);
+      const source = got && await canvasOf(got.file, got.shape).catch(() => null);
+      if (looked !== S.looked) continue; // another photo is on the display: what arrived is of before
+      if (next.photo) {
+        next.photo.rough = false;
+        if (source && got.id === next.photo.id) Object.assign(next.photo, { source, pixels: null });
+      } else {
+        if (source && !S.photos.some(one => one.id === got.id)) S.photos.push({ ...got, source, from: next, adjust: {} });
+        if (next.turned) looked[side] = got ? next.n + 1 : "all";
+        else if (!got) Object.assign(looked, { first: true, portrait: "all", landscape: "all" });
+        else { looked.first = true; S.current = got.id; }
+      }
+      paint(preview().draw, !next.photo);
+    }
+  } catch { setTimeout(fetchPhotos, 5000); } finally { fetching = false; }
+  $("frame").classList.remove("working");
+}
+
+// Much like core/src/ui/screens.cpp writes them. parts: name and date of the photo, or of the two of a pair.
 function writeTexts(c, w, h, parts) {
   const on = S.settings.on_photo, paper = "#f7f7f7", ink = "#402944";
-  const bar = on.status_bar ? 42 : 0;
-  c.font = "18px Ubuntu"; c.textBaseline = "middle";
+  const small = on.status_bar_size === "small", low = on.status_bar_position === "bottom", bar = !on.status_bar ? 0 : small ? 27 : 41;
+  c.font = "17px Ubuntu"; c.textBaseline = "middle";
   const warn = on.problem_icons && (S.problems.length || batteryLow());
-  parts.forEach(({ photo }, index) => {
-    const text = [on.date && day(photo.taken), on.name && photo.name].filter(Boolean).join(" · ");
+  parts.forEach((photo, index) => {
+    const text = [on.date && photo.taken && day(photo.taken), on.name && photo.name].filter(Boolean).join(" · ");
     if (!text) return;
     const [vertical, side] = on.text_position.split("-");
-    const half = parts.length === 2 ? (portrait() ? [0, index * h / 2, w, h / 2] : [index * w / 2, 0, w / 2, h]) : [0, 0, w, h];
+    const half = parts.length === 2 ? (h > w ? [0, index * h / 2, w, h / 2] : [index * w / 2, 0, w / 2, h]) : [0, 0, w, h];
     const wide = c.measureText(text).width + 18, margin = 15;
     const x = half[0] + (side === "left" ? margin : side === "right" ? half[2] - wide - margin : (half[2] - wide) / 2);
-    const top = half[1] + margin + (half[1] === 0 ? bar : 5);
-    const y = vertical === "top" ? top : half[1] + half[3] - 30 - margin;
+    const y = vertical === "top" ? half[1] + margin + (half[1] === 0 && !low ? bar : 0) : half[1] + half[3] - 30 - margin - (half[1] + half[3] === h && low ? bar : 0);
     c.fillStyle = paper; c.beginPath(); c.roundRect(x, y, wide, 30, 7); c.fill();
     c.fillStyle = ink; c.fillText(text, x + 9, y + 16);
   });
   if (bar) {
-    c.fillStyle = paper; c.fillRect(0, 0, w, bar);
-    c.fillStyle = ink; c.fillText(moment("2027-01-01T14:30"), 16, bar / 2 + 1);
-    const level = S.battery.percent + "%", x = w - 16 - c.measureText(level).width;
-    c.fillText(level, x, bar / 2 + 1);
-    c.strokeStyle = ink; c.lineWidth = 2; c.strokeRect(x - 34, 15, 24, 12); c.fillRect(x - 31, 18, 18 * S.battery.percent / 100, 6); c.fillRect(x - 9, 18, 3, 6);
+    const top = low ? h - bar : 0, middle = top + bar / 2;
+    c.fillStyle = paper; c.fillRect(0, top, w, bar);
+    c.fillStyle = ink; c.fillRect(30, low ? top - 1 : bar, w - 60, 1);
+    if (small) c.font = "13px Ubuntu";
+    c.fillText(moment(S.now || Date.now()), 30, middle + 1);
+    if (S.battery.percent != null) {
+      const level = S.battery.percent + "%", x = w - 30 - c.measureText(level).width, k = small ? .65 : 1;
+      c.fillText(level, x, middle + 1);
+      c.strokeStyle = ink; c.lineWidth = 2 * k; c.strokeRect(x - 34 * k, middle - 6 * k, 24 * k, 12 * k); c.fillRect(x - 31 * k, middle - 3 * k, 18 * k * S.battery.percent / 100, 6 * k); c.fillRect(x - 9 * k, middle - 3 * k, 3 * k, 6 * k);
+    }
   }
-  if (warn) {
+  if (warn && !bar) { // the bar has its own icons
     c.fillStyle = paper; c.beginPath(); c.roundRect(w - 62, h - 62, 47, 47, 8); c.fill();
     c.fillStyle = "#c62c25"; c.beginPath(); c.moveTo(w - 38.5, h - 55); c.lineTo(w - 22, h - 25); c.lineTo(w - 55, h - 25); c.fill();
     c.fillStyle = paper; c.fillRect(w - 40, h - 45, 3, 10); c.fillRect(w - 40, h - 32, 3, 3);
   }
 }
 
+// photo: one to convert, or S.shown, which is ready.
 let painted = "", dissolve = 0;
 function paint(photo, slowly) {
-  const canvas = $("picture");
+  const canvas = $("picture"), ready = photo?.pixels && photo === S.shown;
   const c = canvas.getContext("2d", { willReadFrequently: true });
-  const [w, h] = (S.panel.width > S.panel.height) === portrait() ? [S.panel.height, S.panel.width] : [S.panel.width, S.panel.height];
+  const [w, h] = ready ? [photo.pixels.width, photo.pixels.height]
+    : (S.panel.width > S.panel.height) === portrait() ? [S.panel.height, S.panel.width] : [S.panel.width, S.panel.height];
   $("frame").classList.toggle("landscape", w > h);
-  const parts = photo ? partsFor(photo) : [];
-  const key = JSON.stringify([w, parts.map(part => [part.photo.id, part.image, part.fit]), S.settings.on_photo, S.battery, S.problems, locale]);
+  if (!Engine.wasm) return;
+  const parts = photo && !ready ? partsFor(photo) : [], shown = ready ? S.photo : parts.map(part => part.photo);
+  const key = JSON.stringify([w, ready && photo.tag, parts.map(part => [part.photo.id, part.photo.rough, part.image, part.fit]), S.settings.on_photo, S.battery, S.problems, locale]);
   if (key === painted) return;
   painted = key;
   cancelAnimationFrame(dissolve);
   const before = slowly && canvas.width === w && canvas.height === h ? c.getImageData(0, 0, w, h) : null;
   canvas.width = w; canvas.height = h;
-  canvas.setAttribute("aria-label", photo ? `${t("wall.label")}: ${parts.map(part => part.photo.name).join(", ")}` : t("wall.label"));
+  canvas.setAttribute("aria-label", photo ? `${t("wall.label")}: ${shown.map(one => one.name).join(", ")}` : t("wall.label"));
   if (!photo) { c.fillStyle = "#f7f7f7"; c.fillRect(0, 0, w, h); return; }
-  c.putImageData(Engine.render(portrait(), parts), 0, 0);
-  writeTexts(c, w, h, parts);
+  c.putImageData(ready ? photo.pixels : Engine.render(portrait(), parts), 0, 0);
+  writeTexts(c, w, h, shown);
   if (!before || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
 
   // The new photo takes the place of the old one a dot at a time, like ink.
@@ -156,9 +214,9 @@ let usualBar = () => bar(null), barTimer = 0;
 function say(text, action) {
   clearTimeout(barTimer);
   bar(h("div", {}, h("span", {}, text), action));
-  barTimer = setTimeout(() => usualBar(), action ? 9000 : 4000);
+  barTimer = setTimeout(() => { barTimer = 0; usualBar(); }, action ? 9000 : 4000);
 }
-function setBar(draw) { usualBar = draw; clearTimeout(barTimer); draw(); }
+function setBar(draw, keepMessage) { usualBar = draw; if (keepMessage && barTimer) return; clearTimeout(barTimer); barTimer = 0; draw(); }
 
 function ask(title, text, action, kind = "danger", other = t("cancel")) {
   return new Promise(answer => {
@@ -177,26 +235,31 @@ async function changePhoto(id) {
   const index = S.photos.indexOf(currentPhoto());
   const shown = partsFor(currentPhoto()).map(part => part.photo);
   S.current = id || [...S.photos.slice(index + 1), ...S.photos].find(photo => !shown.includes(photo))?.id || S.current;
+  await redraw();
+}
+let redrawing = false; // because of a button of this page
+async function redraw() {
   if (S.display === "photo") {
-    S.refreshing = true;
+    redrawing = true;
     show();
-    await api.refresh();
-    S.refreshing = false;
+    try { await api.refresh(); } catch {} // watch() will tell if the frame is no longer there
+    redrawing = false;
   }
   show(true);
 }
 
 async function save(patch, visible) {
-  await api.save(patch);
+  if (await api.save(patch).catch(() => false) === false) { show(); return say(t("saved.not")); }
+  if (patch.photos?.folder != null && api.example) Object.assign(S, { photos: [], looked: {} }); // they were those of the other folder
   show();
   if (!visible) say(t("saved"));
   else if (S.display === "connect") say(t("saved.done"));
-  else if (!S.settings.change.by_itself) say(t("saved.press"), link(t("saved.now"), () => changePhoto(S.current)));
-  else say(t("saved.next", { time: clock(S.next_change) }), link(t("saved.now"), () => changePhoto(S.current)));
+  else if (redrawing) say(t("saved"));
+  else say(S.settings.change.by_itself && S.next_change ? t("saved.next", { time: clock(S.next_change) }) : t("saved.press"), link(t("saved.now"), redraw));
 }
 
 const go = hash => { location.hash = hash; };
-function show(slowly) {
+function show(slowly, keepMessage) {
   const focus = document.activeElement?.dataset.key, scroll = scrollY;
   let [name, argument] = location.hash.slice(1).split("/");
   const ready = S.mode === "ready";
@@ -205,9 +268,10 @@ function show(slowly) {
   document.documentElement.lang = locale;
   const view = { wall: "", photo: null, back: null, bar: () => bar(null) };
   const content = pages[name](argument, view);
+  show.page = name;
   const tab = { photo: "photos", skipped: "photos" }[name] || name;
   document.title = ready ? `${t("nav." + tab)} – Photo Frame` : "Photo Frame";
-  const walled = ready && S.pages.includes("photos");
+  const walled = ready && S.pages.includes("frame");
   document.body.className = walled ? "walled" : ready ? "" : "alone";
   $("wall").hidden = !walled;
   $("wall").className = view.wall || "desk";
@@ -221,8 +285,11 @@ function show(slowly) {
   ].filter(Boolean));
   document.body.classList.toggle("back", !!view.back);
   $("page").replaceChildren(...[content].flat(9).filter(Boolean));
-  if (walled) paint(view.photo || currentPhoto(), slowly);
-  setBar(view.bar);
+  if (walled) {
+    paint(view.photo || S.shown || currentPhoto(), slowly);
+    if (name === "frame") fetchPhotos();
+  }
+  setBar(view.bar, keepMessage);
   if (focus) document.querySelector(`[data-key="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
   if (show.last === name + argument) scrollTo(0, scroll); else scrollTo(0, 0);
   show.last = name + argument;
@@ -244,12 +311,18 @@ function thumbnail(photo) {
   return canvas;
 }
 
-async function openFile(file) {
+// shape: width and height of the photo, when the file is a thumbnail that may have black bands around it.
+async function canvasOf(file, shape) {
   const image = await createImageBitmap(file, { imageOrientation: "from-image" });
-  const scale = Math.min(1, 1600 / Math.max(image.width, image.height));
-  const source = h("canvas", { width: Math.round(image.width * scale), height: Math.round(image.height * scale) });
-  source.getContext("2d", { willReadFrequently: true }).drawImage(image, 0, 0, source.width, source.height);
-  return { name: file.name.replace(/\.\w+$/, ""), file: file.name, taken: new Date(file.lastModified).toISOString().slice(0, 10), source, adjust: {} };
+  const ratio = shape ? shape[0] / shape[1] : image.width / image.height;
+  const wide = Math.min(image.width, image.height * ratio), high = Math.min(image.height, image.width / ratio);
+  const scale = Math.min(1, 1600 / Math.max(wide, high));
+  const source = h("canvas", { width: Math.round(wide * scale), height: Math.round(high * scale) });
+  source.getContext("2d", { willReadFrequently: true }).drawImage(image, (image.width - wide) / 2, (image.height - high) / 2, wide, high, 0, 0, source.width, source.height);
+  return source;
+}
+async function openFile(file) {
+  return { name: file.name.replace(/\.\w+$/, ""), file: file.name, taken: new Date(file.lastModified).toISOString().slice(0, 10), source: await canvasOf(file), adjust: {} };
 }
 
 async function addFiles(files) {
@@ -299,7 +372,7 @@ const pages = {
     ];
     const waiting = queue.filter(item => !item.done);
     const cut = waiting.filter(item => item.progress === null);
-    const wallText = S.refreshing ? t("wall.refreshing") : S.display === "connect" ? t("wall.connect") : S.settings.change.by_itself ? t("wall.at", { time: clock(S.next_change) }) : t("wall.press");
+    const wallText = redrawing ? t("wall.refreshing") : S.display === "connect" ? t("wall.connect") : S.settings.change.by_itself ? t("wall.at", { time: clock(S.next_change) }) : t("wall.press");
 
     if (!S.photos.length && !waiting.length) return [notices, h("h1", {}, t("photos.empty.title")), h("p", {}, t("photos.empty.what")), S.card.present && h("p", {}, t("photos.empty.card")), h("div", { class: "buttons" }, button(t("photos.add"), () => input.click(), "main wide")), input];
 
@@ -318,7 +391,7 @@ const pages = {
     return [
       notices,
       !missing && h("div", { class: "on_wall" }, h("p", {}, wallText), h("div", { class: "buttons" },
-        S.display === "connect" && button(t("done"), finish, "", { disabled: waiting.length > cut.length }), button(t("wall.change"), () => changePhoto(), "", { disabled: S.refreshing, "data-key": "change" }))),
+        S.display === "connect" && button(t("done"), finish, "", { disabled: waiting.length > cut.length }), button(t("wall.change"), () => changePhoto(), "", { disabled: redrawing, "data-key": "change" }))),
       cut.length > 0 && h("div", { class: "notice" }, h("h2", {}, tn("photos.cut", cut.length)), h("div", { class: "buttons" }, button(t("retry"), async () => {
         for (const item of cut) { item.progress = 0; show(); await api.upload(item.photo, progress => { item.progress = progress; const line = document.querySelector(".tile.waiting i"); if (line) line.style.width = progress * 100 + "%"; }); item.done = true; }
         queue = []; show(); say(tn("photos.added", cut.length));
@@ -367,13 +440,16 @@ const pages = {
 
   frame(argument, view) {
     const s = S.settings, { photos, change, frame, image, on_photo: on } = s;
-    const sample = S.photos.find(photo => turned(photo));
-    Object.assign(view, { wall: "small", photo: openRow === "other" ? sample : null });
+    Object.assign(view, { wall: "small", photo: preview().draw, bar: () => bar(redrawing && h("div", {}, h("span", { role: "status" }, t("frame.updating")))) });
+    const needFolders = () => { if (openRow === "source" && !S.folders && S.card.present) api.list_folders().then(() => show(), () => {}); };
+    needFolders();
     const row = (id, title, summary, ...content) => h("details", {
       name: "frame", open: openRow === id, ontoggle: e => {
         if (e.target !== e.currentTarget) return;
         if (e.target.open) { openRow = id; if (e.target.getBoundingClientRect().bottom > innerHeight - 70) e.target.scrollIntoView(); } else if (openRow === id) openRow = "";
-        paint(openRow === "other" && sample || currentPhoto());
+        paint(preview().draw);
+        fetchPhotos();
+        needFolders();
       },
     }, h("summary", field("row" + id), h("b", {}, title), h("span", {}, summary)), h("div", { class: "stack" }, content));
     const where = t("frame.texts." + on.text_position), what = on.date && on.name ? "both" : on.date ? "date" : on.name ? "name" : "none";
@@ -383,10 +459,10 @@ const pages = {
       row("source", t("frame.source"), t("frame.source." + photos.source) + (photos.source === "card" && photos.folder ? `, ${photos.folder}` : ""),
         h("fieldset", {}, [
           ["card", S.card.present ? cardNote("frame.source.photos") : t("frame.source.no_card"), !S.card.present],
-          ["internal", tn("photos.room", S.memory.room)],
+          ["internal", S.memory.room != null && tn("photos.room", S.memory.room)],
           ["drive", S.drive.status === "off" ? t("frame.source.drive_off") : S.drive.account, S.drive.status === "off"],
-        ].map(([value, note, disabled]) => choice("source", value, photos.source, t("frame.source." + value), note, value => save({ photos: { source: value } }), disabled))),
-        photos.source === "card" && S.card.present && picker("folder", t("frame.folder"), [["", t("frame.folder.all")], ...S.folders.map(name => [name, name])], photos.folder, folder => save({ photos: { folder } }))),
+        ].filter(([value]) => S.features[value]).map(([value, note, disabled]) => choice("source", value, photos.source, t("frame.source." + value), note, value => save({ photos: { source: value } }), disabled))),
+        photos.source === "card" && S.card.present && picker("folder", t("frame.folder"), [["", t("frame.folder.all")], ...new Set([...S.folders || [], photos.folder].filter(Boolean))].map(one => Array.isArray(one) ? one : [one, one]), photos.folder, folder => save({ photos: { folder } }))),
       row("change", t("frame.change"), !change.by_itself ? t("frame.change.press") : t(change.night_pause ? "frame.change.summary_night" : "frame.change.summary", { every: every(change.every_minutes), from: clock(change.night_from), to: clock(change.night_to) }),
         toggle("by_itself", change.by_itself, t("frame.change.by_itself"), !change.by_itself && t("frame.change.press"), by_itself => save({ change: { by_itself } })),
         change.by_itself && [
@@ -405,18 +481,21 @@ const pages = {
           ["crop", t("frame.other.crop"), drawing(P, P ? [[8, 9, 32, 56]] : [[9, 8, 56, 32]])],
           ["whole", t("frame.other.whole"), drawing(P, P ? [[8, 25, 32, 24]] : [[25, 8, 24, 32]])],
         ], photos.turned_other_way, turned_other_way => save({ photos: { turned_other_way } }, true))),
-      row("texts", t("frame.texts"), what === "none" ? t("frame.texts.none") : t("frame.texts.summary", { what: t("frame.texts." + what), where }),
+      row("texts", t("frame.texts"), what === "none" ? t(on.status_bar ? "frame.texts.only_bar" : "frame.texts.none") : t("frame.texts.summary", { what: t("frame.texts." + what), where }),
         h("div", {}, ["date", "name"].map(name => toggle(name, on[name], t("frame.texts." + name), "", value => save({ on_photo: { [name]: value } }, true)))),
         what !== "none" && h("fieldset", {}, h("legend", {}, h("b", {}, t("frame.texts.position")), `: ${where}`), h("div", { class: "places" + (P ? "" : " landscape") },
           ["top-left", "top-center", "top-right", "bottom-left", "bottom-center", "bottom-right"].map(place => h("label", {}, h("input", field(place, { type: "radio", name: "place", checked: on.text_position === place, "aria-label": t("frame.texts." + place), onchange: () => save({ on_photo: { text_position: place } }, true) })))))),
-        h("div", {}, toggle("status_bar", on.status_bar, t("frame.texts.bar"), "", status_bar => save({ on_photo: { status_bar } }, true)),
-          toggle("icons", on.problem_icons, t("frame.texts.icons"), "", problem_icons => save({ on_photo: { problem_icons } }, true)))),
+        h("div", {}, toggle("status_bar", on.status_bar, t("frame.texts.bar"), t("frame.texts.bar.what"), status_bar => save({ on_photo: { status_bar } }, true)),
+          on.status_bar && h("div", { class: "pair" },
+            picker("bar_position", t("frame.texts.position"), ["top", "bottom"].map(one => [one, t("frame.texts.bar." + one)]), on.status_bar_position, status_bar_position => save({ on_photo: { status_bar_position } }, true)),
+            picker("bar_size", t("frame.texts.bar.size"), ["normal", "small"].map(one => [one, t("frame.texts.bar." + one)]), on.status_bar_size, status_bar_size => save({ on_photo: { status_bar_size } }, true))),
+          !on.status_bar && toggle("icons", on.problem_icons, t("frame.texts.icons"), "", problem_icons => save({ on_photo: { problem_icons } }, true)))),
       row("colors", t("frame.colors"), t(recommended ? "adjust.recommended" : "adjust.custom"),
-        h("small", {}, t("frame.colors.what")),
-        sliders(image, (name, value, final) => { image[name] = value; final ? save({ image: { [name]: value } }, true) : paint(currentPhoto()); }),
+        h("small", {}, t("frame.colors.what")), S.prepared && h("small", {}, t("frame.colors.prepared")),
+        sliders(image, (name, value, final) => { image[name] = value; final ? save({ image: { [name]: value } }, true) : paint(preview().draw); }),
         h("details", { open: openRow === "colors" && show.more, ontoggle: e => { show.more = e.target.open; } }, h("summary", field("more"), h("b", {}, t("adjust.more"))), h("div", {},
           picker("dithering", t("adjust.dithering"), Engine.dithering.map(name => [name, name === "ordered" ? t("adjust.ordered") : name.replace(/(^|-)\w/g, letter => letter.toUpperCase())]), image.dithering, dithering => save({ image: { dithering } }, true)),
-          slider("strength", t("adjust.strength"), Math.round(image.dithering_strength * 100) + "%", { min: 0, max: 100, step: 5, value: image.dithering_strength * 100, class: "plain" }, (value, final) => { image.dithering_strength = value / 100; final ? save({}, true) : paint(currentPhoto()); return value + "%"; }),
+          slider("strength", t("adjust.strength"), Math.round(image.dithering_strength * 100) + "%", { min: 0, max: 100, step: 5, value: image.dithering_strength * 100, class: "plain" }, (value, final) => { image.dithering_strength = value / 100; final ? save({ image: { dithering_strength: value / 100 } }, true) : paint(preview().draw); return value + "%"; }),
           toggle("real", image.colors === "real", t("adjust.real"), "", on => save({ image: { colors: on ? "real" : "pure" } }, true)))),
         !recommended && link(t("adjust.reset"), () => save({ image: { brightness: 2.2, contrast: 1.6, saturation: 1.2, dithering: "floyd-steinberg", dithering_strength: 1, colors: "pure" } }, true))),
       row("more", t("frame.more"), t(frame.led ? "frame.more.summary" : "frame.more.summary_off"),
@@ -509,7 +588,7 @@ const pages = {
         if (digits.length < 6) return;
         input.disabled = true;
         const { left, blocked } = await api.sign_in(digits);
-        if (!left && !blocked) return show();
+        if (!left && !blocked) { show(); return prepare(); }
         for (let rest = blocked; rest > 0 && input.isConnected; rest--) { message.textContent = t("code.blocked", { time: `${Math.floor(rest / 60)}:${String(rest % 60).padStart(2, "0")}` }); await new Promise(done => setTimeout(done, 1000)); }
         message.textContent = left ? tn("code.wrong", left) : "";
         input.disabled = false; input.value = ""; input.focus();
@@ -547,10 +626,11 @@ const pages = {
 
 function slider(key, title, text, props, onchange) {
   const value = h("b", {}, text);
-  const update = final => e => { value.textContent = onchange(+e.target.value, final); };
+  // While a finger is on it, the settings that arrive from the frame must not replace those being tried.
+  const update = final => e => { if (final === !!slider.held) api.busy += final ? -1 : 1, slider.held = !final; value.textContent = onchange(+e.target.value, final); };
   let waiting = 0;
   return h("label", { class: "slider" }, h("span", {}, title, value), h("input", field(key, {
-    type: "range", ...props, onchange: update(true),
+    type: "range", ...props, onchange: e => { cancelAnimationFrame(waiting); update(true)(e); },
     oninput: e => { cancelAnimationFrame(waiting); waiting = requestAnimationFrame(() => update(false)(e)); },
   })));
 }
@@ -637,16 +717,25 @@ function networks({ joined, without, cancel, stays }) {
 
 // --- Start ---
 
+// The page can be used while the engine starts and the picture arrives.
+async function prepare() {
+  if (S.mode !== "ready" || Engine.wasm) return;
+  await Promise.all([Engine.start(S.panel), document.fonts.load("18px Ubuntu")]);
+  try { await api.see(); } catch {} // watch() tries again
+  show();
+}
+
 (async () => {
   const query = new URLSearchParams(location.search);
   let saved;
   try { saved = localStorage.language; } catch {}
   locale = [query.get("lang"), saved, ...navigator.languages.map(code => code.slice(0, 2))].find(code => TEXTS[code]) || "en";
   S = await api.load();
-  if (S.pages.includes("photos")) await Promise.all([Engine.start(S.panel), document.fonts.load("18px Ubuntu")]);
   queue = S.queue || [];
-  api.watch(() => { if (!document.activeElement?.closest("form") && !$("ask").open) show(); });
+  // Drawing the page again would close a list that is open, or a dialog.
+  api.watch(newPicture => { if (S.mode !== "ready" || newPicture || !document.activeElement?.closest("form, select, input[type=time], dialog")) show(newPicture, true); });
   openRow = location.hash.split("/")[1] || "";
   addEventListener("hashchange", () => { selecting = null; if (location.hash.startsWith("#frame/")) openRow = location.hash.split("/")[1]; show(); });
   show();
+  await prepare();
 })();

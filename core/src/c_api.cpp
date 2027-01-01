@@ -83,6 +83,16 @@ int pf_image_rows(pf_image *image, const uint8_t *pixels, int rows, int channels
 
 int pf_image_complete(const pf_image *image) { return image->renderer.complete(); }
 
+int pf_image_open(pf_image *image, const uint8_t *file, size_t size) {
+  PfrReader reader(image->frame, image->panel);
+  Status status = reader.feed(file, size);
+  if (status == Status::Ok)
+    status = reader.finish();
+  if (status == Status::Ok)
+    image->rotation = reader.header().rotation & 3;
+  return int(status);
+}
+
 const uint8_t *pf_image_encode(pf_image *image, size_t *size) {
   const PfrHeader header = pfr_header_for(image->frame, image->rotation);
   if (!pfr_encode(image->frame, header, image->out))

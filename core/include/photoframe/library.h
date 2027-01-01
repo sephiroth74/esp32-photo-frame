@@ -73,11 +73,16 @@ public:
 
   explicit Library(const Config &config) : config_(config) {}
   static uint64_t fingerprint(const char *path);
+  static bool prepared(const char *path); // a .pfr1 file: the settings cannot change its colors
 
   // Loads the first photo after position that can be opened, and moves position there.
   Result next(PhotoPosition &position, Frame &frame);
   // Loads the photo at position again, with the same partner if it is still there.
   Status load(PhotoPosition &position, Frame &frame);
+
+  // A photo that the frame converts, to see what the settings do: the n-th starting from the one at position, among all or
+  // only among those turned the other way from the frame. false if there are no more.
+  bool example(const PhotoPosition &position, bool only_turned, int n, char (&path)[PhotoPosition::kMostPath], PhotoLabel &label);
 
   const Outcome &outcome() const { return outcome_; }
   size_t photos() const { return photos_; } // found by next()
@@ -92,6 +97,7 @@ private:
     bool used = false;
   };
 
+  bool is_example(const char *path, bool only_turned, PhotoLabel &label) const;
   bool scan(const PhotoPosition &after);
   bool scan_folder(const PhotoPosition &after, char *path, int depth);
   void consider(const PhotoPosition &after, const char *path);
@@ -123,10 +129,17 @@ private:
   Config config_;
   Outcome outcome_;
   Buffer<Found> found_; // the first ones after the position
+  bool only_originals_ = false; // .pfr1 files are not considered
   int found_count_ = 0;
   size_t photos_ = 0, others_ = 0; // others: files that no version of the frame can show, like HEIC
   Buffer<Copy> copies_;
   size_t copy_count_ = 0;
 };
+
+// Folders with photos inside folder, those inside them included, in order of name: "2025", "2025/sea". Returns how many.
+struct FolderName {
+  char path[128];
+};
+int list_folders(const char *folder, FolderName *names, int most);
 
 } // namespace pf

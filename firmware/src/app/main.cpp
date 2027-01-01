@@ -46,6 +46,8 @@ static bool changed = false; // since the board woke up
 static bool skip = false;    // the photo at position crashed the board
 static Problem trouble = Problem::None; // of the last photo that was looked for
 static bool card_in = false;
+static int card_photos = -1;       // in the chosen folder, the last time it was searched
+static bool picture_known = false; // tell_phone() has already looked at the picture kept in the internal memory
 static char code[Access::kCodeSize] = ""; // on the display, when it explains how to connect, and the address where it is valid
 static uint32_t code_address = 0;
 
@@ -86,20 +88,13 @@ static void remember() {
     Serial.println("the state was NOT saved");
 }
 
-static bool read_copy() {
-  FileReader file;
-  return file.open(internal::kPhoto) == Status::Ok && pfr_load(file, panel, 0, frame) == Status::Ok;
-}
-
 static void keep(const PhotoPosition &reached, const PhotoLabels &texts) {
   const uint32_t from = millis();
   position = reached;
   labels = texts;
   skip = false;
-  const PfrHeader header = pfr_header_for(frame, render_options(settings, panel).rotation);
-  const bool ok = pfr_save(internal::kPhotoTemporary, internal::kPhoto, frame, header);
-  if (!ok)
-    unlink(internal::kPhoto); // the previous photo is no longer the one on the display
+  const bool ok = internal::save_photo(frame, render_options(settings, panel).rotation, look_of(settings, panel));
+  picture_known = false;
   remember();
   Serial.printf("copy %s, %u ms\n", ok ? "saved" : "NOT saved", unsigned(millis() - from));
 }
@@ -152,29 +147,22 @@ static void receive_gestures() {
 
 // ---- Settings ----
 
-// Same photo, same look: otherwise it has to be converted again.
-static bool same_look(const Settings &a, const Settings &b) {
-  return a.portrait == b.portrait && a.upside_down == b.upside_down && a.other_way == b.other_way &&
-         a.image.brightness == b.image.brightness && a.image.contrast == b.image.contrast &&
-         a.image.saturation == b.image.saturation && a.image.strength == b.image.strength &&
-         a.image.dither == b.image.dither && a.image.palette == b.image.palette;
-}
-
 static void use_settings(const Settings &chosen) {
-  const bool redo = !same_look(chosen, settings), other_times = !(chosen.timing == settings.timing);
+  const bool other_times = !(chosen.timing == settings.timing);
+  if (strcmp(chosen.folder, settings.folder))
+    card_photos = -1; // those of the other folder
   settings = chosen;
   Serial.printf("settings from the phone %s\n", save_settings(internal::kSettings, settings) ? "saved" : "NOT saved");
   controls::use_light(settings.led);
   board_clock::start(settings.time_zone);
   if (other_times)
     flow.configure(settings.timing, now());
-  if (redo)
-    unlink(internal::kPhoto);
 }
 
 // ---- Network ----
 
 static void tell_phone();
+static void look_at_card();
 
 static void arrive_home() {
   at_home = true;
@@ -226,6 +214,8 @@ static void watch_network() {
     if (state == Joining::Joined) {
       if (!at_home)
         arrive_home();
+      if (!card_in)
+        look_at_card(); // the photo may have been drawn from the copy in the internal memory
       tell_phone();
       web::start();
       flow.home_joined(now(), shows_code() && *code && code_address == radio::address_number());
@@ -293,6 +283,7 @@ static void answer_phone() {
         create_network();
       flow.setup_done(false, now());
       break;
+    case web::Request::Redraw: flow.photo_chosen(now()); break;
     case web::Request::Done: flow.close_requested(now()); break;
     default: break;
     }
@@ -331,11 +322,19 @@ static void tell_phone() {
     strlcpy(status.home, home.network, sizeof(status.home));
   status.bars = std::max(home_bars(), 0);
   status.home_lost = flow.link() == Link::HotspotHomeLost;
+  static uint32_t picture = 0, look = 0;
+  if (!std::exchange(picture_known, true))
+    picture = internal::photo_tag(look);
+  status.picture = picture;
+  status.look = look;
+  status.prepared = Library::prepared(position.path);
+  status.labels = labels;
   status.card = card_in;
+  status.photos = card_photos;
   status.memory_used = used;
   status.memory_total = total;
   status.problem = trouble;
-  web::publish(status, settings);
+  web::publish(status, settings, position);
 }
 
 // What goes on also while the display refreshes.
@@ -391,9 +390,9 @@ static StatusBar status_bar() {
 
 static void look_at_card() {
 #if HAS_CARD
-  const card::State state = card::start();
+  const card::State state = card::start(0);
   card::stop();
-  card_in = state == card::State::Ready || state == card::State::Unreadable;
+  card_in = state != card::State::Missing; // Busy: a photo is being read for the phone
 #endif
 }
 
@@ -477,7 +476,7 @@ static bool open_photo(bool next, PhotoPosition &reached, PhotoLabels &texts, Pr
     attempt.mark = kAttempt;
     Library::Result result = Library::Result::Shown;
     if (next || library.load(attempt.position, frame) != Status::Ok)
-      result = library.next(attempt.position, frame);
+      result = library.next(attempt.position, frame), card_photos = result == Library::Result::Failed ? -1 : int(library.photos());
     attempt.mark = 0;
     card::stop();
     const Library::Outcome &outcome = library.outcome();
@@ -517,6 +516,8 @@ static void prepare_next() {
 static PhotoOverlay photo_overlay(const PhotoLabels &texts) {
   PhotoOverlay overlay;
   overlay.bar = settings.bar;
+  overlay.bar_size = settings.bar_size;
+  overlay.bar_at_bottom = settings.bar_at_bottom;
   overlay.status = status_bar();
   if (!settings.icons && !settings.bar)
     overlay.status.badges = 0;
@@ -527,7 +528,7 @@ static PhotoOverlay photo_overlay(const PhotoLabels &texts) {
 }
 
 static void show_photo(bool next) {
-  const bool from_card = next || !read_copy();
+  const bool from_card = next || !internal::read_photo(panel, look_of(settings, panel), frame);
   PhotoPosition reached = position;
   PhotoLabels texts = labels;
   if (from_card) {
@@ -605,6 +606,7 @@ static void run(Command command) {
   default: break;
   }
   changed = true;
+  tell_phone(); // it may take a while
   switch (command) {
   case Command::ShowNextPhoto: return show_photo(true);
   case Command::ShowSamePhoto: return show_photo(false);
@@ -702,8 +704,9 @@ void loop() {
     check_usb();
     if (second % 60 == 0)
       check_battery();
-    if (second % 5 == 0 && flow.state().shown == Screen::Welcome && radio::created())
-      look_at_card(); // someone may insert it during the setup
+    // Someone may insert it, in particular during the setup, while the page is open.
+    if (second % (flow.state().shown == Screen::Welcome ? 5 : 20) == 0 && !card_in && (at_home || radio::created()))
+      look_at_card();
     flow.tick(second);
   }
   run_commands();

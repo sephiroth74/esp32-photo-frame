@@ -173,6 +173,13 @@ int command_screens(const Args &args) {
     ok &= write_png(folder / "2-photo-bar-and-text.png", frame, *panel, rotation);
     if (frame.create(*panel) != Status::Ok)
       return 1;
+    sample_photo(*panel, rotation, frame);
+    overlay.bar_size = BarSize::Small;
+    overlay.bar_at_bottom = true;
+    ok &= draw_photo_overlay(overlay, *panel, rotation, frame);
+    ok &= write_png(folder / "2-photo-small-bar.png", frame, *panel, rotation);
+    if (frame.create(*panel) != Status::Ok)
+      return 1;
     sample_other_way(*panel, rotation, Fit::Pair, frame);
     overlay.bar = false;
     overlay.status.badges = kBadgeBattery;
@@ -181,6 +188,6 @@ int command_screens(const Args &args) {
     ok &= draw_photo_overlay(overlay, *panel, rotation, frame);
     ok &= write_png(folder / "2-photo-pair-and-text.png", frame, *panel, rotation);
   }
-  std::cout << std::size(kExamples) + std::size(fits) + 2 << " screens in " << folder.string() << "\n";
+  std::cout << std::size(kExamples) + std::size(fits) + 3 << " screens in " << folder.string() << "\n";
   return ok ? 0 : 1;
 }

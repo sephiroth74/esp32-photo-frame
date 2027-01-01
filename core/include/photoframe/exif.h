@@ -22,4 +22,8 @@ struct PhotoInfo {
 // Reads only the start of the file, jumping over what is not needed. false if it cannot be opened.
 bool read_info(Reader &file, PhotoInfo &info);
 
+// The tiny picture that phones and cameras write inside their JPEG photos, as a file that says how to turn it. false if there
+// is none. Its shape may be different, with black bands around.
+bool read_thumbnail(Reader &file, Buffer<uint8_t> &jpeg);
+
 } // namespace pf

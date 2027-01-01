@@ -3,9 +3,11 @@
 
 #if HAS_CARD
 #include <Arduino.h>
+#include <atomic>
 #include <driver/sdmmc_host.h>
 #include <driver/sdspi_host.h>
 #include <esp_vfs_fat.h>
+#include <mutex>
 #include <sdmmc_cmd.h>
 
 namespace card {
@@ -13,6 +15,9 @@ namespace card {
 static constexpr spi_host_device_t kSpi = SPI3_HOST; // the display uses the other one
 static sdmmc_card_t *mounted = nullptr;
 static bool over_sdmmc = false;
+static std::timed_mutex turn;
+static std::atomic<TaskHandle_t> user{nullptr};
+static std::atomic<int> waiting{0};
 
 static esp_vfs_fat_mount_config_t mount_options() {
   esp_vfs_fat_mount_config_t options = {};
@@ -53,9 +58,7 @@ static esp_err_t start_spi() {
   return error;
 }
 
-State start() {
-  if (mounted)
-    return State::Ready;
+static State mount() {
   pinMode(PIN_SD_CS, INPUT_PULLUP); // low at the start would mean SPI
   esp_err_t error = start_sdmmc();
   over_sdmmc = error == ESP_OK;
@@ -67,14 +70,35 @@ State start() {
   return error == ESP_FAIL ? State::Unreadable : State::Missing;
 }
 
+State start(uint32_t longest_ms) {
+  const TaskHandle_t self = xTaskGetCurrentTaskHandle();
+  if (user == self)
+    return State::Ready;
+  waiting++;
+  const bool mine = longest_ms == UINT32_MAX ? (turn.lock(), true) : turn.try_lock_for(std::chrono::milliseconds(longest_ms));
+  waiting--;
+  if (!mine)
+    return State::Busy;
+  const State state = mount();
+  if (state == State::Ready)
+    user = self;
+  else
+    turn.unlock();
+  return state;
+}
+
 void stop() {
-  if (!mounted)
+  if (user != xTaskGetCurrentTaskHandle())
     return;
   esp_vfs_fat_sdcard_unmount(kFolder, mounted);
   mounted = nullptr;
   if (!over_sdmmc)
     spi_bus_free(kSpi);
+  user = nullptr;
+  turn.unlock();
 }
+
+bool wanted() { return waiting > 0; }
 
 Info info() {
   if (!mounted)
@@ -87,8 +111,9 @@ Info info() {
 #else
 
 namespace card {
-State start() { return State::Missing; }
+State start(uint32_t) { return State::Missing; }
 void stop() {}
+bool wanted() { return false; }
 Info info() { return {}; }
 } // namespace card
 

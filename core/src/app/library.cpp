@@ -86,6 +86,7 @@ static uint64_t hash_path(const char *path) {
 }
 
 uint64_t Library::fingerprint(const char *path) { return hash_path(path); }
+bool Library::prepared(const char *path) { return is_pfr(path); }
 
 static unsigned group_of(uint64_t name) { return unsigned(name >> 60); }
 
@@ -182,7 +183,7 @@ bool Library::scan_folder(const PhotoPosition &after, char *path, int depth) {
         ok = scan_folder(after, path, depth + 1);
     } else if (is_pfr(name) || is_photo(name)) {
       photos_++;
-      if (is_pfr(name) || config_.convert)
+      if (is_pfr(name) ? !only_originals_ : config_.convert != nullptr)
         consider(after, path);
       if (copy_count_) {
         const uint64_t copy = hash_path(path);
@@ -290,6 +291,45 @@ Status Library::load(PhotoPosition &position, Frame &frame) {
     scan(position);
   const int partner = position.partner ? find(position.partner, 0) : -1;
   return open(position, partner >= 0 ? Others{partner, partner + 1} : Others{0, found_count_}, frame);
+}
+
+bool Library::example(const PhotoPosition &position, bool only_turned, int n, char (&path)[PhotoPosition::kMostPath],
+                      PhotoLabel &label) {
+  if (!config_.convert || !found_.resize(kWindow))
+    return false;
+  if (*position.path && is_photo(position.path) && is_example(position.path, only_turned, label) && n-- == 0) {
+    std::strcpy(path, position.path);
+    return true;
+  }
+  only_originals_ = true;
+  bool found = false;
+  // From the position to the end, then from the start to the position.
+  for (const bool again : {false, true}) {
+    if (found || (again && !*position.path) || !scan(again ? PhotoPosition{position.round, "", 0} : position))
+      break;
+    for (int i = 0; i < found_count_ && !found; i++) {
+      const Found &one = found_[i];
+      if (again && !before(one.key, one.path, key_for(position.round, position.path), position.path))
+        break;
+      found = is_example(one.path, only_turned, label) && n-- == 0;
+      if (found)
+        std::strcpy(path, one.path);
+    }
+  }
+  only_originals_ = false;
+  return found;
+}
+
+bool Library::is_example(const char *path, bool only_turned, PhotoLabel &label) const {
+  char full[kMostFullPath];
+  FileReader file;
+  PhotoInfo info;
+  Status failure;
+  if (!full_path(path, full) || file.open(full) != Status::Ok || !read_info(file, info) || too_large(file, info) ||
+      known_failure(hash_path(path), origin_of(file), failure) || (only_turned && !turned(info)))
+    return false;
+  label = label_for(path, info.taken);
+  return true;
 }
 
 // Changes when the photo, the panel or the way to convert it change. 0 is for photos of unknown origin.
@@ -487,6 +527,67 @@ template <typename Use> static void for_each_copy(char *folder, Use use) {
     folder[length] = 0;
   }
   closedir(entries);
+}
+
+// ---- Folders ----
+
+struct FolderList {
+  const char *root;
+  FolderName *names;
+  int most, count = 0;
+
+  // true if there are photos in path, which is a buffer as long as FolderName::path: it is extended, and then put back as it was.
+  bool look(char *path, int depth) {
+    char full[kMostFullPath] = "";
+    if (!append(full, sizeof(full), root) || (*path && !append(full, sizeof(full), path)))
+      return false;
+    DIR *folder = opendir(full);
+    if (!folder)
+      return false;
+    const size_t length = std::strlen(path), base = std::strlen(full);
+    bool photos = false;
+    while (const dirent *entry = readdir(folder)) {
+      const char *name = entry->d_name;
+      if (*name == '.')
+        continue;
+      int type = entry->d_type;
+      if (type == DT_UNKNOWN) {
+        struct stat info;
+        if (append(full, sizeof(full), name) && stat(full, &info) == 0)
+          type = S_ISDIR(info.st_mode) ? DT_DIR : DT_REG;
+        full[base] = 0;
+      }
+      if (type != DT_DIR) {
+        photos = photos || is_pfr(name) || is_photo(name);
+      } else if (depth < kMostDepth && append(path, sizeof(FolderName), name)) {
+        photos = look(path, depth + 1) || photos;
+        path[length] = 0;
+      }
+    }
+    closedir(folder);
+    if (photos && *path)
+      add(path);
+    return photos;
+  }
+
+  void add(const char *path) {
+    int at = count;
+    while (at > 0 && compare_names(path, names[at - 1].path) < 0)
+      at--;
+    if (at == most)
+      return;
+    count += count < most;
+    for (int i = count - 1; i > at; i--)
+      names[i] = names[i - 1];
+    std::strcpy(names[at].path, path);
+  }
+};
+
+int list_folders(const char *folder, FolderName *names, int most) {
+  FolderList list = {folder, names, most};
+  FolderName name = {};
+  list.look(name.path, 0);
+  return list.count;
 }
 
 void Library::list_copies(unsigned group) {

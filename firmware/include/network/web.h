@@ -14,6 +14,7 @@ enum class Request : uint8_t {
   SetupHome,    // setup finished: home() is the WiFi to use
   SetupWithout, // or none is
   NewHome,      // the frame has already moved to another WiFi: home()
+  Redraw, // the current photo, with the settings as they are now
   Done,
 };
 bool next(Request &request);
@@ -21,7 +22,7 @@ pf::Settings settings();
 pf::JoinRequest home();
 
 // What the pages can know. To be repeated when something changes.
-void publish(const pf::WebStatus &status, const pf::Settings &settings);
+void publish(const pf::WebStatus &status, const pf::Settings &settings, const pf::PhotoPosition &position);
 // Someone touched the page since the last time this was asked.
 bool touched();
 // Another network is being tried: the radio is busy with that.

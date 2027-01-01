@@ -32,6 +32,11 @@ struct WebStatus {
   int bars = 0;
   bool home_lost = false;
   bool card = false;           // inserted, as far as is known
+  int photos = -1;             // found there the last time, in the chosen folder
+  PhotoLabels labels;          // of the current photo, and of the other one if it is a pair
+  uint32_t picture = 0;        // changes with the picture that `GET photo` gives; 0 = there is none
+  uint32_t look = 0;           // look_of() the settings it was made with
+  bool prepared = false;       // the photo is a .pfr1 file
   uint32_t memory_used = 0, memory_total = 0; // KB, of the internal one
   Problem problem = Problem::None;
 };
@@ -45,6 +50,8 @@ struct FoundNetwork {
 // Puts the strongest first, and removes those without a name and the repeated ones. Returns how many remain.
 int tidy_networks(FoundNetwork *networks, int count);
 bool write_networks(const FoundNetwork *networks, int count, Buffer<char> &json);
+
+bool write_folders(const FolderName *names, int count, Buffer<char> &json);
 
 enum class Joining : uint8_t { No, Trying, Joined, WrongPassword, TooFar, Failed };
 bool write_joining(Joining state, const char *network, Buffer<char> &json);

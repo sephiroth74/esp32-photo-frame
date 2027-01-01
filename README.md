@@ -22,7 +22,7 @@ An open-source digital photo frame with a low-power e-paper display and an ESP32
 | Frame screens and button behaviour | Ready, simulated on a computer ([description](docs/DEVICE_UX.md)) |
 | Command line tool | Ready, tested on macOS |
 | Firmware | In progress: shows the photos on the SD card on the 7.3" display, JPEG and PNG included, changes them by itself or with the button, sleeps in between and warns when the battery is low. [Settings and hardware files](docs/SETTINGS.md), [speed on the ProS3-D](firmware/src/bench/README.md) |
-| Web interface served by the frame | In progress: first setup, WiFi and information work on the board; photos and settings are a [draft](docs/WEB_UX.md). [HTTP interface](docs/API.md) |
+| Web interface served by the frame | In progress: first setup, WiFi, settings with preview and information work on the board; the list of photos is a [draft](docs/WEB_UX.md). [HTTP interface](docs/API.md) |
 | Google Drive | Not started |
 | Desktop app: macOS first, then Windows and Linux | Not started |
 

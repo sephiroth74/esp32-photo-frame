@@ -39,7 +39,23 @@ const Engine = {
         wasm._pf_image_rows(handle, data, pixels.height, 4);
       wasm._pf_free(data);
     });
-    const start = wasm._pf_image_preview(handle, options);
+    return this.finish(handle);
+  },
+
+  // A finished .pfr1 file, as the frame keeps it. null if it cannot be read.
+  open(file) {
+    const { wasm } = this, handle = wasm._pf_image_create(this.id, 0), data = wasm._pf_alloc(file.length);
+    wasm.HEAPU8.set(file, data);
+    const error = wasm._pf_image_open(handle, data, file.length);
+    wasm._pf_free(data);
+    if (!error) return this.finish(handle);
+    wasm._pf_image_free(handle);
+    return null;
+  },
+
+  finish(handle) {
+    const { wasm } = this, w = wasm._pf_image_width(handle), h = wasm._pf_image_height(handle);
+    const start = wasm._pf_image_preview(handle, this.options);
     const result = new ImageData(new Uint8ClampedArray(wasm.HEAPU8.subarray(start, start + w * h * 4)), w, h);
     wasm._pf_image_free(handle);
     const d = result.data;
