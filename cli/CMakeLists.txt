@@ -12,6 +12,7 @@ add_subdirectory(../core core)
 
 find_package(Threads REQUIRED)
 add_executable(photoframe src/main.cpp src/convert.cpp src/screens.cpp src/png.cpp)
+target_include_directories(photoframe PRIVATE include)
 target_include_directories(photoframe SYSTEM PRIVATE third_party/stb)
 target_link_libraries(photoframe PRIVATE photoframe_core Threads::Threads)
 if(APPLE AND NOT PF_PORTABLE)

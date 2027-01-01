@@ -11,8 +11,8 @@
 //                        Example: show 005/atkinson:1.5:1.2 *floyd-steinberg
 //   convert PANEL PHOTO/LOOK   only converts a photo, for any panel of core/src/panel.cpp, and tells time and memory
 //   frame                sends the image shown, as raw data
-#include "../display/display.h"
-#include "../jpeg.h"
+#include "display/display.h"
+#include "board/jpeg.h"
 #include "hardware.h"
 #include "photoframe/canvas.h"
 #include "photoframe/pfr.h"

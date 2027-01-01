@@ -16,13 +16,13 @@
 //   light none|working|ok|failure     it also tells if the LED is powered
 //   press MS        as if the button were held for so many milliseconds; other commands can follow meanwhile
 //   clear           deletes the copies, to measure the conversion again
-#include "../console.h"
-#include "../controls.h"
-#include "../display/display.h"
-#include "../features.h"
-#include "../jpeg.h"
-#include "../storage/card.h"
-#include "../storage/internal.h"
+#include "board/console.h"
+#include "board/controls.h"
+#include "display/display.h"
+#include "board/features.h"
+#include "board/jpeg.h"
+#include "storage/card.h"
+#include "storage/internal.h"
 #include "photoframe/settings.h"
 #include <Arduino.h>
 #include <dirent.h>

@@ -1,6 +1,6 @@
-#include "rest.h"
+#include "board/rest.h"
 #include "hardware.h"
-#include "power.h"
+#include "board/power.h"
 #include <Arduino.h>
 #include <algorithm>
 #include <driver/rtc_io.h>

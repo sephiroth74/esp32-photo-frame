@@ -4,16 +4,16 @@
 //   - the time is unknown: the photo changes at regular intervals, without the night pause
 //   - there is no setup: the frame starts with the photos on the card
 //   - holding NEXT for 3 seconds gives three red flashes, except to confirm the full reset
-#include "../controls.h"
-#include "../display/display.h"
-#include "../features.h"
-#include "../jpeg.h"
-#include "../rest.h"
-#include "../storage/card.h"
-#include "../storage/internal.h"
+#include "board/controls.h"
+#include "display/display.h"
+#include "board/features.h"
+#include "board/jpeg.h"
+#include "board/rest.h"
+#include "storage/card.h"
+#include "storage/internal.h"
 #include "photoframe/screens.h"
 #include "photoframe/state.h"
-#include "test.h"
+#include "app/test.h"
 #include <Arduino.h>
 #include <esp_heap_caps.h>
 #include <esp_task_wdt.h>

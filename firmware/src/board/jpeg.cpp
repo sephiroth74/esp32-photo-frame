@@ -1,4 +1,4 @@
-#include "jpeg.h"
+#include "board/jpeg.h"
 
 #if HAS_JPEG
 #include "photoframe/progressive.h"

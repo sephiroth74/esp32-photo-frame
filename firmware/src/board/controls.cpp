@@ -1,6 +1,6 @@
-#include "controls.h"
+#include "board/controls.h"
 #include "hardware.h"
-#include "power.h"
+#include "board/power.h"
 #include <Arduino.h>
 #include <atomic>
 

@@ -18,7 +18,7 @@ SECTIONS = {
     "jpeg": (False, {"most_megabytes": "JPEG_MOST_BYTES", "most_megapixels": "JPEG_MOST_PIXELS"}),
 }
 OTHERS = {"display.panel", "jpeg.most_megabytes", "jpeg.most_megapixels"}
-SHARED = {"display.power", "led.power"}  # a single regulator can feed both: see src/power.h
+SHARED = {"display.power", "led.power"}  # a single regulator can feed both: see include/board/power.h
 
 
 def check(data, octal_psram=False):

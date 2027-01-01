@@ -1,10 +1,10 @@
-#include "test.h"
+#include "app/test.h"
 #if PF_CONSOLE
-#include "../console.h"
-#include "../controls.h"
-#include "../features.h"
-#include "../rest.h"
-#include "../storage/internal.h"
+#include "board/console.h"
+#include "board/controls.h"
+#include "board/features.h"
+#include "board/rest.h"
+#include "storage/internal.h"
 #include <Arduino.h>
 
 using namespace pf;
