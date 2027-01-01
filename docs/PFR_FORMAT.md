@@ -142,6 +142,7 @@ photoframe upgrade /Volumes/CARD/images              # folders are read with the
 
 Files of version 1, and those without name or thumbnail, are replaced by new ones with **the same image, dot by dot**. They take about half the space. Each file is read again before it takes the place of the old one, and keeps its date.
 
-- The name is the one of the file, without the code that the old app added: `IMG_20240528_104722_9d0dc237.pfr1` becomes `IMG_20240528_104722`.
-- The date is the one in the name. Otherwise it is the one the old app could write on the photo, in white at the bottom right: the tool recognises the shapes of its digits.
+- The name is the one of the file, without the code that the old app added: `IMG_20240528_104722_9d0dc237.pfr1` becomes `IMG_20240528_104722`. So do the older names, such as `6c_IMG_20240528_104722_9d0dc237__portrait.pfr1`.
+- Files with two photos, such as `combined_6c_IMG_20240528_104722_Sea_9d0dc237.pfr1`, get two names and two dates.
+- The date is the one in the name. Otherwise it is the one the old app could write on the photo, in white at the bottom right: the tool recognises the shapes of its digits. In files with two photos it can be recognised but not read.
 - When that date is on the photo, byte 18 says so and the frame does not write it again. `--drawn date` and `--drawn none` decide it for all the given files, without looking.

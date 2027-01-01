@@ -97,13 +97,30 @@ static size_t without_code(const char *name, size_t length) {
   return letters || (!date && std::any_of(name, name + rest, digit)) ? rest : length;
 }
 
+// The names that the old app gave to its files: a type such as 6c_, the name of the photo, a code, and sometimes how the frame is
+// turned. Those with two photos start with combined_.
+static void without_additions(const char *&name, size_t &length) {
+  const auto starts = [&](const char *with) { return length > std::strlen(with) && std::strncmp(name, with, std::strlen(with)) == 0; };
+  size_t whole = length;
+  for (const char *turned : {"__portrait", "__landscape"})
+    if (const size_t size = std::strlen(turned); length > size && std::strncmp(name + length - size, turned, size) == 0)
+      whole -= size;
+  const size_t bare = without_code(name, whole);
+  if (bare == whole)
+    return; // not one of those
+  length = bare;
+  for (const char *added : {"combined_", "6c_", "bw_"})
+    if (starts(added))
+      name += std::strlen(added), length -= std::strlen(added);
+}
+
 PhotoLabel label_for(const char *path, const Date &taken) {
   PhotoLabel label;
   label.taken = valid(taken) ? Date{taken.year, taken.month, taken.day, 0} : date_in_name(path);
   const char *name = file_name(path), *dot = std::strrchr(name, '.');
   size_t length = dot && dot > name ? size_t(dot - name) : std::strlen(name);
   if (dot && std::strcmp(dot, ".pfr1") == 0)
-    length = without_code(name, length);
+    without_additions(name, length);
   const char *const end = name + length;
   size_t size = 0, last_size = 0;
   for (uint32_t last = 0; name < end;) {

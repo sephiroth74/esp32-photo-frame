@@ -100,9 +100,9 @@ const api = {
       if (status !== 200) { this.state.list = null; throw "missing"; } // the card was removed
       // The name is the one that the frame would write: see without_code() in core/src/app/label.cpp.
       const name = path => {
-        const file = path.slice(path.lastIndexOf("/") + 1), whole = file.replace(/\.\w+$/, ""), [, rest, code] = /\.pfr1$/i.test(file) && /^(.+)_([\da-f]{8})$/.exec(whole) || [];
+        const file = path.slice(path.lastIndexOf("/") + 1), whole = file.replace(/\.\w+$/, ""), [, rest, code] = /\.pfr1$/i.test(file) && /^(.+?)_([\da-f]{8})(?:__portrait|__landscape)?$/.exec(whole) || [];
         const date = /^(19[7-9]|20)\d\d(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])$/.test(code);
-        return code && (/[a-f]/.test(code) || (!date && /\d/.test(rest))) ? rest : whole;
+        return code && (/[a-f]/.test(code) || (!date && /\d/.test(rest))) ? rest.replace(/^combined_(?=.)/, "").replace(/^6c_(?=.)/, "").replace(/^bw_(?=.)/, "") : whole;
       };
       const known = new Map((this.state.list || []).map(photo => [photo.path, photo])); // with their thumbnails
       let wide = {};

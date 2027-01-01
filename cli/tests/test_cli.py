@@ -72,27 +72,42 @@ def upgrade(tmp):
     # Made with the same command: magick convert -background '#00000000' -fill white -font Arial.ttf -pointsize 20
     # -border 6x6 -bordercolor '#00000040' label:2023/11/13
     date = Image.open(Path(__file__).parent / "data/old-date.png").convert("RGBA")
+    small_date = Image.open(Path(__file__).parent / "data/old-date-small.png").convert("RGBA")  # as it was before February 2026
     shades = Image.linear_gradient("L").resize((480, 800))
     backgrounds = {"white": Image.new("RGB", (480, 800), WHITE), "gray": Image.merge("RGB", (shades,) * 3),
                    "upside": Image.merge("RGB", (shades.transpose(Image.ROTATE_180),) * 3)}
-    images = {}
+    def with_date(image, text=date):
+        image = image.copy()
+        image.paste(text, (480 - 10 - text.width, 800 - 10 - text.height) if text is date else (480 - 119, 800 - 30), text)
+        return image
+
+    # In pairs the date of both photos is in a black box, spoiled: it can be recognised but not read.
+    pair = backgrounds["gray"].copy()
+    for bottom in (400, 800):
+        pair.paste((0, 0, 0), (361, bottom - 30, 476, bottom - 4))
+        for x in range(368, 470, 5):
+            pair.paste(WHITE, (x, bottom - 24, x + 1, bottom - 20))
+    files = {"combined_6c_IMG_20240613_103705_Blue Hill_0a1b2c3d": (pair, "IMG_20240613_103705, 2024-06-13 + Blue Hill, date already on it"),
+             "combined_6c_Blue Hill_DSC_0856_0a1b2c3d": (backgrounds["gray"], "Blue Hill + DSC_0856\n")}
     for name, image in backgrounds.items():
-        for dated in (False, True):
-            if dated:
-                image = image.copy()
-                image.paste(date, (480 - 10 - date.width, 800 - 10 - date.height), date)
-            image.save(tmp / "image.png")
-            run("convert", tmp / "image.png", "--output", tmp, "--preview", "yes", "--brightness", 1, "--contrast", 1, "--saturation", 1)
-            file = card / "sea" / (f"{name}_0a1b2c3d.pfr1" if dated else f"IMG_20240708_{name}.pfr1")
-            images[file] = Image.open(tmp / "image.png").convert("RGB")
-            file.write_bytes(version_1(images[file]))
-            os.utime(file, (1700000000, 1700000000))
+        files[f"IMG_20240708_{name}"] = image, f"IMG_20240708_{name}, 2024-07-08\n"
+        files[f"{name}_0a1b2c3d"] = with_date(image), f"{name}, 2023-11-13, date already on it"
+        files[f"6c_{name}_0a1b2c3d__portrait"] = with_date(image, small_date), f"{name}, 2023-11-13, date already on it"
+    images, expected = {}, {}
+    for name, (image, known) in files.items():
+        image.save(tmp / "image.png")
+        run("convert", tmp / "image.png", "--output", tmp, "--preview", "yes", "--brightness", 1, "--contrast", 1, "--saturation", 1)
+        file = card / "sea" / (name + ".pfr1")
+        images[file], expected[file] = Image.open(tmp / "image.png").convert("RGB"), known
+        file.write_bytes(version_1(images[file]))
+        os.utime(file, (1700000000, 1700000000))
     hidden, other, damaged = card / ".photoframe" / "copy.pfr1", card / "sea" / "note.txt", card / "damaged.pfr1"
     hidden.write_bytes(file.read_bytes()), other.write_text("not a photo"), damaged.write_bytes(file.read_bytes()[:-9])
     kept = {one: one.read_bytes() for one in (file, hidden, other, damaged)}
 
     said = run("upgrade", card, "--write", "no", code=1).stdout
-    check("white_0a1b2c3d.pfr1: white, 2023-11-13, already on it: 2023-11-13\n" in said, f"what it would do: {said}")
+    for one, known in expected.items():
+        check(f"{one.name}: {known}" in said, f"what it would do: {known} is not in {said}")
     check(all(one.read_bytes() == before for one, before in kept.items()), "--write no changed something")
     check("damaged.pfr1: incomplete file" in run("upgrade", card, code=1).stderr, "damaged file")
     del kept[file]
@@ -100,8 +115,7 @@ def upgrade(tmp):
     check(sorted(p.name for p in (card / "sea").iterdir()) == sorted([*(f.name for f in images), "note.txt"]), "no other files")
     for file, image in images.items():
         known = run("validate", file).stdout
-        dated = "_0a1b2c3d" in file.name
-        check("version 2" in known and ("2023-11-13, date already on it" if dated else "2024-07-08\n") in known, f"upgraded: {known}")
+        check("version 2" in known and ("date already on it" in known) == ("already" in expected[file]), f"upgraded: {known}")
         run("preview", file, "--output", tmp / "again.png")
         check(Image.open(tmp / "again.png").convert("RGB").tobytes() == image.tobytes(), f"the image of {file.name} changed")
         check(file.stat().st_size < 384025 / 1.5 and file.stat().st_mtime == 1700000000, "size and date of the file")
