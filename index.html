@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'self'; font-src 'self'; script-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Photo Frame</title>
+<meta name="description" content="An e-paper photo frame that shows the photos on an SD card, on your phone or on Google Drive.">
+<link rel="icon" href="icon.png">
+<link rel="stylesheet" href="style.css">
+<body>
+<header class="wall">
+  <img src="frame.jpg" width="1400" height="1120" alt="The frame on a table: dark wood, a white mat and a photo of a lighthouse">
+  <div>
+    <h1>Photo Frame</h1>
+    <p class="lead">An e-paper frame that draws your photos with six inks. A photo stays on the display without using any power, so the frame runs on a battery.</p>
+    <p>You set it up from the browser of your phone, on your home Wi-Fi.</p>
+  </div>
+</header>
+<main>
+  <section class="inks">
+    <div>
+      <h2>Six inks, seen up close</h2>
+      <p>The display has black, white, yellow, red, blue and green ink, and nothing in between. The frame places them in tiny dots: the orange house in this drawing is made of red and yellow ones, with a little white.</p>
+      <p id="try" hidden>Touch the picture to choose what to enlarge.</p>
+    </div>
+    <div class="pictures">
+      <div id="drawing" role="img" aria-label="A drawing of a seaside village, as the display shows it"><span id="part"></span></div>
+      <div id="close" role="img" aria-label="A part of the drawing, enlarged until you see the single dots of ink"></div>
+    </div>
+  </section>
+  <section>
+    <h2>Where the photos come from</h2>
+    <dl>
+      <div><dt>SD card</dt><dd>All the photos on the card, folders included.</dd></div>
+      <div><dt>Your phone</dt><dd>The photos you send from the page of the frame.</dd></div>
+      <div><dt>Google Drive</dt><dd>The photos in a folder that you choose.</dd></div>
+    </dl>
+  </section>
+  <section id="drive">
+    <h2>What the frame does with Google Drive</h2>
+    <div>
+      <p>If your photos are on Google Drive, the frame can show them without an SD card to fill. You sign in on Google&#x27;s page, you allow the frame to read your files, and you choose a folder.</p>
+      <p><strong>It only reads.</strong> It can&#x27;t change, add or delete anything in your Drive.</p>
+      <p><strong>It only opens the folder you choose.</strong> The permission that you give on Google&#x27;s page covers the whole Drive, because Google has none for reading a single folder.</p>
+      <p><strong>The photos go straight from Google to your frame.</strong> We have no server in between, so we never see them.</p>
+      <p><strong>You can stop whenever you like,</strong> from the page of the frame or from your <a href="https://myaccount.google.com/connections">Google Account</a>.</p>
+      <p>Every detail is in the <a href="privacy/">privacy policy</a>.</p>
+    </div>
+  </section>
+  <section>
+    <h2>Build one</h2>
+    <div>
+      <p>Photo Frame is an open source project. On GitHub you&#x27;ll find the firmware, the case to print in 3D, the list of parts and the assembly guide.</p>
+      <p><a class="button" href="https://github.com/sephiroth74/esp32-photo-frame">Open the project on GitHub</a></p>
+    </div>
+  </section>
+</main>
+<script src="home.js"></script>
+<footer>
+<nav><a href="privacy/">Privacy policy</a><a href="https://github.com/sephiroth74/esp32-photo-frame">GitHub</a><a href="it/" hreflang="it" lang="it">Italiano</a></nav>
+<p>Photo Frame is an independent project, not made or approved by Google. Google Drive is a trademark of Google LLC.</p>
+</footer>
+</body>
+</html>

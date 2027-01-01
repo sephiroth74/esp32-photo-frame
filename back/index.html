@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'self'; font-src 'self'; script-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Back to your frame</title>
+<meta name="description" content="After you sign in to Google, this page takes you back to your frame. To connect Google Drive, start from the page of the frame.">
+<meta name="robots" content="noindex">
+<link rel="icon" href="../icon.png">
+<link rel="stylesheet" href="../style.css">
+<body>
+<main class="text">
+  <h1 data-text="title">Back to your frame</h1>
+  <noscript><p>This page needs JavaScript to take you back to your frame.</p></noscript>
+  <div id="going" hidden>
+    <p data-text="going">We&#x27;re taking you back to the page of your frame.</p>
+    <p><a class="button main" id="frame" data-text="button">Go to the frame</a></p>
+    <p data-text="lost">If the frame doesn&#x27;t answer, check that this device is on your home Wi-Fi, then press the button again.</p>
+  </div>
+  <p id="empty" data-text="empty" hidden>After you sign in to Google, this page takes you back to your frame. To connect Google Drive, start from the page of the frame.</p>
+</main>
+<script src="texts.js"></script>
+<script src="back.js"></script>
+</body>
+</html>

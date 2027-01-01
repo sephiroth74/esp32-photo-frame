@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="it">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'self'; font-src 'self'; script-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Photo Frame</title>
+<meta name="description" content="Una cornice e-paper che mostra le foto della scheda SD, del telefono o di Google Drive.">
+<link rel="icon" href="../icon.png">
+<link rel="stylesheet" href="../style.css">
+<body>
+<header class="wall">
+  <img src="../frame.jpg" width="1400" height="1120" alt="La cornice su un tavolo: legno scuro, passe-partout bianco e la foto di un faro">
+  <div>
+    <h1>Photo Frame</h1>
+    <p class="lead">Una cornice e-paper che disegna le tue foto con sei inchiostri. Una foto resta sul display senza consumare energia, quindi la cornice funziona a batteria.</p>
+    <p>Si configura dal browser del telefono, con il WiFi di casa.</p>
+  </div>
+</header>
+<main>
+  <section class="inks">
+    <div>
+      <h2>Sei inchiostri, visti da vicino</h2>
+      <p>Il display ha inchiostro nero, bianco, giallo, rosso, blu e verde, e nessuna via di mezzo. La cornice li dispone in punti minuscoli: la casa arancione di questo disegno è fatta di punti rossi e gialli, con un po&#x27; di bianco.</p>
+      <p id="try" hidden>Tocca il disegno per scegliere che cosa ingrandire.</p>
+    </div>
+    <div class="pictures">
+      <div id="drawing" role="img" aria-label="Il disegno di un paese sul mare, come lo mostra il display"><span id="part"></span></div>
+      <div id="close" role="img" aria-label="Una parte del disegno, ingrandita fino a vedere i singoli punti di inchiostro"></div>
+    </div>
+  </section>
+  <section>
+    <h2>Da dove arrivano le foto</h2>
+    <dl>
+      <div><dt>Scheda SD</dt><dd>Tutte le foto della scheda, cartelle comprese.</dd></div>
+      <div><dt>Il tuo telefono</dt><dd>Le foto che mandi dalla pagina della cornice.</dd></div>
+      <div><dt>Google Drive</dt><dd>Le foto di una cartella scelta da te.</dd></div>
+    </dl>
+  </section>
+  <section id="drive">
+    <h2>Che cosa fa la cornice con Google Drive</h2>
+    <div>
+      <p>Se le tue foto sono su Google Drive, la cornice può mostrarle senza una scheda SD da riempire. Accedi dalla pagina di Google, permetti alla cornice di leggere i tuoi file e scegli una cartella.</p>
+      <p><strong>Legge soltanto.</strong> Non può modificare, aggiungere o eliminare nulla nel tuo Drive.</p>
+      <p><strong>Apre soltanto la cartella che scegli.</strong> Il permesso che dai sulla pagina di Google vale per tutto il Drive, perché Google non ne ha uno per leggere una sola cartella.</p>
+      <p><strong>Le foto vanno direttamente da Google alla tua cornice.</strong> Non abbiamo un server in mezzo, quindi non le vediamo mai.</p>
+      <p><strong>Puoi smettere quando vuoi,</strong> dalla pagina della cornice o dal tuo <a href="https://myaccount.google.com/connections">account Google</a>.</p>
+      <p>Tutti i dettagli sono nell&#x27;<a href="../it/privacy/">informativa sulla privacy</a>.</p>
+    </div>
+  </section>
+  <section>
+    <h2>Costruiscine una</h2>
+    <div>
+      <p>Photo Frame è un progetto open source. Su GitHub trovi il firmware, la custodia da stampare in 3D, l&#x27;elenco dei componenti e la guida al montaggio.</p>
+      <p><a class="button" href="https://github.com/sephiroth74/esp32-photo-frame">Apri il progetto su GitHub</a></p>
+    </div>
+  </section>
+</main>
+<script src="../home.js"></script>
+<footer>
+<nav><a href="../it/privacy/">Informativa sulla privacy</a><a href="https://github.com/sephiroth74/esp32-photo-frame">GitHub</a><a href="../" hreflang="en" lang="en">English</a></nav>
+<p>Photo Frame è un progetto indipendente, non realizzato né approvato da Google. Google Drive è un marchio di Google LLC.</p>
+</footer>
+</body>
+</html>
