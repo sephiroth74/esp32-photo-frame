@@ -24,7 +24,7 @@ struct ScreenContent {
   const char *network = "";        // network created by the frame
   const char *password = "";
   const char *url = "";            // address with the code, goes into the QR
-  const char *address = "";        // address to read: photoframe.local, or 192.168.4.1 on the frame's network
+  const char *address = "";        // address to read: photoframe.local, or 192.0.2.1 on the frame's network
   const char *home_network = "";   // home WiFi the frame is connected to
   const char *code = "";           // six digits
   int until_hour = -1, until_minute = 0; // closing time; -1 = clock not set yet

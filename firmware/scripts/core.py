@@ -1,4 +1,4 @@
-"""Adds the engine to the build: core/src, plus what is generated for the chosen hardware, language and font."""
+"""Adds the engine to the build: core/src, plus what is generated for the chosen hardware, language and font, and the web pages."""
 import json
 import re
 import subprocess
@@ -31,6 +31,7 @@ panel = json.loads(hardware.read_text("utf-8"))["display"]["panel"]
 if subprocess.run([sys.executable, "-c", "import PIL"], capture_output=True).returncode:
     generate("-m", "pip", "install", "pillow")
 generate(ROOT / "i18n/generate.py", "--cpp", GENERATED, "--locale", env.GetProjectOption("custom_locale"))
+generate(ROOT / "web/build.py", "--header", GENERATED / "page.h")
 generate(CORE / "tools/gen_fonts.py", "--font", env.GetProjectOption("custom_font"), "--ppi", panel_ppi(panel), "--output", GENERATED)
 
 env.Append(CPPPATH=[str(CORE / "include"), str(CORE / "src"), str(CORE / "third_party"), str(GENERATED)],

@@ -1,8 +1,6 @@
-// The pages served by the frame. `api` is the only contact with it: in the draft it is the pretend frame of fake.js.
-const api = Fake;
+// The pages served by the frame. `api` is the only contact with it: api.js, or the pretend frame of fake.js in the draft.
 const $ = id => document.getElementById(id);
 const NAMES = { en: "English", it: "Italiano" };
-const PAGES = ["photos", "frame", "wifi", "drive", "info"];
 let S, locale, selecting = null, openRow = "", queue = [], setup = { step: 1 };
 
 // --- Texts ---
@@ -87,7 +85,7 @@ function writeTexts(c, w, h, parts) {
   const on = S.settings.on_photo, paper = "#f7f7f7", ink = "#402944";
   const bar = on.status_bar ? 42 : 0;
   c.font = "18px Ubuntu"; c.textBaseline = "middle";
-  const warn = on.problem_icons && (S.problems.length || S.battery.percent < 20);
+  const warn = on.problem_icons && (S.problems.length || batteryLow());
   parts.forEach(({ photo }, index) => {
     const text = [on.date && day(photo.taken), on.name && photo.name].filter(Boolean).join(" · ");
     if (!text) return;
@@ -173,7 +171,8 @@ function ask(title, text, action, kind = "danger", other = t("cancel")) {
   });
 }
 
-async function finish() { S.mode = "finished"; show(); }
+async function finish() { await api.done(); S.mode = "finished"; show(); }
+const batteryLow = () => S.battery.percent != null && S.battery.percent < 20 && !S.battery.cable;
 async function changePhoto(id) {
   const index = S.photos.indexOf(currentPhoto());
   const shown = partsFor(currentPhoto()).map(part => part.photo);
@@ -202,18 +201,19 @@ function show(slowly) {
   let [name, argument] = location.hash.slice(1).split("/");
   const ready = S.mode === "ready";
   if (!ready) name = S.mode;
-  else if (!pages[name] || (name === "photo" && !S.photos.some(photo => photo.id === +argument))) name = "photos";
+  else if (!(S.pages.includes(name) || name === "skipped") && !(name === "photo" && S.photos.some(photo => photo.id === +argument))) name = S.pages[0];
   document.documentElement.lang = locale;
   const view = { wall: "", photo: null, back: null, bar: () => bar(null) };
   const content = pages[name](argument, view);
   const tab = { photo: "photos", skipped: "photos" }[name] || name;
   document.title = ready ? `${t("nav." + tab)} – Photo Frame` : "Photo Frame";
-  document.body.className = ready ? "walled" : "alone";
-  $("wall").hidden = !ready;
+  const walled = ready && S.pages.includes("photos");
+  document.body.className = walled ? "walled" : ready ? "" : "alone";
+  $("wall").hidden = !walled;
   $("wall").className = view.wall || "desk";
   document.body.classList.toggle("desk", !view.wall);
   $("nav").hidden = !ready;
-  $("nav").replaceChildren(...PAGES.map(page => h("a", { href: "#" + page, "aria-current": page === tab && "page" }, t("nav." + page))));
+  $("nav").replaceChildren(...S.pages.map(page => h("a", { href: "#" + page, "aria-current": page === tab && "page" }, t("nav." + page))));
   $("top").replaceChildren(...[
     view.back && button(t("back"), view.back),
     ready && S.display === "connect" && name !== "photos" && button(t("done"), finish, "end"),
@@ -221,7 +221,7 @@ function show(slowly) {
   ].filter(Boolean));
   document.body.classList.toggle("back", !!view.back);
   $("page").replaceChildren(...[content].flat(9).filter(Boolean));
-  if (ready) paint(view.photo || currentPhoto(), slowly);
+  if (walled) paint(view.photo || currentPhoto(), slowly);
   setBar(view.bar);
   if (focus) document.querySelector(`[data-key="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
   if (show.last === name + argument) scrollTo(0, scroll); else scrollTo(0, 0);
@@ -294,8 +294,8 @@ const pages = {
     const missing = problem?.id === "card_missing";
     const full = source === "internal" && S.memory.room === 0;
     const notices = [
-      S.battery.percent < 20 && !S.battery.cable && h("div", { class: "notice" }, h("h2", {}, t("battery.low", { n: S.battery.percent }))),
-      problem && problemNotice(problem, missing ? [button(t("retry"), () => { S.card.present = true; S.problems = []; show(); }), h("a", { class: "button", href: "#frame/source", onclick: () => { openRow = "source"; } }, t("photos.source"))] : problem.id === "drive_login" && h("a", { class: "button", href: "#drive" }, t("drive.sign_in"))),
+      batteryLow() && h("div", { class: "notice" }, h("h2", {}, t("battery.low", { n: S.battery.percent }))),
+      problem && problemNotice(problem, missing ? [button(t("retry"), async () => { await api.retry(); show(); }), h("a", { class: "button", href: "#frame/source", onclick: () => { openRow = "source"; } }, t("photos.source"))] : problem.id === "drive_login" && h("a", { class: "button", href: "#drive" }, t("drive.sign_in"))),
     ];
     const waiting = queue.filter(item => !item.done);
     const cut = waiting.filter(item => item.progress === null);
@@ -377,13 +377,12 @@ const pages = {
       },
     }, h("summary", field("row" + id), h("b", {}, title), h("span", {}, summary)), h("div", { class: "stack" }, content));
     const where = t("frame.texts." + on.text_position), what = on.date && on.name ? "both" : on.date ? "date" : on.name ? "name" : "none";
-    const count = n => tn("frame.source.photos", n);
     const recommended = Object.keys(ADJUST).every(name => toStep(name, image[name]) === 0) && image.dithering === "floyd-steinberg" && image.dithering_strength === 1 && image.colors === "pure";
     const P = portrait();
     return [h("h1", {}, t("nav.frame")), h("div", { class: "rows" },
       row("source", t("frame.source"), t("frame.source." + photos.source) + (photos.source === "card" && photos.folder ? `, ${photos.folder}` : ""),
         h("fieldset", {}, [
-          ["card", S.card.present ? count(Scenes.length) : t("frame.source.no_card"), !S.card.present],
+          ["card", S.card.present ? cardNote("frame.source.photos") : t("frame.source.no_card"), !S.card.present],
           ["internal", tn("photos.room", S.memory.room)],
           ["drive", S.drive.status === "off" ? t("frame.source.drive_off") : S.drive.account, S.drive.status === "off"],
         ].map(([value, note, disabled]) => choice("source", value, photos.source, t("frame.source." + value), note, value => save({ photos: { source: value } }), disabled))),
@@ -434,7 +433,7 @@ const pages = {
       box.replaceChildren(
         wifi.lost ? h("div", { class: "notice" }, h("h2", {}, title), h("p", {}, t("wifi.lost.what"))) : h("h2", {}, title),
         ...wifi.lost ? [] : [h("p", {}, wifi.own ? t("wifi.own.what", { name: S.hotspot }) : t("wifi.signal." + wifi.bars)), h("p", {}, h("b", {}, t("wifi.address")), h("br"), S.address)],
-        h("div", { class: "buttons" }, button(t(wifi.own ? "wifi.choose" : "wifi.change"), choose, wifi.lost || wifi.own ? "main" : ""), !wifi.own && button(t("wifi.without"), async () => { if (await ask(t("wifi.without") + "?", t("wifi.own.what", { name: S.hotspot }), t("wifi.without"), "main")) { wifi.own = true; wifi.lost = false; show(); } })));
+        h("div", { class: "buttons" }, button(t(wifi.own ? "wifi.choose" : "wifi.change"), choose, wifi.lost || wifi.own ? "main" : ""), !wifi.own && button(t("wifi.without"), async () => { if (await ask(t("wifi.without") + "?", t("wifi.own.what", { name: S.hotspot }), t("wifi.without"), "main")) { await api.without_home(); show(); } })));
     };
     const choose = () => box.replaceChildren(networks({
       stays: !wifi.own && !wifi.lost && wifi.network, cancel: home,
@@ -464,7 +463,7 @@ const pages = {
     else if (drive.status === "expired") box.append(h("div", { class: "notice" }, h("h2", {}, t("problem.drive_login")), h("p", {}, t("drive.expired.what")), h("div", { class: "buttons" }, button(t("drive.sign_in"), start, "main"))));
     else {
       const used = S.settings.photos.source === "drive";
-      box.append(h("dl", {}, [["account", drive.account], ["folder", "Photo Frame"], ["photos", String(Scenes.length - 3)], ["checked", moment(drive.checked)]].map(([name, value]) => h("div", {}, h("dt", {}, t("drive." + name)), h("dd", {}, value)))),
+      box.append(h("dl", {}, [["account", drive.account], ["folder", "Photo Frame"], ["photos", String(drive.photos)], ["checked", moment(drive.checked)]].map(([name, value]) => h("div", {}, h("dt", {}, t("drive." + name)), h("dd", {}, value)))),
         h("div", { class: "buttons" }, used ? h("p", { style: "width:100%;margin:0" }, t("drive.in_use")) : button(t("drive.use"), () => save({ photos: { source: "drive" } }), "main"),
           button(t("drive.sign_out"), async () => { if (await ask(t("drive.sign_out.title"), t("drive.sign_out.what"), t("drive.sign_out"))) { await api.drive_out(); show(); } })));
     }
@@ -476,24 +475,23 @@ const pages = {
 
   info() {
     const { battery, card, memory, panel } = S;
-    const level = battery.percent == null ? t("info.battery.unknown") : battery.cable ? t("info.battery.cable", { n: battery.percent }) : battery.percent + "%";
+    const level = !battery.measured ? battery.cable && t("info.battery.only_cable") : battery.percent == null ? t("info.battery.unknown") : battery.cable ? t("info.battery.cable", { n: battery.percent }) : battery.percent + "%";
     const used = of => t("info.used", { used: bytes(of.used), total: bytes(of.total) });
     const facts = [
-      [t("info.battery"), level], ["WiFi", S.wifi.own ? t("wifi.own") : S.wifi.lost ? t("wifi.lost", { name: S.wifi.network }) : S.wifi.network],
-      [t("frame.source.card"), card.present ? used(card) : t("frame.source.no_card")], [t("frame.source.internal"), used(memory)],
+      level && [t("info.battery"), level], [t("nav.wifi"), S.wifi.own ? t("wifi.own") : S.wifi.lost ? t("wifi.lost", { name: S.wifi.network }) : S.wifi.network],
+      S.features.card && [t("frame.source.card"), !card.present ? t("frame.source.no_card") : card.total ? used(card) : t("frame.source.card_in")], [t("frame.source.internal"), used(memory)],
       [t("info.display"), t("info.display.colors", { inches: panel.inches.toLocaleString(locale), n: panel.colors })], [t("info.version"), S.version], [t("info.address"), S.address],
-    ];
-    facts[1][0] = t("nav.wifi");
+    ].filter(Boolean);
     const copy = async () => {
       const text = h("textarea", { style: "position:fixed;opacity:0" });
-      text.value = [...facts.map(fact => fact.join(": ")), ...S.problems.map(p => `${p.code} ${p.since}`)].join("\n");
+      text.value = [...facts.map(fact => fact.join(": ")), ...S.problems.map(p => `${p.code} ${p.since || ""}`)].join("\n");
       document.body.append(text); text.select();
       document.execCommand("copy"); // the other way needs https, which the frame cannot have
       text.remove();
       say(t("info.copied"));
     };
     return [h("h1", {}, t("info.title")),
-      S.problems.length ? S.problems.map(p => h("div", { class: "notice" }, h("h2", {}, t("problem." + p.id)), h("p", {}, remedy(p)), h("p", { class: "small" }, t("info.since", { code: p.code, time: moment(p.since) })))) : h("p", {}, t("info.fine")),
+      S.problems.length ? S.problems.map(p => h("div", { class: "notice" }, h("h2", {}, t("problem." + p.id)), h("p", {}, remedy(p)), h("p", { class: "small" }, p.since ? t("info.since", { code: p.code, time: moment(p.since) }) : p.code))) : h("p", {}, t("info.fine")),
       h("dl", {}, facts.map(([name, value]) => h("div", {}, h("dt", {}, name), h("dd", {}, value)))),
       h("div", { class: "buttons" }, button(t("info.copy"), copy)),
       h("h2", { class: "gap" }, t("info.reset")), h("p", {}, t("info.reset.what"))];
@@ -523,7 +521,7 @@ const pages = {
 
   setup(_, view) {
     const head = title => [h("p", { class: "small", style: "margin-bottom:6px" }, t("setup.step", { n: setup.step, total: 3 })), h("h1", {}, title)];
-    const next = (text = t("continue")) => h("div", { class: "buttons" }, button(text, () => { setup.step++; show(); }, "main wide"));
+    const next = (text = t("continue"), action) => h("div", { class: "buttons" }, button(text, async e => { e.target.disabled = true; await action?.(); setup.step++; show(); }, "main wide"));
     if (setup.step > 1 && setup.step < 4) view.back = () => { setup.step--; show(); };
     if (setup.step === 1)
       return [h("p", { class: "small", style: "margin-bottom:6px" }, `${t("welcome.title")}. ${t("setup.step", { n: 1, total: 3 })}`), h("h1", {}, t("wifi.choose")), networks({
@@ -534,15 +532,16 @@ const pages = {
         h("p", { class: "small", style: "margin-top:14px" }, t("setup.change_later")), next()];
     if (setup.step === 3)
       return [head(t("setup.source")), h("fieldset", {}, [
-        ["card", S.card.present ? tn("setup.card.found", S.photos.length) : t("frame.source.no_card"), !S.card.present], ["internal", t("setup.internal")], ["drive", setup.home ? t("setup.drive") : t("setup.drive.no_wifi"), !setup.home],
-      ].map(([value, note, disabled]) => choice("source", value, S.settings.photos.source, t("frame.source." + value), note, source => { S.settings.photos.source = source; show(); }, disabled))),
-      h("p", { class: "small", style: "margin-top:14px" }, t("setup.change_later")), next(t("setup.finish"))];
+        ["card", S.card.present ? cardNote("setup.card.found") : t("frame.source.no_card"), !S.card.present], ["internal", t("setup.internal")], ["drive", setup.home ? t("setup.drive") : t("setup.drive.no_wifi"), !setup.home],
+      ].filter(([value]) => S.features[value]).map(([value, note, disabled]) => choice("source", value, S.settings.photos.source, t("frame.source." + value), note, source => { S.settings.photos.source = source; show(); }, disabled))),
+      S.features.card && !S.card.present && button(t("retry"), async () => { await api.retry(); show(); }),
+      h("p", { class: "small", style: "margin-top:14px" }, t("setup.change_later")), next(t("setup.finish"), () => api.setup(!!setup.home, { photos: { source: S.settings.photos.source }, frame: { orientation: S.settings.frame.orientation, time_zone: timeZone() } }))];
     return [h("h1", {}, t("setup.ready")), setup.home
       ? h("ol", { class: "steps" }, h("li", {}, t("setup.ready.display")), h("li", {}, t("setup.ready.phone", { home: setup.home })), h("li", {}, t("setup.ready.scan")))
       : h("p", {}, t("setup.ready.own"))];
   },
 
-  away: () => [h("h1", {}, t("away.title")), h("p", {}, t("away.what")), h("p", {}, t("away.check")), h("div", { class: "buttons" }, button(t("retry"), () => { S.mode = "ready"; show(); }, "main"))],
+  away: () => [h("h1", {}, t("away.title")), h("p", {}, t("away.what")), h("p", {}, t("away.check")), h("div", { class: "buttons" }, button(t("retry"), async () => { S.mode = await api.reach(); show(); }, "main"))],
   finished: () => [h("h1", {}, t("finished.title")), h("p", {}, t("finished.what")), h("p", {}, t("finished.again"))],
 };
 
@@ -561,14 +560,46 @@ const sliders = (image, onchange) => Object.keys(ADJUST).map(name => {
   return slider(name, t("adjust." + name), signed(now), { min: -10, max: 10, step: 1, value: now }, (step, final) => { onchange(name, step ? fromStep(name, step) : ADJUST[name][0], final); return signed(step); });
 });
 
+// The card may hold thousands of photos: until they are counted, it is only there.
+const cardNote = key => S.card.photos == null ? t("frame.source.card_in") : tn(key, S.card.photos);
+
+// The time zone of the phone as the frame understands it, for example CET-1CEST,M3.5.0,M10.5.0/3: two offsets and the two
+// days of the year when they change, looked for in the calendar of the phone.
+function timeZone(year = new Date().getFullYear()) {
+  const offset = time => -new Date(time).getTimezoneOffset();
+  const name = minutes => `<${minutes < 0 ? "-" : "+"}${String(Math.floor(Math.abs(minutes) / 60)).padStart(2, "0")}${Math.abs(minutes) % 60 ? String(Math.abs(minutes) % 60).padStart(2, "0") : ""}>`;
+  const hours = minutes => `${minutes < 0 ? "-" : ""}${Math.floor(Math.abs(minutes) / 60)}${Math.abs(minutes) % 60 ? ":" + String(Math.abs(minutes) % 60).padStart(2, "0") : ""}`;
+  const changes = [];
+  const minute = 60000, day = 1440 * minute, start = new Date(year, 0, 1).getTime();
+  for (let d = 0; d < 365; d++) {
+    let from = start + d * day, to = from + day;
+    if (offset(from) === offset(to)) continue;
+    while (to - from > minute) { const middle = from + Math.floor((to - from) / 2 / minute) * minute; offset(middle) === offset(from) ? from = middle : to = middle; }
+    changes.push({ before: offset(from), after: offset(to), wall: new Date(to + offset(from) * minute) }); // to be read as UTC
+  }
+  const now = offset(start);
+  if (changes.length !== 2) return name(now) + hours(-offset(Date.now()));
+  const summer = changes.find(change => change.after > change.before), winter = changes.find(change => change !== summer);
+  // The change is written with the clock that was valid until then: third parts are week (5 = the last one), day and time.
+  const rule = ({ wall }) => {
+    const last = new Date(Date.UTC(wall.getUTCFullYear(), wall.getUTCMonth() + 1, 0)).getUTCDate(), date = wall.getUTCDate();
+    const week = date + 7 > last ? 5 : Math.ceil(date / 7), at = wall.getUTCHours() * 60 + wall.getUTCMinutes();
+    return `M${wall.getUTCMonth() + 1}.${week}.${wall.getUTCDay()}${at === 120 ? "" : "/" + hours(at)}`;
+  };
+  return `${name(summer.before)}${hours(-summer.before)}${name(summer.after)}${hours(-summer.after)},${rule(summer)},${rule(winter)}`;
+}
+
 // Choosing a network: the same in the first setup and on the WiFi page.
 function networks({ joined, without, cancel, stays }) {
   const box = h("div", {});
-  const list = async () => {
+  let searched = false;
+  const list = async error => {
     box.replaceChildren(h("p", { role: "status" }, t("wifi.looking")));
-    const found = await api.scan();
+    const found = await api.scan(searched);
+    searched = true;
     box.replaceChildren(...[
-      found.length ? h("ul", { class: "list" }, found.map(([name, bars, open]) => h("li", {}, h("button", { type: "button", onclick: () => open ? join(name, "", list) : password(name) }, h("span", {}, name, h("small", {}, t("wifi.bars." + bars))), wifiIcon(bars)))),
+      typeof error === "string" ? h("p", { role: "alert", class: "error" }, error) : "",
+      found.length ? h("ul", { class: "list" }, found.map(([name, bars, open]) => h("li", {}, h("button", { type: "button", onclick: () => open ? join(name, "", error => list(error)) : password(name) }, h("span", {}, name, h("small", {}, t("wifi.bars." + bars))), wifiIcon(bars)))),
         h("li", {}, h("button", { type: "button", onclick: () => password("") }, h("span", {}, t("wifi.other")))))
         : [h("h2", {}, t("wifi.none")), h("p", {}, t("wifi.none.what"))],
       h("p", { class: "small", style: "margin-top:16px" }, t("wifi.missing")),
@@ -612,8 +643,9 @@ function networks({ joined, without, cancel, stays }) {
   try { saved = localStorage.language; } catch {}
   locale = [query.get("lang"), saved, ...navigator.languages.map(code => code.slice(0, 2))].find(code => TEXTS[code]) || "en";
   S = await api.load();
-  await Promise.all([Engine.start(S.panel), document.fonts.load("18px Ubuntu")]);
-  queue = api.queue.map(([id, progress]) => ({ photo: Scenes[id], progress, done: progress === 1 }));
+  if (S.pages.includes("photos")) await Promise.all([Engine.start(S.panel), document.fonts.load("18px Ubuntu")]);
+  queue = S.queue || [];
+  api.watch(() => { if (!document.activeElement?.closest("form") && !$("ask").open) show(); });
   openRow = location.hash.split("/")[1] || "";
   addEventListener("hashchange", () => { selecting = null; if (location.hash.startsWith("#frame/")) openRow = location.hash.split("/")[1]; show(); });
   show();

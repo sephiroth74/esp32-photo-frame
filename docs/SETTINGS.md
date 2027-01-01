@@ -32,7 +32,8 @@ The web interface and the apps send and receive this same JSON. These are the de
   "frame": {
     "orientation": "portrait",
     "upside_down": false,
-    "led": true
+    "led": true,
+    "time_zone": ""
   },
   "image": {
     "brightness": 2.2,
@@ -63,6 +64,7 @@ The web interface and the apps send and receive this same JSON. These are the de
 | `change.night_pause`, `night_from`, `night_to` | `HH:MM` | The photo does not change by itself at night |
 | `frame.orientation` | `portrait`, `landscape` | How the frame hangs. `upside_down` turns it by half a turn |
 | `frame.led` | `true`, `false` | `false` = always off. Gestures work all the same |
+| `frame.time_zone` | for example `CET-1CEST,M3.5.0,M10.5.0/3` | For the night pause and the time in the status bar, in the format of the `TZ` variable of Unix. The phone writes it. Empty = UTC |
 | `image.brightness`, `contrast` | 0.2 to 5, 1 = unchanged | Starting point for the photos that the frame converts |
 | `image.saturation` | 0 to 3, 1 = unchanged | As above |
 | `image.dithering` | `floyd-steinberg`, `atkinson`, `stucki`, `jarvis`, `ordered` | How the six inks are mixed |

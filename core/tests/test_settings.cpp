@@ -62,7 +62,8 @@ static void test_defaults() {
   "frame": {
     "orientation": "portrait",
     "upside_down": false,
-    "led": true
+    "led": true,
+    "time_zone": ""
   },
   "image": {
     "brightness": 2.2,
@@ -111,6 +112,10 @@ static void test_partial() {
   Settings s = default_settings(kColor, kAll);
   s.timing.interval_s = 3600;
   CHECK(read(R"({"frame":{"led":false}})", s).ok() && !s.led && s.timing.interval_s == 3600);
+  CHECK(read(R"({"frame":{"time_zone":"CET-1CEST,M3.5.0,M10.5.0/3"}})", s).ok() && !std::strcmp(s.time_zone, "CET-1CEST,M3.5.0,M10.5.0/3"));
+  CHECK(read(R"({"frame":{"time_zone":"<+0330>-3:30"}})", s).ok());
+  for (const std::string &bad : {std::string("Europe Rome"), std::string("a;b"), std::string(64, 'A')})
+    CHECK(read("{\"frame\":{\"time_zone\":\"" + bad + "\"}}", s).refused == 1 && !std::strcmp(s.time_zone, "<+0330>-3:30"));
   CHECK(read("{}", s).ok());
   CHECK(read(R"({"version":9,"new section":{"a":1},"photos":{"new value":[1,2]}})", s).ok());
   CHECK(read(R"({"photos":{"folder":"holidays/"}})", s).ok() && std::string(s.folder) == "holidays");

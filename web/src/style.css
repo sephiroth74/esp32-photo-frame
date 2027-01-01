@@ -231,7 +231,8 @@ dialog p { margin: 10px 0 0; }
   .rows > details { scroll-margin-top: 90px; }
   .grid { margin: 12px 0 0; }
   main { max-width: calc(560px + 2 * var(--side)); padding-top: 104px; }
-  body.alone main { margin: 0 auto; }
+  body:not(.walled) main { margin: 0 auto; }
+  body:not(.walled) #nav { padding-left: max(34px, 50vw - 294px); }
   body.back.desk main { padding-top: 104px; }
   #nav { inset: 0 0 auto; padding: 0 calc(var(--side) - 14px); border: 0; justify-content: flex-start; }
   body.walled #nav { left: var(--column); }

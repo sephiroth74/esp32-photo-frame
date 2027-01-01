@@ -6,10 +6,10 @@
 
 namespace pf {
 
-// Version, 10 bytes of FlowState and SavedState, round, partner, two labels, path up to the end of the file, CRC32 of
+// Version, 10 bytes of FlowState and SavedState, round, partner, code, address, two labels, path up to the end of the file, CRC32 of
 // everything before it. A label: year, month, day, length of the name, name.
-static constexpr uint8_t kVersion = 3;
-static constexpr size_t kFixed = 23, kLabel = 5, kCrc = 4;
+static constexpr uint8_t kVersion = 4;
+static constexpr size_t kFixed = 33, kCode = 23, kLabel = 5, kCrc = 4;
 static constexpr size_t kLeast = kFixed + 2 * kLabel + kCrc;
 static constexpr size_t kMost = kLeast + 2 * PhotoLabel::kMostName + PhotoPosition::kMostPath;
 
@@ -46,11 +46,14 @@ bool save_state(const char *path, const SavedState &state) {
   const FlowState &f = state.flow;
   const uint8_t fixed[] = {kVersion,           uint8_t(f.shown), uint8_t(f.problem), f.configured,          f.home_wifi, f.failures,
                            uint8_t(f.failing), f.has_photo,      f.crashes,          uint8_t(f.shown_link), state.working};
-  static_assert(sizeof(fixed) + 12 == kFixed);
+  static_assert(sizeof(fixed) + 12 == kCode && kCode + sizeof(state.code) - 1 + 4 == kFixed);
   std::memcpy(data, fixed, sizeof(fixed));
   put32(data + sizeof(fixed), state.position.round);
   put32(data + sizeof(fixed) + 4, uint32_t(state.position.partner));
   put32(data + sizeof(fixed) + 8, uint32_t(state.position.partner >> 32));
+  std::memset(data + kCode, 0, sizeof(state.code) - 1);
+  std::memcpy(data + kCode, state.code, strnlen(state.code, sizeof(state.code) - 1));
+  put32(data + kFixed - 4, state.address);
   size_t bytes = kFixed;
   bytes += write_label(data + bytes, state.labels.first);
   bytes += write_label(data + bytes, state.labels.second);
@@ -89,6 +92,8 @@ bool load_state(const char *path, SavedState &state) {
   read.working = data[10] != 0;
   read.position.round = get32(data + 11);
   read.position.partner = get32(data + 15) | uint64_t(get32(data + 19)) << 32;
+  std::memcpy(read.code, data + kCode, sizeof(read.code) - 1);
+  read.address = get32(data + kFixed - 4);
   size_t at = kFixed;
   for (PhotoLabel *label : {&read.labels.first, &read.labels.second}) {
     const size_t used = read_label(data + at, bytes - at, *label);

@@ -58,6 +58,11 @@ bool button_stuck() { return wake() == Wake::Timer && was_stuck && digitalRead(k
 
 const Report &report() { return counts; }
 
+const char *name(Wake wake) {
+  static const char *const names[] = {"power on", "restart", "FAULT", "timer", "button", "button released"};
+  return names[int(wake)];
+}
+
 void start(uint32_t seconds, bool unchanged, bool stuck) {
   const uint64_t now = esp_rtc_get_time_us();
   uint64_t until = seconds ? now + seconds * kSecond : 0;

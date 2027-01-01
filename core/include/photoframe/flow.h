@@ -72,6 +72,7 @@ struct FlowConfig {
   uint32_t interval_s = 4 * 3600;
   bool night = true;
   uint16_t night_start = 23 * 60, night_end = 7 * 60; // minutes since midnight
+  bool operator==(const FlowConfig &) const = default;
 };
 
 constexpr uint32_t kNever = UINT32_MAX;
@@ -158,6 +159,7 @@ public:
   uint8_t badges() const;
   uint32_t sleep_seconds() const { return sleep_seconds_; }
   bool busy() const { return drawing_ != Screen::None; }
+  uint32_t next_change(uint32_t now_s) const; // seconds, if the frame stays awake; or kNever
 
 private:
   void push(Command command);
@@ -197,6 +199,7 @@ private:
   bool awaiting_gesture_ = false; // woken by the button, which is still held
   // Requests that arrived while the frame was busy.
   bool new_photos_ = false, chosen_ = false, closing_ = false, setup_pending_ = false;
+  bool moving_ = false; // the phone has to change network: the display explains how
 
   static constexpr int kQueue = 8;
   Command queue_[kQueue] = {};

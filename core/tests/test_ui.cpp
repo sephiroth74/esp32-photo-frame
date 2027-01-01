@@ -12,7 +12,7 @@ static ScreenContent sample(const char *locale, Link link) {
   c.network = "PhotoFrame-A7";
   c.password = "k7m2-p9xd";
   c.url = "http://192.168.100.187/?c=482913";
-  c.address = link == Link::Home ? "photoframe-a7.local" : "192.168.4.1";
+  c.address = link == Link::Home ? "photoframe-a7.local" : "192.0.2.1";
   c.home_network = "Fibra-Casa-Bianchi-5GHz-Ospiti99"; // 32 characters, the maximum for a WiFi network
   c.code = "482913";
   c.until_hour = 12;

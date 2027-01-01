@@ -122,7 +122,7 @@ int command_screens(const Args &args) {
     content.network = "PhotoFrame-A7";
     content.password = "k7m2-p9xd";
     content.url = "http://192.168.1.87/?c=482913";
-    content.address = hotspot ? "192.168.4.1" : "photoframe-a7.local";
+    content.address = hotspot ? "192.0.2.1" : "photoframe-a7.local";
     content.home_network = locale == "it" ? "Casa Rossi" : "Smith Home";
     content.code = "482913";
     content.until_hour = 14;

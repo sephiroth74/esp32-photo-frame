@@ -3,6 +3,8 @@
 #include "hardware.h"
 #include "photoframe/settings.h"
 
+constexpr char kVersion[] = "2.0.0";
+
 constexpr pf::Features kFeatures = {
     .card = HAS_CARD,
     .internal = false, // photos sent from the phone: with the web interface

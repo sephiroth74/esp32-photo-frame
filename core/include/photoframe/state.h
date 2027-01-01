@@ -9,6 +9,8 @@ struct SavedState {
   FlowState flow;
   PhotoPosition position;
   PhotoLabels labels;   // of the photo whose copy is next to this file
+  char code[7] = "";    // the one on the display, when it explains how to connect
+  uint32_t address = 0; // where it was valid
   bool working = false; // the display was about to change. Still true at the start = it hung, or the power went out
   bool operator==(const SavedState &) const = default;
 };

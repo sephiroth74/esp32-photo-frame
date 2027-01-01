@@ -229,6 +229,12 @@ static void test_first_start() {
   EXPECT(g.run(), "Same NoPhotos");
   CHECK(g.flow.link() == Link::Hotspot);
 
+  Frame_ m(at(S::Photo)); // the home WiFi is given up from the phone: the password of the other network is needed
+  m.wake(Gesture::Long);
+  m.flow.setup_done(false, m.now);
+  EXPECT(m.run(), "Connect");
+  CHECK(m.flow.link() == Link::Hotspot && !m.flow.state().home_wifi);
+
   Frame_ h; // setup completed while the display is still drawing
   h.flow.boot(Boot::PowerOn, BatteryLevel::Ok, false, h.now);
   EXPECT(h.run(true), "Hotspot Welcome");
@@ -442,7 +448,9 @@ static void test_usb() {
   FlowConfig fast;
   fast.interval_s = 900;
   f.flow.configure(fast, f.now);
+  CHECK(f.flow.next_change(f.now) == 900);
   EXPECT(f.wait(899), "");
+  CHECK(f.flow.next_change(f.now) == 1 && f.flow.next_change(f.now + 5) == 0);
   EXPECT(f.wait(1), "Next");
   EXPECT(f.gesture(Gesture::Long), "Connect"); // the network is already up
   EXPECT(f.wait(600), "Same");

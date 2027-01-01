@@ -1,0 +1,174 @@
+// Who may use the web interface, and the messages it exchanges with the pages.
+#include "photoframe/web_api.h"
+#include "test_util.h"
+#include <set>
+
+using namespace pf;
+
+static const Panel &kPanel = *find_panel("GDEP073E01");
+static constexpr Features kFeatures = {true, false, false, true};
+
+static void test_names() {
+  const uint8_t mac[6] = {0x12, 0x34, 0x56, 0x78, 0x9a, 0x0b};
+  const FrameNames names = names_for(mac);
+  CHECK(!std::strcmp(names.network, "PhotoFrame-0B") && !std::strcmp(names.host, "photoframe-0b"));
+  CHECK(!std::strcmp(names.address, "photoframe-0b.local"));
+
+  std::set<char> used;
+  for (int first = 0; first < 256; first++) {
+    const uint8_t random[8] = {uint8_t(first), 1, 2, 3, 4, 5, 6, uint8_t(255 - first)};
+    char password[kPasswordSize];
+    make_password(random, password);
+    CHECK(std::strlen(password) == 9 && password[4] == '-');
+    used.insert(password[0]);
+  }
+  CHECK(used.size() == 31);
+  for (const char unclear : std::string("0o1il"))
+    CHECK(!used.count(unclear));
+
+  const char ip[] = "192.168.1.87";
+  for (const char *ours : {"photoframe-0b.local", "PhotoFrame-0B.local", "photoframe-0b", "192.168.1.87", "192.168.1.87:80"})
+    CHECK_MSG(is_our_host(ours, names, ip), "%s", ours);
+  for (const char *other : {"", ":80", "captive.apple.com", "photoframe-0c.local", "192.168.1.8", "192.168.1.870", "photoframe-0b.local.evil.com"})
+    CHECK_MSG(!is_our_host(other, names, ip), "%s", other);
+}
+
+static void test_code() {
+  using Answer = Access::Answer;
+  Access access;
+  CHECK(access.enter("000000", 1) == Answer::Wrong && access.enter("", 1) == Answer::Wrong); // no code on the display
+  access.new_code(4294967295u);
+  CHECK(!std::strcmp(access.code(), "967295"));
+  access.new_code(1000042);
+  CHECK(!std::strcmp(access.code(), "000042"));
+  CHECK(access.enter("000 042", 2) == Answer::Ok && access.attempts_left() == 5);
+
+  for (const char *wrong : {"000043", "00004", "0000420", "abcdef"})
+    CHECK(access.enter(wrong, 10) == Answer::Wrong);
+  CHECK(access.attempts_left() == 1);
+  access.new_code(7); // another code does not give other attempts
+  CHECK(access.enter("000008", 10) == Answer::Blocked && access.blocked_for(10) == 60);
+  CHECK(access.enter("000007", 69) == Answer::Blocked && access.blocked_for(69) == 1); // not even the right one
+  CHECK(access.blocked_for(70) == 0 && access.enter("000001", 70) == Answer::Wrong && access.attempts_left() == 4);
+  CHECK(access.enter("000007", 71) == Answer::Ok && access.attempts_left() == 5);
+
+  // The clock starts again after 136 years: a block that crosses that moment still ends.
+  for (int i = 0; i < 5; i++)
+    access.enter("x", UINT32_MAX - 10);
+  CHECK(access.blocked_for(UINT32_MAX) == 50 && access.blocked_for(20) == 29 && access.blocked_for(49) == 0);
+  access.use_code("");
+  CHECK(access.enter("000007", 60) == Answer::Wrong);
+}
+
+static void test_sessions() {
+  Access access;
+  CHECK(!access.allowed("") && !access.allowed("00000000000000000000000000000000"));
+  uint8_t random[16] = {0xab, 0, 0xff};
+  const std::string first = access.open_session(random);
+  CHECK(first == "ab00ff00000000000000000000000000" && access.allowed(first.c_str()));
+  CHECK(!access.allowed((first + "0").c_str()) && !access.allowed(first.substr(1).c_str()));
+  Access restarted;
+  restarted.restore(access.sessions());
+  CHECK(restarted.allowed(first.c_str()));
+  std::string last;
+  for (int i = 1; i <= Access::kMostSessions; i++) {
+    CHECK(restarted.allowed(first.c_str()));
+    random[1] = uint8_t(i);
+    last = restarted.open_session(random);
+  }
+  CHECK(!restarted.allowed(first.c_str()) && restarted.allowed(last.c_str())); // the oldest left
+}
+
+static std::string status_of(const WebStatus &status, const Settings &settings) {
+  Buffer<char> json;
+  CHECK(write_status(status, settings, json));
+  return json.data() ? json.data() : "";
+}
+static bool has(const std::string &text, const char *part) { return text.find(part) != std::string::npos; }
+
+static void test_status() {
+  Settings settings = default_settings(kPanel, kFeatures);
+  WebStatus s;
+  const uint8_t mac[6] = {0, 0, 0, 0, 0, 0xa7};
+  s.names = names_for(mac);
+  s.panel = &kPanel;
+  s.features = kFeatures;
+  s.version = "2.0.0";
+  std::strcpy(s.home, "Rete \"di\" casa 🏠");
+
+  s.mode = WebStatus::Mode::Code;
+  CHECK(status_of(s, settings) == "{\"mode\":\"code\"}"); // nothing else for those who have not entered the code
+
+  s.mode = WebStatus::Mode::Ready;
+  s.shown = Screen::Connect;
+  s.has_battery = true;
+  s.battery = 78;
+  s.next_change = 15 * 60 + 5;
+  s.bars = 2;
+  s.card = true;
+  s.memory_used = 300, s.memory_total = 10112;
+  std::string json = status_of(s, settings);
+  for (const char *part : {"\"mode\":\"ready\"", "\"display\":\"connect\"", "\"address\":\"photoframe-a7.local\"", "\"next_change\":\"15:05\"",
+                           "\"battery\":{\"percent\":78}", "\"cable\":false", "\"network\":\"Rete \\\"di\\\" casa 🏠\"", "\"bars\":2", "\"own\":false",
+                           "\"card\":{\"present\":true}", "\"used\":307200", "\"problems\":[]", "\"inches\":7.3", "\"colors\":6", "\"source\": \"card\""})
+    CHECK_MSG(has(json, part), "%s in %s", part, json.c_str());
+
+  s.battery = -1;
+  s.next_change = -1;
+  s.home[0] = 0;
+  s.problem = Problem::CardMissing;
+  json = status_of(s, settings);
+  CHECK(has(json, "\"battery\":{}") && !has(json, "next_change") && has(json, "\"own\":true"));
+  CHECK(has(json, "{\"id\":\"card_missing\",\"code\":\"SD-01\"}"));
+  s.has_battery = false;
+  CHECK(!has(status_of(s, settings), "\"battery\""));
+}
+
+static void test_networks() {
+  FoundNetwork found[] = {{"Casa", -80, false}, {"", -40, false}, {"Ospiti", -60, true}, {"Casa", -50, false}, {"Bar \"Sport\"", -70, false}};
+  const int count = tidy_networks(found, 5);
+  CHECK(count == 3 && !std::strcmp(found[0].name, "Casa") && found[0].dbm == -50 && !std::strcmp(found[1].name, "Ospiti"));
+  Buffer<char> json;
+  CHECK(write_networks(found, count, json));
+  CHECK(std::string(json.data()) == "[{\"name\":\"Casa\",\"bars\":3,\"open\":false},{\"name\":\"Ospiti\",\"bars\":3,\"open\":true},"
+                                    "{\"name\":\"Bar \\\"Sport\\\"\",\"bars\":2,\"open\":false}]");
+  CHECK(tidy_networks(found, 0) == 0 && write_networks(found, 0, json) && std::string(json.data()) == "[]");
+  CHECK(wifi_bars(-30) == 3 && wifi_bars(-90) == 1);
+  CHECK(write_joining(Joining::WrongPassword, "Casa", json) && std::string(json.data()) == "{\"state\":\"wrong\",\"network\":\"Casa\"}");
+}
+
+static bool join(const std::string &json, JoinRequest &request) { return read_join(json.data(), json.size(), request); }
+
+static void test_requests() {
+  JoinRequest r;
+  CHECK(join("{\"network\":\"Casa\",\"password\":\"12345678\"}", r) && !std::strcmp(r.network, "Casa") && !std::strcmp(r.password, "12345678"));
+  CHECK(join("{\"network\":\"Ospiti\"}", r) && !*r.password);
+  CHECK(join("{\"network\":\"Ospiti\",\"password\":\"\"}", r));
+  CHECK(join("{\"network\":\"" + std::string(32, 'n') + "\",\"password\":\"" + std::string(64, 'a') + "\"}", r) && std::strlen(r.password) == 64);
+  const JoinRequest before = r;
+  for (const std::string &bad : {std::string(""), std::string("[]"), std::string("{\"network\":"), std::string("{\"password\":\"12345678\"}"),
+                                 std::string("{\"network\":\"\"}"), std::string("{\"network\":7}"), std::string("{\"network\":\"a\",\"password\":\"short\"}"),
+                                 std::string("{\"network\":\"a\",\"password\":12345678}"), std::string("{\"network\":\"a\\u0000b\"}"),
+                                 "{\"network\":\"" + std::string(33, 'n') + "\"}", "{\"network\":\"a\",\"password\":\"" + std::string(65, 'a') + "\"}",
+                                 "{\"network\":\"a\",\"more\":\"" + std::string(2000, 'x') + "\"}"})
+    CHECK_MSG(!join(bad, r) && !std::strcmp(r.network, before.network), "%s", bad.c_str());
+
+  const std::string json = "{\"home\":true,\"time\":1767273000,\"code\":\"482 913\"}";
+  bool flag = false;
+  int64_t number = 0;
+  char text[8] = "", small[4] = "";
+  CHECK(read_flag(json.data(), json.size(), "home", flag) && flag && !read_flag(json.data(), json.size(), "time", flag) && flag);
+  CHECK(read_number(json.data(), json.size(), "time", number) && number == 1767273000 && !read_number(json.data(), json.size(), "none", number));
+  CHECK(read_text(json.data(), json.size(), "code", text, sizeof(text)) && !std::strcmp(text, "482 913"));
+  CHECK(!read_text(json.data(), json.size(), "code", small, sizeof(small)) && !*small && !read_text(json.data(), json.size(), "home", text, sizeof(text)));
+}
+
+int main() {
+  test_names();
+  test_code();
+  test_sessions();
+  test_status();
+  test_networks();
+  test_requests();
+  return test_result();
+}

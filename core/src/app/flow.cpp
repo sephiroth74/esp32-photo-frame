@@ -223,7 +223,12 @@ void Flow::close_connection() {
 
 void Flow::finish_setup() {
   new_address_ = true;
-  state_.home_wifi ? open_connection(Screen::Connect) : show_photo(false);
+  moving_ ? open_connection(Screen::Connect) : show_photo(false);
+}
+
+uint32_t Flow::next_change(uint32_t now_s) const {
+  const uint32_t passed = now_s - photo_since_;
+  return photo_wait_ == kNever ? kNever : (passed < photo_wait_ ? photo_wait_ - passed : 0);
 }
 
 // --- Events ---
@@ -412,6 +417,7 @@ void Flow::setup_done(bool home_wifi, uint32_t now_s) {
   state_.home_wifi = home_wifi;
   last_activity_ = now_s;
   network_ = session_ = true;
+  moving_ = home_wifi || link_ == Link::Home;
   link_ = home_wifi ? Link::Home : Link::Hotspot;
   setup_pending_ = true;
   proceed(now_s);

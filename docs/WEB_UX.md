@@ -1,8 +1,8 @@
 # Web pages
 
-These are the pages that the frame serves to phones and computers. **Where we are:** the pages are a working draft that talks to a pretend frame (`web/src/fake.js`). Nothing of this is in the firmware yet.
+These are the pages that the frame serves to phones and computers. **Where we are:** the frame serves first setup, code, Wi-Fi and Information, and keeps the choices made there. Photos, Frame and Google Drive only exist in the draft, which talks to a pretend frame (`web/src/fake.js`). The real one is behind `web/src/api.js`, with the requests described in [API.md](API.md).
 
-To try them, with a list of all the situations:
+To try the draft, with a list of all the situations:
 
 ```bash
 python3 web/build.py        # needs emscripten
@@ -18,7 +18,7 @@ The texts are in `i18n/en.json` and `i18n/it.json`, section `web`.
 3. **The frame only redraws when asked.** A refresh takes 30 seconds and uses battery: changes wait for the next photo, or for "Update now".
 4. **Errors appear where you caused them**, and say how to fix them. Problems use the same words as the display.
 5. **Phone first.** On a computer the frame stays on the left and the pages change on the right.
-6. **Nothing comes from the internet.** The phone may be on the network of the frame, without internet. Everything together is 74 KB compressed.
+6. **Nothing comes from the internet.** The phone may be on the network of the frame, without internet. The page served by the frame is 57 KB compressed; the engine that shows the photos will add about 20 KB.
 
 The language is that of the phone and can be changed. The one on the display stays as compiled.
 
@@ -36,7 +36,7 @@ It opens from [Welcome](DEVICE_UX.md#1-welcome), with the phone on the network o
 | The network is too far away | The error, with the advice to move the frame |
 | The network is missing | "The frame only uses 2.4 GHz networks", Search again, or Other network to type a hidden one |
 | There is no home Wi-Fi | "Use without home Wi-Fi". Google Drive cannot be chosen |
-| There is no SD card | It cannot be chosen, and the page says why |
+| There is no SD card | It cannot be chosen, and the page says why. Insert it and press Try again |
 
 ## Enter the code
 
@@ -86,7 +86,8 @@ For brightness, contrast and saturation, 0 is the value recommended for the pane
 | If this happens | What you see |
 |---|---|
 | The new network does not work | The error. The frame stays on the previous one |
-| The new network works | This page closes: to which network to connect the phone, and the address |
+| The new network works | This page closes: to which network to connect the phone, and the address. The display shows the new QR code |
+| You stop using the home Wi-Fi | The display shows the network of the frame, with its password |
 | The home Wi-Fi is not found | The phone is on the network of the frame: check the router or choose another network |
 
 ## Google Drive
@@ -113,6 +114,6 @@ These do not exist in `core/` or in the firmware yet:
 
 - adjustments of a single photo, which have to stay with the photo;
 - previews for the list: the small picture that phones and cameras put inside the JPEG, or the name when there is none;
-- the HTTP interface, and the list loaded a piece at a time: the card can hold thousands of photos.
+- the requests for the photos, and the list loaded a piece at a time: the card can hold thousands of them.
 
 The frame cannot use https, so the code protects it from the others at home, not from someone who can record the traffic of the same network.

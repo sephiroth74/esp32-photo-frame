@@ -3,15 +3,16 @@
 const Fake = (() => {
   const wait = ms => new Promise(done => setTimeout(done, Fake.still ? 0 : ms));
   const state = {
+    pages: ["photos", "frame", "wifi", "drive", "info"], features: { card: true, internal: true, drive: true, led: true },
     mode: "ready", // setup, code, ready, away, finished
     display: "connect", // what the display shows: connect, or photo when the frame is reachable through the cable
     address: "photoframe-a7.local", hotspot: "PhotoFrame-A7",
     panel: { id: "GDEP073E01", width: 800, height: 480, ppi: 128, inches: 7.3, colors: 6 },
-    version: "2.0.0", next_change: "15:00", battery: { percent: 78, cable: false },
+    version: "2.0.0", next_change: "15:00", battery: { measured: true, percent: 78, cable: false },
     wifi: { network: "Rossi", bars: 3, lost: false, own: false },
-    card: { present: true, used: 3.2e9, total: 32e9 },
+    card: { present: true, photos: Scenes.length, used: 3.2e9, total: 32e9 },
     memory: { used: 2.1e6, total: 9.9e6, room: 38 },
-    drive: { status: "off", account: "", checked: "2027-01-01T13:45" },
+    drive: { status: "off", account: "", photos: Scenes.length - 3, checked: "2027-01-01T13:45" },
     folders: ["2024", "2025", "2026"], photos: Scenes, current: 1, problems: [], skipped: [],
     settings: {
       photos: { source: "card", folder: "", order: "random", turned_other_way: "pairs" },
@@ -21,6 +22,7 @@ const Fake = (() => {
       on_photo: { problem_icons: true, status_bar: false, date: false, name: false, text_position: "bottom-left" },
     },
   };
+  const queued = (...items) => { state.queue = items.map(([id, progress]) => ({ photo: Scenes[id], progress, done: progress === 1 })); };
   const cable = () => { state.display = "photo"; state.battery.cable = true; };
   const internal = () => { state.settings.photos.source = "internal"; state.photos = Scenes.slice(0, 7); };
   const drive = () => { Object.assign(state.drive, { status: "on", account: "mario.rossi@example.com" }); };
@@ -31,8 +33,8 @@ const Fake = (() => {
     code() { state.mode = "code"; },
     cable,
     empty() { state.photos = []; },
-    sending() { Fake.queue = [[4, 1], [6, .6], [9, 0]]; internal(); },
-    interrupted() { Fake.queue = [[4, 1], [6, null], [9, null]]; internal(); },
+    sending() { queued([4, 1], [6, .6], [9, 0]); internal(); },
+    interrupted() { queued([4, 1], [6, null], [9, null]); internal(); },
     memory_full() { internal(); state.memory.room = 2; state.memory.used = 9.5e6; },
     skipped() { state.skipped = [{ file: "IMG_4410.HEIC", why: "format" }, { file: "Panorama.jpg", why: "large", size: 48e6 }, { file: "DSC_0099.jpg", why: "damaged" }]; },
     no_card() { state.card.present = false; problem("card_missing", "SD-01"); },
@@ -48,7 +50,7 @@ const Fake = (() => {
 
   return {
     networks: [["Rossi", 3], ["Studio", 2], ["Vicini", 1], ["Ospiti", 2, "open"]],
-    queue: [], still: false,
+    still: false,
     async load() {
       const query = new URLSearchParams(location.search);
       this.still = query.has("still");
@@ -56,6 +58,12 @@ const Fake = (() => {
       return state;
     },
     async save(patch) { for (const [section, values] of Object.entries(patch)) Object.assign(state.settings[section], values); },
+    watch() {},
+    async done() {},
+    async setup(home, settings) { for (const [section, values] of Object.entries(settings)) Object.assign(state.settings[section], values); },
+    async retry() { state.card.present = true; state.problems = []; },
+    async reach() { return "ready"; },
+    async without_home() { Object.assign(state.wifi, { own: true, lost: false }); },
     async refresh() { await wait(6000); },
     async erase(ids) { await wait(500); state.photos = state.photos.filter(photo => !ids.includes(photo.id)); },
     async upload(photo, progress) {
@@ -88,3 +96,4 @@ const Fake = (() => {
     async drive_out() { state.drive.status = "off"; state.settings.photos.source = "card"; state.photos = Scenes; },
   };
 })();
+const api = Fake;

@@ -2,12 +2,7 @@
 
 Describes what the display shows, what the buttons do and what happens when something goes wrong. The images come from the same code that will run on the board (`photoframe screens`), at actual size for the 7.3" panel.
 
-**Where we are:** screens, gestures, timing and reactions to errors are written in `core/src/app/flow.cpp` and tested in `core/tests/test_flow.cpp`. The firmware in `firmware/src/app/` runs them on the board: photos on the SD card, sleep, button, LED and battery work. WiFi and Google Drive are still missing, so for now:
-
-- the frame starts directly with the photos, without Welcome;
-- the time is unknown: the photo changes at regular intervals, also at night;
-- holding NEXT for 3 seconds gives three red flashes, except to confirm the full reset;
-- a card without photos shows `IMG-01` instead of No photos.
+**Where we are:** screens, gestures, timing and reactions to errors are written in `core/src/app/flow.cpp` and tested in `core/tests/test_flow.cpp`. The firmware in `firmware/src/app/` runs them on the board: photos on the SD card, sleep, button, LED, battery, WiFi and first setup work. Sending photos from the phone and Google Drive are still missing: No photos already appears, but for now the photos must be copied to the card.
 
 ## Rules
 
@@ -59,8 +54,8 @@ It is at the top of every screen except Photo, which stays clean and only shows 
 A value that is not known does not appear:
 
 - **Welcome:** only the battery. Time and WiFi are known after setup.
-- **Problem:** before drawing it, the frame joins the home WiFi for a few seconds, if configured, so time and signal are true.
-- **Battery and Erase everything?:** WiFi only appears if it was already on. Turning it on would cost energy or make you wait.
+- **Problem, Battery and Erase everything?:** WiFi only appears if it was already on. Turning it on would cost energy or make you wait.
+- **Time:** the board keeps it while it sleeps, and corrects it once a day from the internet while the display refreshes. Without home WiFi, it is corrected by the phone.
 - **Battery without a sensor, or a sensor that does not respond:** no icon.
 
 ## Language and font
@@ -113,7 +108,7 @@ Empty battery and NEXT for 20 seconds apply to every screen.
 | If this happens | What you see | The frame |
 |---|---|---|
 | The network does not show up on the phone | "Can't see the network? Press NEXT" | It had gone to sleep: turns the network back on |
-| The phone is connected but the page does not open | "Go to 192.168.4.1" | Answers at that address too |
+| The phone is connected but the page does not open | "Go to 192.0.2.1" | Answers at that address too |
 | The phone warns that the network has no internet | The phone's message: choose to stay connected | Nothing: this is normal |
 | Wrong home WiFi password | Error **on the phone**, which can try again | Stays on Welcome, saves nothing |
 | Home WiFi too far away, or 5 GHz only | Error **on the phone** with the reason: the board only uses 2.4 GHz | As above |
@@ -219,6 +214,7 @@ The bar takes a white strip at the top and covers that part of the photo. The ti
 | Wrong code | Error **on the phone** | After 5 errors it blocks attempts for one minute |
 | The WiFi goes down and comes back | Nothing, the phone reconnects | Tries again. If the address is the same it does not redraw |
 | The WiFi goes down and does not come back | The second version | Creates its own network |
+| You stop using the home WiFi, from the phone | The second version | Creates its own network |
 | The router assigns another address | Connect redrawn with the new code | The previous QR code is no longer valid |
 | The upload is interrupted | Error **on the phone**, which can try again | Discards the incomplete file |
 | Memory full | Error **on the phone**, before the upload starts | |

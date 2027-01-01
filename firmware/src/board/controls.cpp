@@ -65,7 +65,7 @@ static void run(void *held) {
       gesture = button.poll(now);
     if (ended || gesture != Gesture::None)
       xQueueSend(gestures, &gesture, 0);
-    if (gesture == Gesture::Short || gesture == Gesture::Reset)
+    if (gesture != Gesture::None)
       light.signal(Signal::Working, now);
     reset = button.pressed() && (reset || gesture == Gesture::Reset);
     stuck = reset || ignored;

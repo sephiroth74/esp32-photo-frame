@@ -8,6 +8,11 @@ bool start() {
   return ready = ready || LittleFS.begin(true, kFolder, 8, "internal");
 }
 
+void usage(unsigned &used, unsigned &total) {
+  used = unsigned(LittleFS.usedBytes() / 1024);
+  total = unsigned(LittleFS.totalBytes() / 1024);
+}
+
 bool erase() { return LittleFS.format(); }
 
 } // namespace internal

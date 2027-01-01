@@ -29,6 +29,8 @@ static SavedState example() {
   std::strcpy(s.position.path, "vacanze/città/foto 1.jpg");
   s.labels.first = label_for(s.position.path, {2025, 8, 14, 0});
   s.labels.second = label_for("mare.jpg", {});
+  std::strcpy(s.code, "482913");
+  s.address = 0x5701A8C0;
   return s;
 }
 
@@ -93,7 +95,7 @@ static void test_damaged() {
   // The same with the length of a name, longer than the file.
   for (const uint8_t length : {90, 200}) {
     bad = good;
-    bad[23 + 4] = length;
+    bad[33 + 4] = length;
     const size_t bytes = bad.size() - 4;
     const uint32_t crc = crc32(bad.data(), bytes);
     for (int i = 0; i < 4; i++)

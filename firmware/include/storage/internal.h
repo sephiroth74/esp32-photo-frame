@@ -12,6 +12,9 @@ constexpr char kPhotoTemporary[] = "/internal/photo.tmp";
 // The first time it is formatted. false if it is faulty: everything works with the default settings.
 bool start();
 
+// Kilobytes. Takes some milliseconds.
+void usage(unsigned &used, unsigned &total);
+
 // Full reset: nothing is left.
 bool erase();
 

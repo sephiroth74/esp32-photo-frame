@@ -1,10 +1,12 @@
 #include "app/test.h"
 #if PF_CONSOLE
 #include "board/battery.h"
+#include "board/clock.h"
 #include "board/console.h"
 #include "board/controls.h"
 #include "board/features.h"
 #include "board/rest.h"
+#include "network/radio.h"
 #include "storage/internal.h"
 #include <Arduino.h>
 #include <algorithm>
@@ -17,6 +19,7 @@ namespace test {
 RTC_DATA_ATTR static uint32_t every = 0;
 RTC_DATA_ATTR static int8_t forced_usb = -1, forced_percent = -1;
 RTC_DATA_ATTR static uint32_t forced_wakes = 0;
+RTC_DATA_ATTR static bool no_home = false;
 static bool crash = false;
 
 static void apply_every(Settings &settings) {
@@ -34,6 +37,11 @@ Charge battery(const Charge &real) { return forced_percent < 0 ? real : Charge{f
 
 uint32_t sleep(uint32_t seconds) { return every && seconds ? std::min(seconds, every) : seconds; }
 
+void home(JoinRequest &real) {
+  if (no_home)
+    strlcpy(real.network, "no such network", sizeof(real.network));
+}
+
 bool usb(bool real) { return forced_usb < 0 ? real : forced_usb != 0; }
 
 Library::Convert convert(Library::Convert real) {
@@ -44,10 +52,13 @@ static void print_status(const Flow &flow, uint32_t now_s) {
   static const char *const screens[] = {"unknown", "welcome", "photo", "connect", "no photos", "problem", "battery", "erase?"};
   const FlowState &s = flow.state();
   const rest::Report &r = rest::report();
-  Serial.printf("awake for %u s; display: %s %s; failures %u, crashes %u, icons %u\n", unsigned(now_s), screens[int(s.shown)],
-                problem_code(s.problem), s.failures, s.crashes, flow.badges());
+  Serial.printf("awake for %u s after %s; display: %s %s; failures %u, crashes %u, icons %u\n", unsigned(now_s),
+                rest::name(rest::wake()), screens[int(s.shown)], problem_code(s.problem), s.failures, s.crashes, flow.badges());
   Serial.printf("woken up %u times by itself, %u with the button; last sleep %u s of %u\n", unsigned(r.by_itself),
                 unsigned(r.by_button), unsigned(r.last_seconds), unsigned(r.last_wanted));
+  char ip[16];
+  radio::address(ip);
+  Serial.printf("network %s: own %s, at home %s\n", radio::names().network, radio::created() ? "on" : "off", *ip ? ip : "no");
   Serial.printf("free memory: %u KB, PSRAM %u KB\n", unsigned(ESP.getFreeHeap() / 1024), unsigned(ESP.getFreePsram() / 1024));
   const Charge charge = ::battery::read();
   Serial.printf("battery: %d%%, %d mV\n", charge.percent, charge.millivolts);
@@ -89,13 +100,19 @@ void run(Flow &flow, Settings &settings, uint32_t now_s) {
       forced_wakes = strtoul(rest, nullptr, 10);
       if (forced_wakes)
         forced_wakes++; // counted at every start
+    } else if (!strncmp(line, "home ", 5)) {
+      no_home = !strcmp(line + 5, "off");
+      if (no_home)
+        radio::leave_home();
+    } else if (!strcmp(line, "clock")) {
+      board_clock::doubt();
     } else if (!strcmp(line, "crash")) {
       crash = true;
     } else if (!strcmp(line, "hang")) {
       while (true)
         delay(1000);
     } else {
-      Serial.println("commands: status, settings, set JSON, press MS, every SECONDS, usb on|off|auto, battery PERCENT [N], crash, hang");
+      Serial.println("commands: status, settings, set JSON, press MS, every SECONDS, usb on|off|auto, battery PERCENT [N], home on|off, clock, crash, hang");
     }
     Serial.println("done");
   }

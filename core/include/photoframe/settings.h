@@ -25,7 +25,7 @@ struct Features {
 enum class OtherWay : uint8_t { Pairs, Crop, Whole };
 
 struct Settings {
-  static constexpr size_t kMostFolder = 128;
+  static constexpr size_t kMostFolder = 128, kMostTimeZone = 64;
 
   // Where the photos come from, and in which order
   Source source = Source::Card;
@@ -39,6 +39,7 @@ struct Settings {
   // How the frame hangs
   bool portrait = true, upside_down = false;
   bool led = true;
+  char time_zone[kMostTimeZone] = ""; // as in the TZ variable of Unix; the phone writes it. Empty = UTC
 
   // Starting point for every photo. Only the tones, the dithering and the palette are used: see render_options()
   RenderOptions image;

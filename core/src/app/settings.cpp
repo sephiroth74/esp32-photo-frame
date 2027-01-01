@@ -1,15 +1,8 @@
 #include "photoframe/settings.h"
+#include "app/json.h"
 #include <cmath>
 #include <cstdio>
 #include <cstring>
-
-// Only what is needed here: it also keeps the code small.
-#define ARDUINOJSON_ENABLE_ARDUINO_STRING 0
-#define ARDUINOJSON_ENABLE_ARDUINO_STREAM 0
-#define ARDUINOJSON_ENABLE_ARDUINO_PRINT 0
-#define ARDUINOJSON_ENABLE_STD_STREAM 0
-#define ARDUINOJSON_ENABLE_STD_STRING 0
-#include "arduinojson/ArduinoJson.h"
 
 namespace pf {
 
@@ -124,6 +117,14 @@ static bool valid_folder(const char *path) {
   return true;
 }
 
+// Europe/Rome is "CET-1CEST,M3.5.0,M10.5.0/3". It is not checked here, only kept harmless: a strange one is taken as UTC.
+static bool valid_time_zone(const char *zone) {
+  for (const char *p = zone; *p; p++)
+    if (!(*p >= '0' && *p <= '9') && !(*p >= 'A' && *p <= 'Z') && !(*p >= 'a' && *p <= 'z') && !std::strchr("<>+-,./:", *p))
+      return false;
+  return true;
+}
+
 SettingsResult read_settings(const char *text, size_t length, const Panel &panel, const Features &features, Settings &settings) {
   SettingsResult result;
   JsonDocument document;
@@ -160,6 +161,12 @@ SettingsResult read_settings(const char *text, size_t length, const Panel &panel
   frame.choice("orientation", kOrientations, [&](int i) { return settings.portrait = i == 1, true; });
   frame.flag("upside_down", settings.upside_down);
   frame.flag("led", settings.led);
+  frame.value<JsonString>("time_zone", [&](JsonString v) {
+    if (v.size() >= sizeof(settings.time_zone) || std::strlen(v.c_str()) != v.size() || !valid_time_zone(v.c_str()))
+      return false;
+    std::memcpy(settings.time_zone, v.c_str(), v.size() + 1);
+    return true;
+  });
 
   const Section image = section("image");
   image.number("brightness", settings.image.brightness, 0.2f, 5);
@@ -211,6 +218,7 @@ bool write_settings(const Settings &s, Buffer<char> &json) {
   frame["orientation"] = kOrientations[s.portrait];
   frame["upside_down"] = s.upside_down;
   frame["led"] = s.led;
+  frame["time_zone"] = s.time_zone;
 
   const JsonObject image = document["image"].to<JsonObject>();
   image["brightness"] = rounded(s.image.brightness);

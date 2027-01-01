@@ -28,5 +28,6 @@ struct Report {
   uint32_t last_seconds = 0, last_wanted = 0; // how long it slept, and how long it was going to; 0 = until the button
 };
 const Report &report();
+const char *name(Wake wake); // for the messages
 
 } // namespace rest
