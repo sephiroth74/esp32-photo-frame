@@ -42,6 +42,11 @@ static void test_defaults() {
   CHECK((shown_labels(turned, labels).first.taken == Date{2025, 8, 14, 0}) && !shown_labels(turned, labels).first.name[0]);
   turned.name = true;
   CHECK(shown_labels(turned, labels) == labels);
+  PhotoLabels written = labels; // already on the photo: not a second time
+  written.first.drawn = kDateDrawn;
+  CHECK(shown_labels(turned, written).first.taken.year == 0 && shown_labels(turned, written).first.name[0]);
+  written.first.drawn = kDateDrawn | kNameDrawn;
+  CHECK(shown_labels(turned, written) == PhotoLabels{});
   CHECK(library_config(s, kColor, "/sd", nullptr).pairs && !library_config(turned, kColor, "/sd", nullptr).pairs);
 
   const std::string expected = R"({

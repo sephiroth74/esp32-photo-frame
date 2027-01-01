@@ -1,6 +1,7 @@
 // The photos in a folder, for example the SD card: which one comes next, and the copies already converted for the panel.
 //
-// Copies are kept in the hidden folder .photoframe. The photos themselves are only read, never changed or deleted.
+// Copies are kept in the hidden folder .photoframe, with what people adjusted for a single photo. The photos themselves are
+// never changed, and only erase() deletes them.
 #pragma once
 #include "photoframe/exif.h"
 #include "photoframe/label.h"
@@ -30,6 +31,29 @@ struct PhotoPosition {
   uint64_t partner = 0;      // a photo after this one, already shown in a pair: it is skipped when its turn comes.
                              // It is Library::fingerprint(path)
   bool operator==(const PhotoPosition &) const = default;
+};
+
+// Where the photos on the display are, inside the folder: one, or the two of a pair. The first one may not be the one at
+// PhotoPosition: people can choose another one.
+struct PhotoPaths {
+  char first[PhotoPosition::kMostPath] = "", second[PhotoPosition::kMostPath] = "";
+  bool operator==(const PhotoPaths &o) const { return !std::strcmp(first, o.first) && !std::strcmp(second, o.second); }
+};
+
+// What people adjusted for one photo. kSame and Same: like all the others.
+struct PhotoOwn {
+  enum class Fit : uint8_t { Same, Pairs, Crop, Whole };
+  static constexpr float kSame = -1;
+  float brightness = kSame, contrast = kSame, saturation = kSame;
+  Fit fit = Fit::Same;
+  bool operator==(const PhotoOwn &) const = default;
+};
+
+struct ListedPhoto {
+  const char *path;
+  size_t bytes;
+  int64_t changed; // date of the file, in seconds
+  Status status;   // why it cannot be shown, as far as is known
 };
 
 class Library {
@@ -69,6 +93,7 @@ public:
     bool saved = false;     // a new copy was written
     bool pair = false;      // there are two photos
     PhotoLabels labels;     // in a pair, also of the other one
+    char partner[PhotoPosition::kMostPath] = ""; // the path of the other one
   };
 
   explicit Library(const Config &config) : config_(config) {}
@@ -84,6 +109,20 @@ public:
   // only among those turned the other way from the frame. false if there are no more.
   bool example(const PhotoPosition &position, bool only_turned, int n, char (&path)[PhotoPosition::kMostPath], PhotoLabel &label);
 
+  // ---- For who manages the photos ----
+
+  // All the files that could be photos, in no particular order. false if the folder cannot be read.
+  bool list(void *to, void (*use)(void *to, const ListedPhoto &photo));
+  // Writes a new photo in the chosen folder, or in one of its own: path says where. The name is changed if it cannot be used
+  // or if there is already another photo with the same one. If the same photo is already there, nothing happens.
+  Status add(const char *name, const uint8_t *data, size_t bytes, char (&path)[PhotoPosition::kMostPath]) const;
+  // Also its copies. true if it is no longer there.
+  bool erase(const char *path) const;
+  PhotoOwn own(const char *path) const;
+  bool set_own(const char *path, const PhotoOwn &own) const;
+  // Paths that arrive from outside must not lead to other files.
+  static bool valid(const char *path);
+
   const Outcome &outcome() const { return outcome_; }
   size_t photos() const { return photos_; } // found by next()
 
@@ -95,6 +134,11 @@ private:
   struct Copy {
     uint64_t name = 0;
     bool used = false;
+  };
+  // How to convert one photo.
+  struct Way {
+    RenderOptions options;
+    bool pairs;
   };
 
   bool is_example(const char *path, bool only_turned, PhotoLabel &label) const;
@@ -111,12 +155,17 @@ private:
   };
   int find(uint64_t name, int from) const;
   Status open(PhotoPosition &position, Others others, Frame &frame);
-  bool open_pair(FileReader &file, uint64_t name, uint32_t origin, Others others, Frame &frame, uint64_t &partner, Status &status);
-  bool too_large(const FileReader &file, const PhotoInfo &info) const;
+  bool open_pair(FileReader &file, uint64_t name, uint32_t origin, const RenderOptions &options, Others others, Frame &frame, uint64_t &partner, Status &status);
+  Way way_for(uint64_t name) const;
+  PhotoOwn read_own(uint64_t name) const;
+  void list_one(const char *path, const char *full, size_t bytes, int64_t changed) const;
+  void list_failures();
+  void forget(uint64_t name) const;
+  bool too_large(const Reader &file, const PhotoInfo &info) const;
   bool turned(const PhotoInfo &info) const;
   bool known_failure(uint64_t name, uint32_t origin, Status &status) const;
   bool read_copy(uint64_t name, uint32_t origin, Frame &frame) const;
-  uint32_t origin_of(const FileReader &file) const;
+  uint32_t origin_of(const FileReader &file, const RenderOptions &options) const;
   bool full_path(const char *path, char *out) const;
   bool copy_path(uint64_t name, const char *extension, char *out) const;
   bool make_folders(uint64_t name) const;
@@ -130,11 +179,18 @@ private:
   Outcome outcome_;
   Buffer<Found> found_; // the first ones after the position
   bool only_originals_ = false; // .pfr1 files are not considered
+  void (*listing_)(void *to, const ListedPhoto &photo) = nullptr; // instead of looking for the next one
+  void *listing_to_ = nullptr;
+  Buffer<uint64_t> failures_; // photos that could not be opened the last time
+  size_t failure_count_ = 0;
   int found_count_ = 0;
   size_t photos_ = 0, others_ = 0; // others: files that no version of the frame can show, like HEIC
   Buffer<Copy> copies_;
   size_t copy_count_ = 0;
 };
+
+// Date and name to write over a photo converted elsewhere, which may say what it was made from. path: otherwise its own name.
+PhotoLabels labels_of(const PfrHeader &header, const PfrDetails &details, const char *path);
 
 // Folders with photos inside folder, those inside them included, in order of name: "2025", "2025/sea". Returns how many.
 struct FolderName {

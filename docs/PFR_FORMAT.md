@@ -11,8 +11,10 @@ There are two versions with the same extension. **Only version 2 is written; ver
 | Header | 32 bytes | 21 bytes |
 | Pixels | 4 bits per pixel in color, 1 bit in black and white | 1 byte per pixel |
 | CRC32 of the pixels | 4 bytes | 4 bytes |
+| [Details](#details): original name and date | optional | |
+| [Thumbnail](#thumbnail) | optional | |
 
-All numbers are little-endian. File sizes:
+All numbers are little-endian. File sizes, without details and thumbnail:
 
 | Panel | Version 2 | Version 1 |
 |---|---|---|
@@ -42,19 +44,47 @@ The first 17 bytes are the same in both versions.
 | Offset | Bytes | Field | Values |
 |---|---|---|---|
 | 17 | 1 | Pixel format | 0 = 1 bit, 1 = 4 bits. Must match the Colors field |
-| 18 | 1 | Flags | reserved: written as 0, ignored by readers |
+| 18 | 1 | Already drawn | which texts are already part of the image: 1 = date, 2 = name, 3 = both. The other bits are reserved |
 | 19 | 4 | Origin | fingerprint of the photo and of the settings it was converted with; 0 = unknown |
-| 23 | 5 | Reserved | as the flags |
+| 23 | 2 | Details length | bytes after the CRC32 of the pixels; 0 = there are none |
+| 25 | 2 | Thumbnail length | bytes after the details; 0 = there is none |
+| 27 | 1 | Reserved | written as 0, ignored by readers |
 | 28 | 4 | Header CRC32 | computed on bytes 0 to 27 |
 
 Example, an 800x480 file with 6 colors:
 
 ```
 31 52 46 50  02  20 00  20 03  e0 01  00  01  00 ee 02 00  01  00  00 00 00 00 00 00 00 00 00  1a 5a 2b a3
-signature    v2  32     800    480    rot col 192000       fmt flg origin      reserved        CRC32
+signature    v2  32     800    480    rot col 192000       fmt drw origin      det.  thumb  r  CRC32
 ```
 
 The origin tells the frame whether a copy it converted by itself is still up to date. Other programs can write 0 and ignore it.
+
+## Details
+
+What the frame writes over the photo, if people want it: when it was taken and its name. Without this block it can only use the name of the `.pfr1` file, where it looks for a date such as `20250814`.
+
+| Bytes | Field |
+|---|---|
+| 1 | How many photos: 1, or 2 for a pair, in the order in which they appear |
+| | For each photo: |
+| 2 | Year it was taken, 0 = unknown |
+| 1 | Month |
+| 1 | Day |
+| 1 | Length of the name |
+| up to 255 | Original file name in UTF-8, without folders, and with its extension if it is known |
+| | At the end: |
+| 4 | CRC32 of the block up to here |
+
+If the block is damaged the photo is still good: readers ignore the block.
+
+**Whoever draws the date or the name on the image must set the bits of byte 18**, otherwise the frame writes them a second time. Version 1 files cannot tell.
+
+## Thumbnail
+
+A small JPEG of the same picture, 160 pixels on the shortest side and at most 64 KB, for the lists of photos: reading 200 KB for every square of a list would take too long. It has the colors that the inks have on a white wall. Its pixels are in the scan order of the panel like those of the photo, with an EXIF orientation that turns them upright.
+
+It is at the end of the file, without a CRC: a damaged thumbnail does not change the photo. Programs that do not write it put 0 in the header, and whoever needs one makes it from the photo.
 
 ## Rotation
 
@@ -94,7 +124,7 @@ A file is rejected if:
 - the file ends too early;
 - size or colors are not those of the connected panel. The frame makes this check, the preview does not.
 
-Extra bytes after the end are ignored. Check the header before using its size to allocate memory.
+Extra bytes after the end are ignored: programs that do not know details and thumbnail can open these files anyway. Check the header before using its size to allocate memory.
 
 To check a file on a computer:
 
@@ -102,3 +132,16 @@ To check a file on a computer:
 photoframe validate photo.pfr1
 photoframe preview photo.pfr1 --output photo.png
 ```
+
+## Updating old files
+
+```bash
+photoframe upgrade /Volumes/CARD/images --write no   # only says what it would do
+photoframe upgrade /Volumes/CARD/images              # folders are read with their subfolders
+```
+
+Files of version 1, and those without name or thumbnail, are replaced by new ones with **the same image, dot by dot**. They take about half the space. Each file is read again before it takes the place of the old one, and keeps its date.
+
+- The name is the one of the file, without the code that the old app added: `IMG_20240528_104722_9d0dc237.pfr1` becomes `IMG_20240528_104722`.
+- The date is the one in the name. Otherwise it is the one the old app could write on the photo, in white at the bottom right: the tool recognises the shapes of its digits.
+- When that date is on the photo, byte 18 says so and the frame does not write it again. `--drawn date` and `--drawn none` decide it for all the given files, without looking.

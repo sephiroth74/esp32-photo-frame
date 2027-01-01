@@ -126,7 +126,7 @@ Status shrink_plain(Reader &file, SmallCopy &copy, bool &progressive) {
   progressive = jpeg.progressive;
   if (status != Status::Ok || progressive)
     return status;
-  const Size target = small_size(jpeg.size);
+  const Size target = copy.size_for(jpeg.size);
   int parts = 8;
   while (parts > 1 && (jpeg.reduced(parts).w < target.w || jpeg.reduced(parts).h < target.h))
     parts /= 2;

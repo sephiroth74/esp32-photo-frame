@@ -109,6 +109,73 @@ static void test_damaged() {
   CHECK(decode(bad, copy) == Status::Ok);
 }
 
+static void test_details() {
+  Frame frame, copy;
+  CHECK(frame.create(37, 11, PixelFormat::Color4) == Status::Ok);
+  paint(frame);
+  PfrHeader header = pfr_header_for(frame, 1), read;
+  header.drawn = kDateDrawn;
+  PfrDetails details, found;
+  const std::string longest = std::string(254, 'x') + "é.jpg"; // the accent would be cut in half
+  CHECK(details.add("Città di mare.jpg", {2025, 8, 14, 4}) && details.add(longest.c_str(), {}) && !details.add("three.jpg", {}));
+  for (int count = 0; count <= 2; count++) {
+    details.count = count;
+    Buffer<uint8_t> out;
+    CHECK(pfr_encode(frame, header, out, details));
+    const Bytes file(out.data(), out.data() + out.size());
+    for (size_t chunk : {size_t(1), size_t(1000)})
+      CHECK(decode(file, copy, chunk, nullptr, &read) == Status::Ok && same(frame, copy) && read.drawn == kDateDrawn);
+    MemoryReader reader(file.data(), file.size());
+    CHECK(pfr_read_info(reader, read, found) == Status::Ok && found.count == count && read.rotation == 1);
+    for (int i = 0; i < count; i++)
+      CHECK((found.photos[i].taken == Date{i ? 0 : 2025, i ? 0 : 8, i ? 0 : 14, 0}) &&
+            (i ? std::string(found.photos[i].file) == std::string(254, 'x') : found.photos[i] == details.photos[i]));
+    // Damaged or missing details do not prevent the photo from being seen.
+    for (size_t at = read.file_size(); at < file.size(); at++) {
+      Bytes bad = file;
+      bad[at] ^= 0x11;
+      MemoryReader damaged(bad.data(), bad.size()), cut(bad.data(), at);
+      CHECK(decode(bad, copy) == Status::Ok && pfr_read_info(damaged, read, found) == Status::Ok && found.count == 0);
+      CHECK(pfr_read_info(cut, read, found) == Status::Ok && found.count == 0);
+    }
+  }
+  // The thumbnail comes after the details, if there are any.
+  const Bytes jpeg = {0xFF, 0xD8, 1, 2, 3, 0xFF, 0xD9};
+  for (int count = 0; count <= 2; count += 2) {
+    details.count = count;
+    Buffer<uint8_t> out, small;
+    CHECK(pfr_encode(frame, header, out, details, {jpeg.data(), jpeg.size()}));
+    CHECK(decode(Bytes(out.data(), out.data() + out.size()), copy) == Status::Ok && same(frame, copy));
+    MemoryReader reader(out.data(), out.size()), cut(out.data(), out.size() - 1);
+    CHECK(pfr_read_info(reader, read, found) == Status::Ok && found.count == count && read.thumbnail_len == jpeg.size());
+    CHECK(pfr_read_thumbnail(reader, read, small) && Bytes(small.data(), small.data() + small.size()) == jpeg);
+    CHECK(!pfr_read_thumbnail(cut, read, small) && small.size() == 0);
+  }
+  const Bytes large(70000, 0xFF); // it does not fit: the photo is written without
+  Buffer<uint8_t> out, small;
+  CHECK(pfr_encode(frame, header, out, details, {large.data(), large.size()}));
+  MemoryReader without(out.data(), out.size());
+  CHECK(pfr_read_info(without, read, found) == Status::Ok && found.count == 2 && !pfr_read_thumbnail(without, read, small));
+
+  // Lengths that lead out of the block, with the right CRC.
+  for (const Bytes &inside : {Bytes{1}, Bytes{1, 0, 0, 0, 0, 9, 'a'}, Bytes{2, 0, 0, 0, 0, 1, 'a'}, Bytes{3, 0, 0, 0, 0, 0}, Bytes{0, 0}}) {
+    Bytes file = encode(frame, 0), last = inside;
+    const uint32_t crc = crc32(last.data(), last.size());
+    for (int i = 0; i < 4; i++)
+      last.push_back(uint8_t(crc >> (8 * i)));
+    file[23] = uint8_t(last.size());
+    fix_header(file, 32);
+    file.insert(file.end(), last.begin(), last.end());
+    MemoryReader reader(file.data(), file.size());
+    CHECK(pfr_read_info(reader, read, found) == Status::Ok && found.count == 0);
+  }
+  MemoryReader nothing(nullptr, 0);
+  CHECK(pfr_read_info(nothing, read, found) != Status::Ok);
+  const Bytes old = read_file(TEST_DATA "/default-v1.pfr1");
+  MemoryReader first_version(old.data(), old.size());
+  CHECK(pfr_read_info(first_version, read, found) == Status::Ok && read.version == 1 && !read.drawn && found.count == 0);
+}
+
 static void test_version_1() {
   // Small image built by hand: 1 byte per pixel, 21-byte header.
   const uint8_t values[] = {0x00, 0xFF, 0xFC, 0xE0, 0x03, 0x1C};
@@ -217,6 +284,7 @@ static void test_exif() {
 int main() {
   test_round_trip();
   test_damaged();
+  test_details();
   test_version_1();
   test_exif();
   return test_result();

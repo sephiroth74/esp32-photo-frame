@@ -321,7 +321,7 @@ The bar takes a white strip at the top or at the bottom, and covers that part of
 
 ## Photos the board can convert
 
-Photos sent from the web page or the apps arrive already converted, so they have no limits here. JPEG and PNG files found on the SD card or on Google Drive are converted by the board, which has little memory. For every board and panel, the section `photos` of the [hardware file](SETTINGS.md#hardware) sets the limits:
+Photos sent from the web page have no limits here: the phone makes them smaller first. Files prepared by the apps (`.pfr1`) are ready to be shown. JPEG and PNG files copied onto the SD card or found on Google Drive are converted by the board, which has little memory. For every board and panel, the section `photos` of the [hardware file](SETTINGS.md#hardware) sets the limits:
 
 | Setting | Meaning | ProS3-D with the 7.3" panel |
 |---|---|---|

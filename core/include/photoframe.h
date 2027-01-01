@@ -39,6 +39,11 @@ int pf_image_complete(const pf_image *image); /* 1 when the whole photo has arri
    change. 0 = ok, otherwise an error code. */
 int pf_image_open(pf_image *image, const uint8_t *file, size_t size);
 
+/* Which photo this is, or the two of a pair: file is the original name without folders, in UTF-8; year 0 = unknown date. The
+   frame writes them over the image, unless drawn says that they are already there. */
+int pf_image_describe(pf_image *image, const char *file, int year, int month, int day);
+enum { PF_DATE_DRAWN = 1, PF_NAME_DRAWN = 2 };
+void pf_image_set_drawn(pf_image *image, int drawn);
 /* Finished .pfr1 file. The pointer is valid until the next call on the same image. NULL if memory runs out. */
 const uint8_t *pf_image_encode(pf_image *image, size_t *size);
 /* RGBA preview, width x height as seen by the viewer. Same lifetime. */

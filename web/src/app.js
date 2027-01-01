@@ -1,7 +1,7 @@
 // The pages served by the frame. `api` is the only contact with it: api.js, or the pretend frame of fake.js in the draft.
 const $ = id => document.getElementById(id);
 const NAMES = { en: "English", it: "Italiano" };
-let S, locale, selecting = null, openRow = "", queue = [], setup = { step: 1 };
+let S, locale, selecting = null, openRow = "", queue = [], setup = { step: 1 }, folder = null, most = 60;
 
 // --- Texts ---
 
@@ -11,6 +11,7 @@ const clock = time => new Date("2027-01-01T" + time).toLocaleTimeString(locale, 
 const moment = time => new Date(time).toLocaleString(locale, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 const day = date => new Date(date + "T12:00").toLocaleDateString(locale, { day: "numeric", month: "short", year: "numeric" });
 const amount = (n, unit, unitDisplay = "long") => new Intl.NumberFormat(locale, { style: "unit", unit, unitDisplay, maximumFractionDigits: 1 }).format(n);
+const chipSize = n => n >= 1048576 ? amount(n / 1048576, "megabyte", "short") : amount(Math.round(n / 1024), "kilobyte", "short"); // as chips count it
 const bytes = n => n >= 1e9 ? amount(n / 1e9, "gigabyte", "short") : amount(n / 1e6, "megabyte", "short");
 const every = minutes => minutes % 10080 === 0 ? amount(minutes / 10080, "week") : minutes % 1440 === 0 ? amount(minutes / 1440, "day")
   : minutes % 60 === 0 ? amount(minutes / 60, "hour") : amount(minutes, "minute");
@@ -78,7 +79,7 @@ function partsFor(photo) {
   const part = one => ({ photo: one, pixels: pixelsOf(one), image: { ...S.settings.image, ...one.adjust }, fit: fit === "pairs" ? "whole" : fit });
   if (fit !== "pairs") return [part(photo)];
   const index = S.photos.indexOf(photo);
-  const other = [...S.photos.slice(index + 1), ...S.photos.slice(0, index)].find(one => turned(one) && (one.adjust.fit || "pairs") === "pairs");
+  const other = [...S.photos.slice(index + 1), ...S.photos.slice(0, Math.max(0, index))].find(one => one.id !== photo.id && turned(one) && (one.adjust.fit || "pairs") === "pairs");
   return other ? [part(photo), part(other)] : [part(photo)];
 }
 
@@ -105,12 +106,20 @@ function better(draw) {
   const photo = draw && draw !== S.shown && partsFor(draw).map(part => part.photo).find(one => one.rough);
   return photo ? { ...photo.from, photo } : null;
 }
+// What is in the preview, and what it still needs from the frame. On the page of a single photo, maybe the other one of a pair.
+const drawn = () => show.page === "photo" ? opened : preview().draw;
+function missing() {
+  if (show.page === "frame") return preview().missing;
+  if (show.page !== "photo" || !api.example || !opened?.ready || opened.prepared) return null;
+  const side = S.settings.frame.orientation, alone = turned(opened) && (opened.adjust.fit || S.settings.photos.turned_other_way) === "pairs" && partsFor(opened).length === 1;
+  return alone && S.looked[side] !== "all" ? { turned: true, n: S.looked[side] || 0 } : better(opened);
+}
 let fetching = false;
 async function fetchPhotos() {
   if (fetching) return;
   fetching = true;
   try {
-    for (let next; S.mode === "ready" && show.page === "frame" && (next = preview().missing);) {
+    for (let next; S.mode === "ready" && (next = missing());) {
       const { looked } = S, side = S.settings.frame.orientation;
       $("frame").classList.toggle("working", !next.photo);
       const got = await api.example(next.turned, next.n, !next.photo);
@@ -120,15 +129,51 @@ async function fetchPhotos() {
         next.photo.rough = false;
         if (source && got.id === next.photo.id) Object.assign(next.photo, { source, pixels: null });
       } else {
-        if (source && !S.photos.some(one => one.id === got.id)) S.photos.push({ ...got, source, from: next, adjust: {} });
+        if (source && !S.photos.some(one => one.id === got.id)) S.photos.push({ ...got, source, from: next });
         if (next.turned) looked[side] = got ? next.n + 1 : "all";
         else if (!got) Object.assign(looked, { first: true, portrait: "all", landscape: "all" });
         else { looked.first = true; S.current = got.id; }
       }
-      paint(preview().draw, !next.photo);
+      paint(drawn(), !next.photo);
     }
   } catch { setTimeout(fetchPhotos, 5000); } finally { fetching = false; }
-  $("frame").classList.remove("working");
+  if (show.page === "frame") $("frame").classList.remove("working");
+}
+
+// The photo of its own page: at first its thumbnail, then a better copy. The one before is forgotten, or they would fill the
+// memory of the phone.
+let opened = null;
+async function openPhoto(photo) {
+  if (opened && opened !== photo) for (const key of ["source", "pixels", "rough", "known", "ready"]) delete opened[key];
+  opened = photo;
+  if (photo.opening || photo.ready) return;
+  photo.opening = true;
+  const still = () => opened === photo && show.page === "photo" && !photo.gone;
+  const take = async ({ file, shape }, rough) => {
+    while (!Engine.wasm) await api.wait(200);
+    const pixels = photo.prepared && (rough ? await blurred(file) : Engine.open(new Uint8Array(await file.arrayBuffer()))), source = !photo.prepared && await canvasOf(file, shape);
+    if (still()) { Object.assign(photo, photo.prepared ? { pixels } : { source, pixels: null }, { rough, ready: !rough }); show(!rough); }
+  };
+  try {
+    if (photo.thumb) await take(photo.thumb, true);
+    if (!photo.prepared && still()) { photo.adjust = await api.own(photo); photo.known = true; if (still()) show(); }
+    const got = still() && await api.view(photo, still);
+    if (got) {
+      const { file, shape, ...about } = got;
+      Object.assign(photo, about);
+      await take(got, false);
+    } else if (still()) { photo.problem = "damaged"; }
+  } catch { await api.wait(4000); } // and it tries again
+  photo.opening = false;
+  if (still() && !photo.ready) show();
+}
+// The thumbnail of a converted photo, as large as the display.
+async function blurred(file) {
+  const image = await createImageBitmap(file, { imageOrientation: "from-image" }), { width, height } = S.panel;
+  const [w, h] = (image.width > image.height) === (width > height) ? [width, height] : [height, width];
+  const c = h("canvas", { width: w, height: h }).getContext("2d");
+  c.drawImage(image, 0, 0, w, h);
+  return c.getImageData(0, 0, w, h);
 }
 
 // Much like core/src/ui/screens.cpp writes them. parts: name and date of the photo, or of the two of a pair.
@@ -138,7 +183,8 @@ function writeTexts(c, w, h, parts) {
   c.font = "17px Ubuntu"; c.textBaseline = "middle";
   const warn = on.problem_icons && (S.problems.length || batteryLow());
   parts.forEach((photo, index) => {
-    const text = [on.date && photo.taken && day(photo.taken), on.name && photo.name].filter(Boolean).join(" · ");
+    const missing = name => on[name] && !photo.drawn?.includes(name); // whoever converted it may have already written them
+    const text = [missing("date") && photo.taken && day(photo.taken), missing("name") && photo.name].filter(Boolean).join(" · ");
     if (!text) return;
     const [vertical, side] = on.text_position.split("-");
     const half = parts.length === 2 ? (h > w ? [0, index * h / 2, w, h / 2] : [index * w / 2, 0, w / 2, h]) : [0, 0, w, h];
@@ -167,17 +213,18 @@ function writeTexts(c, w, h, parts) {
   }
 }
 
-// photo: one to convert, or S.shown, which is ready.
+// photo: one to convert, or one already converted, such as S.shown.
 let painted = "", dissolve = 0;
 function paint(photo, slowly) {
-  const canvas = $("picture"), ready = photo?.pixels && photo === S.shown;
+  const canvas = $("picture"), ready = photo?.pixels && (photo === S.shown || photo.prepared);
   const c = canvas.getContext("2d", { willReadFrequently: true });
   const [w, h] = ready ? [photo.pixels.width, photo.pixels.height]
     : (S.panel.width > S.panel.height) === portrait() ? [S.panel.height, S.panel.width] : [S.panel.width, S.panel.height];
   $("frame").classList.toggle("landscape", w > h);
   if (!Engine.wasm) return;
-  const parts = photo && !ready ? partsFor(photo) : [], shown = ready ? S.photo : parts.map(part => part.photo);
-  const key = JSON.stringify([w, ready && photo.tag, parts.map(part => [part.photo.id, part.photo.rough, part.image, part.fit]), S.settings.on_photo, S.battery, S.problems, locale]);
+  if (!ready && !photo?.source) photo = null; // it is arriving
+  const parts = photo && !ready ? partsFor(photo) : [], shown = photo === S.shown ? S.photo : ready ? [photo] : parts.map(part => part.photo);
+  const key = JSON.stringify([w, ready && [photo.tag, photo.path, photo.rough, photo.drawn], parts.map(part => [part.photo.id, part.photo.rough, part.image, part.fit]), S.settings.on_photo, S.battery, S.problems, locale]);
   if (key === painted) return;
   painted = key;
   cancelAnimationFrame(dissolve);
@@ -222,7 +269,7 @@ function ask(title, text, action, kind = "danger", other = t("cancel")) {
   return new Promise(answer => {
     const dialog = $("ask");
     dialog.replaceChildren(h("h2", {}, title), h("p", {}, text), h("div", { class: "buttons" },
-      button(action, () => dialog.close("yes"), kind), button(other, () => dialog.close(""))));
+      button(action, () => dialog.close("yes"), kind), other && button(other, () => dialog.close(""))));
     dialog.onclose = () => answer(dialog.returnValue === "yes");
     dialog.returnValue = "";
     dialog.showModal();
@@ -231,40 +278,55 @@ function ask(title, text, action, kind = "danger", other = t("cancel")) {
 
 async function finish() { await api.done(); S.mode = "finished"; show(); }
 const batteryLow = () => S.battery.percent != null && S.battery.percent < 20 && !S.battery.cable;
-async function changePhoto(id) {
-  const index = S.photos.indexOf(currentPhoto());
-  const shown = partsFor(currentPhoto()).map(part => part.photo);
-  S.current = id || [...S.photos.slice(index + 1), ...S.photos].find(photo => !shown.includes(photo))?.id || S.current;
-  await redraw();
-}
-let redrawing = false; // because of a button of this page
-async function redraw() {
-  if (S.display === "photo") {
-    redrawing = true;
+// redrawing: the display is changing because of a button of this page. pending: something changed after it was last drawn.
+// again: it has to be drawn once more, as soon as it has finished.
+let redrawing = false, pending = false, again = false;
+const changing = () => redrawing || (S.refreshing && S.display === "photo");
+async function redraw(change = () => api.refresh()) {
+  if (redrawing) { again = true; return show(); }
+  redrawing = true;
+  do {
+    pending = again = false;
     show();
-    try { await api.refresh(); } catch {} // watch() will tell if the frame is no longer there
-    redrawing = false;
-  }
+    try { await change(); } catch {} // watch() will tell if the frame is no longer there
+    change = () => api.refresh();
+  } while (again);
+  redrawing = false;
   show(true);
+}
+const changePhoto = photo => redraw(() => photo ? api.show(photo) : api.next());
+
+// It stays there as long as the display does not show the last changes: when they will be seen, and how to see them now.
+function changesBar() {
+  const line = (text, action) => bar(h("div", {}, h("span", { role: "status" }, text), action));
+  const late = S.display !== "connect" && (pending || (S.outdated && !S.prepared && !redrawing));
+  if (changing()) return line(again ? t("frame.updating.again") : late ? t("saved.late") : t("frame.updating"), late && !again && link(t("saved.again"), () => redraw()));
+  if (!late) return bar(null);
+  line(S.settings.change.by_itself && S.next_change ? t("saved.next", { time: clock(S.next_change) }) : t("saved.press"), link(t("saved.now"), () => redraw()));
+}
+// Something that is seen on the display has been saved.
+function saved() {
+  if (S.display !== "connect") pending = true;
+  show();
+  if (S.display === "connect") say(t("saved.done"));
 }
 
 async function save(patch, visible) {
   if (await api.save(patch).catch(() => false) === false) { show(); return say(t("saved.not")); }
-  if (patch.photos?.folder != null && api.example) Object.assign(S, { photos: [], looked: {} }); // they were those of the other folder
+  if (patch.photos?.folder != null && api.example) Object.assign(S, { photos: [], looked: {}, list: null }); // they were those of the other folder
+  if (visible) return saved();
   show();
-  if (!visible) say(t("saved"));
-  else if (S.display === "connect") say(t("saved.done"));
-  else if (redrawing) say(t("saved"));
-  else say(S.settings.change.by_itself && S.next_change ? t("saved.next", { time: clock(S.next_change) }) : t("saved.press"), link(t("saved.now"), redraw));
+  say(t("saved"));
 }
 
 const go = hash => { location.hash = hash; };
+const photoAt = argument => argument && S.list?.find(photo => photo.path === decodeURIComponent(argument));
 function show(slowly, keepMessage) {
   const focus = document.activeElement?.dataset.key, scroll = scrollY;
   let [name, argument] = location.hash.slice(1).split("/");
   const ready = S.mode === "ready";
   if (!ready) name = S.mode;
-  else if (!(S.pages.includes(name) || name === "skipped") && !(name === "photo" && S.photos.some(photo => photo.id === +argument))) name = S.pages[0];
+  else if (!(S.pages.includes(name) || name === "skipped") && !(name === "photo" && photoAt(argument))) name = S.pages[0];
   document.documentElement.lang = locale;
   const view = { wall: "", photo: null, back: null, bar: () => bar(null) };
   const content = pages[name](argument, view);
@@ -287,8 +349,10 @@ function show(slowly, keepMessage) {
   $("page").replaceChildren(...[content].flat(9).filter(Boolean));
   if (walled) {
     paint(view.photo || S.shown || currentPhoto(), slowly);
-    if (name === "frame") fetchPhotos();
+    $("frame").classList.toggle("working", !!view.waiting);
+    fetchPhotos();
   }
+  watchTiles();
   setBar(view.bar, keepMessage);
   if (focus) document.querySelector(`[data-key="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
   if (show.last === name + argument) scrollTo(0, scroll); else scrollTo(0, 0);
@@ -303,12 +367,55 @@ function language(code) {
 
 // --- Photos ---
 
-function thumbnail(photo) {
-  const size = 260, { source } = photo;
-  const canvas = h("canvas", { width: size, height: size });
-  const side = Math.min(source.width, source.height);
-  canvas.getContext("2d").drawImage(source, (source.width - side) / 2, (source.height - side) / 2, side, side, 0, 0, size, size);
-  return canvas;
+// The square of a photo in the list. It stays the same when the page is drawn again, or it would blink.
+function square(photo) {
+  if (!photo.img) {
+    photo.img = h("img", { alt: "", draggable: "false" });
+    photo.img.photo = photo;
+    if (photo.thumb || photo.small) fill(photo, photo.thumb || { file: photo.small });
+  }
+  return photo.img;
+}
+// Black bands around a thumbnail stay out of the square.
+function fill(photo, { file, shape }) {
+  const { img } = photo;
+  photo.thumb = { file, shape };
+  img.onload = () => {
+    const w = img.naturalWidth, h = img.naturalHeight, ratio = shape ? shape[0] / shape[1] : w / h;
+    const scale = Math.min(w, h) / Math.min(w, h * ratio, h, w / ratio);
+    if (scale > 1.01) img.style.transform = `scale(${scale})`;
+  };
+  img.src = URL.createObjectURL(file);
+}
+
+// Only the squares that are on the screen, or about to be, ask for their thumbnail: there may be thousands of photos.
+const near = new Set();
+const watcher = new IntersectionObserver(tiles => {
+  for (const { target, isIntersecting } of tiles) {
+    if (target.photo) isIntersecting ? near.add(target.photo) : near.delete(target.photo);
+    else if (isIntersecting) { most += 60; show(); } // the end of the list
+  }
+  fetchThumbnails();
+}, { rootMargin: "400px" });
+function watchTiles() {
+  watcher.disconnect();
+  near.clear();
+  document.querySelectorAll(".tile img, #more").forEach(one => watcher.observe(one));
+}
+let asking = 0;
+async function fetchThumbnails() {
+  while (asking < 2) {
+    const photo = [...near].find(one => !one.thumb && !one.asked);
+    if (!photo) return;
+    asking++;
+    photo.asked = true;
+    api.thumbnail(photo).then(got => {
+      if (!got) return photo.img.replaceWith(photo.img = h("span", { class: "unseen" }, photo.name)); // it cannot be opened
+      const { file, shape, ...about } = got;
+      Object.assign(photo, about);
+      fill(photo, { file, shape });
+    }, async () => { await api.wait(3000); photo.asked = false; }).finally(() => { asking--; fetchThumbnails(); });
+  }
 }
 
 // shape: width and height of the photo, when the file is a thumbnail that may have black bands around it.
@@ -321,33 +428,59 @@ async function canvasOf(file, shape) {
   source.getContext("2d", { willReadFrequently: true }).drawImage(image, (image.width - wide) / 2, (image.height - high) / 2, wide, high, 0, 0, source.width, source.height);
   return source;
 }
-async function openFile(file) {
-  return { name: file.name.replace(/\.\w+$/, ""), file: file.name, taken: new Date(file.lastModified).toISOString().slice(0, 10), source: await canvasOf(file), adjust: {} };
+let listing = false;
+async function fetchList() {
+  if (listing) return;
+  listing = true;
+  try { await api.list(); } catch { await api.wait(3000); }
+  listing = false;
+  show();
 }
 
+async function erase(photos) {
+  show();
+  const failed = await api.erase(photos).catch(() => photos.length);
+  show();
+  say(failed ? tn("photos.not_deleted", failed) : tn("photos.deleted", photos.length));
+}
+
+// The photos are prepared and sent one at a time. Those that have not arrived stay in the queue, to try again.
 async function addFiles(files) {
   const room = S.settings.photos.source === "internal" ? S.memory.room : Infinity;
   if (files.length > room) {
     if (!room || !await ask(t("photos.full.title"), t("photos.full.what", { n: files.length, room }), t("photos.full.first", { room }), "main")) return;
     files = files.slice(0, room);
   }
-  const first = S.photos.length === 0;
   queue = files.map(file => ({ file, progress: 0 }));
-  let added = 0;
-  for (const item of queue) {
+  await sendQueue();
+}
+async function sendQueue() {
+  const waiting = queue.filter(item => !item.done);
+  waiting.forEach(item => { item.progress = 0; });
+  for (const item of waiting) {
     show();
-    try { item.photo = await openFile(item.file); } catch {
-      queue = queue.filter(one => one !== item);
-      await ask(t("photos.skipped.one", { n: 1 }), t("photos.unreadable", { name: item.file.name }), t("continue"), "main");
-      continue;
+    const skip = (title, text, action, other) => { queue = queue.filter(one => one !== item); return ask(title, text, action, "main", other); };
+    try { item.photo ||= await Files.open(item.file, S.panel); } catch (why) {
+      if (await skip(t("photos.skipped.one", { n: 1 }), why === "panel" ? `${item.file.name}: ${t("skipped.panel")}` : t("photos.unreadable", { name: item.file.name }), t("continue"))) continue;
+      queue = queue.filter(one => one.done);
+      break;
     }
     show();
-    await api.upload(item.photo, progress => { item.progress = progress; const line = document.querySelector(".tile.waiting i"); if (line) line.style.width = progress * 100 + "%"; });
+    let error;
+    try {
+      error = await api.upload(item.photo, progress => { item.progress = progress; const line = document.querySelector(".tile.waiting i"); if (line) line.style.width = progress * 100 + "%"; });
+    } catch { queue.forEach(one => { if (!one.done) one.progress = null; }); return show(); }
+    if (error === "full") {
+      queue = queue.filter(one => one.done);
+      await ask(t("photos.card_full"), t("photos.card_full.what"), t("continue"), "main", "");
+      break;
+    }
+    if (error) { await skip(t("photos.skipped.one", { n: 1 }), `${item.file.name}: ${t("skipped.damaged")}`, t("continue"), ""); continue; }
     item.done = true;
-    added++;
+    if (api.example) item.photo = null; // the list has its thumbnail
   }
+  const added = queue.filter(item => item.done).length;
   queue = [];
-  if (first && S.photos.length) S.current = S.photos.at(-1).id;
   show(true);
   if (added) say(tn("photos.added", added));
 }
@@ -358,11 +491,20 @@ function problemNotice(problem, action) {
   return h("div", { class: "notice" }, h("h2", {}, t("problem." + problem.id)), h("p", {}, remedy(problem)), action && h("div", { class: "buttons" }, action));
 }
 
+// They change all the time: every visit to the page asks for them again.
+async function fetchDetails() {
+  if (fetchDetails.busy || (S.details && show.last?.startsWith("info"))) return;
+  fetchDetails.busy = true;
+  try { S.details = await api.details(); } catch { await api.wait?.(3000); }
+  fetchDetails.busy = false;
+  if (show.page === "info") show();
+}
+
 const pages = {
   photos(_, view) {
     view.wall = "big";
     const source = S.settings.photos.source;
-    const input = h("input", { type: "file", multiple: true, accept: "image/*", hidden: true, onchange: e => addFiles([...e.target.files]) });
+    const input = h("input", { type: "file", multiple: true, accept: "image/*,.pfr1", hidden: true, onchange: e => addFiles([...e.target.files]) });
     const problem = S.problems.find(p => ({ card_missing: "card", drive_login: "drive", network: "drive" })[p.id] === source);
     const missing = problem?.id === "card_missing";
     const full = source === "internal" && S.memory.room === 0;
@@ -372,75 +514,88 @@ const pages = {
     ];
     const waiting = queue.filter(item => !item.done);
     const cut = waiting.filter(item => item.progress === null);
-    const wallText = redrawing ? t("wall.refreshing") : S.display === "connect" ? t("wall.connect") : S.settings.change.by_itself ? t("wall.at", { time: clock(S.next_change) }) : t("wall.press");
+    const behind = S.display === "connect"; // the display shows how to connect, and the photo only changes here
+    const wallText = behind ? t("wall.connect") : changing() ? t("wall.refreshing") : !S.settings.change.by_itself ? t("wall.press") : S.next_change && t("wall.at", { time: clock(S.next_change) });
+    view.waiting = redrawing && behind;
+    if (!S.list && !missing) fetchList();
+    const good = (S.list || []).filter(photo => !photo.problem), bad = (S.list || []).length - good.length;
+    const place = photo => photo.path.slice(0, Math.max(0, photo.path.lastIndexOf("/")));
+    const count = {};
+    for (const photo of good) count[place(photo)] = (count[place(photo)] || 0) + 1;
+    if (!(folder in count)) folder = null;
+    const chosen = folder === null ? good : good.filter(photo => place(photo) === folder);
 
-    if (!S.photos.length && !waiting.length) return [notices, h("h1", {}, t("photos.empty.title")), h("p", {}, t("photos.empty.what")), S.card.present && h("p", {}, t("photos.empty.card")), h("div", { class: "buttons" }, button(t("photos.add"), () => input.click(), "main wide")), input];
+    if (S.list && !S.list.length && !waiting.length && !missing) return [notices, h("h1", {}, t("photos.empty.title")), h("p", {}, t("photos.empty.what")), S.card.present && h("p", {}, t("photos.empty.card")), h("div", { class: "buttons" }, button(t("photos.add"), () => input.click(), "main wide")), input];
 
     view.bar = () => selecting
       ? bar(h("div", {}, h("span", {}, selecting.size ? tn("photos.selected", selecting.size) : t("photos.select.hint")), link(t("cancel"), () => { selecting = null; show(); }),
         selecting.size > 0 && button(t("delete"), async () => {
-          const ids = [...selecting];
-          if (!await ask(tn("photos.delete", ids.length) + "?", t("photos.delete." + source), t("delete"))) return;
-          await api.erase(ids);
+          const photos = [...selecting];
+          if (!await ask(tn("photos.delete", photos.length) + "?", t("photos.delete." + source), t("delete"))) return;
           selecting = null;
-          show();
-          say(tn("photos.deleted", ids.length));
+          await erase(photos);
         }, "danger")))
       : bar(!missing && !waiting.length && button(t("photos.add"), () => input.click(), "main wide", { disabled: full }), "add");
 
     return [
       notices,
-      !missing && h("div", { class: "on_wall" }, h("p", {}, wallText), h("div", { class: "buttons" },
-        S.display === "connect" && button(t("done"), finish, "", { disabled: waiting.length > cut.length }), button(t("wall.change"), () => changePhoto(), "", { disabled: redrawing, "data-key": "change" }))),
-      cut.length > 0 && h("div", { class: "notice" }, h("h2", {}, tn("photos.cut", cut.length)), h("div", { class: "buttons" }, button(t("retry"), async () => {
-        for (const item of cut) { item.progress = 0; show(); await api.upload(item.photo, progress => { item.progress = progress; const line = document.querySelector(".tile.waiting i"); if (line) line.style.width = progress * 100 + "%"; }); item.done = true; }
-        queue = []; show(); say(tn("photos.added", cut.length));
-      }, "main"))),
+      !missing && h("div", { class: "on_wall" }, wallText && h("p", {}, wallText), h("div", { class: "buttons" },
+        behind && button(t("done"), finish, "", { disabled: waiting.length > cut.length }), (S.list?.length > 1 || S.shown) && button(t("wall.change"), () => changePhoto(), "", { disabled: changing(), "data-key": "change" }))),
+      cut.length > 0 && h("div", { class: "notice" }, h("h2", {}, tn("photos.cut", cut.length)), h("div", { class: "buttons" }, button(t("retry"), sendQueue, "main"), button(t("cancel"), () => { queue = []; show(); }))),
       waiting.length > 0 && !cut.length && h("p", {}, h("b", {}, t("photos.sending", { n: queue.length - waiting.length + 1, total: queue.length }))),
-      !missing && h("div", { class: "heading" }, h("h2", {}, tn("photos." + source, S.photos.length)), !waiting.length && !selecting && link(t("photos.select"), () => { selecting = new Set(); show(); })),
+      !missing && h("div", { class: "heading" }, h("h2", {}, S.list ? tn("photos." + source, good.length) : t("photos.looking")), good.length > 0 && !waiting.length && !selecting && link(t("photos.select"), () => { selecting = new Set(); show(); })),
       !missing && source === "internal" && h("small", {}, full ? t("photos.room.none") : tn("photos.room", S.memory.room)),
-      S.skipped.length > 0 && !selecting && h("div", { class: "notice mild", style: "margin-top:14px" }, h("h2", {}, tn("photos.skipped", S.skipped.length)), h("a", { href: "#skipped" }, t("photos.skipped.see"))),
+      bad > 0 && !selecting && h("div", { class: "notice mild", style: "margin-top:14px" }, h("h2", {}, tn("photos.skipped", bad)), h("a", { href: "#skipped" }, t("photos.skipped.see"))),
+      !missing && Object.keys(count).length > 1 && picker("folder", t("frame.folder"), [["", `${t("frame.folder.all")} (${good.length})`], ...Object.keys(count).sort().map(name => ["/" + name, `${name || t("photos.no_folder")} (${count[name]})`])],
+        folder === null ? "" : "/" + folder, value => { folder = value ? value.slice(1) : null; most = 60; show(); }),
       !missing && h("div", { class: "grid" },
-        waiting.map(item => h("div", { class: "tile waiting" }, item.photo && thumbnail(item.photo), item.progress !== null && h("div", { class: "progress" }, h("i", { style: `width:${item.progress * 100}%` })))),
-        S.photos.map(photo => h("button", {
-          type: "button", class: "tile", "aria-label": selecting ? photo.name : t("photos.open", { name: photo.name }), "aria-pressed": selecting && String(selecting.has(photo.id)), "data-key": "photo" + photo.id,
-          onclick: () => { if (!selecting) return go("photo/" + photo.id); selecting.has(photo.id) ? selecting.delete(photo.id) : selecting.add(photo.id); show(); },
-        }, thumbnail(photo), selecting ? h("span", { class: "mark" }) : partsFor(currentPhoto()).some(part => part.photo === photo) && h("span", { class: "tag" }, t("photos.on_frame"))))),
+        waiting.slice(0, 30).map(item => h("div", { class: "tile waiting" }, item.photo && square(item.photo), item.progress !== null && h("div", { class: "progress" }, h("i", { style: `width:${item.progress * 100}%` })))),
+        chosen.slice(0, most).map(photo => h("button", {
+          type: "button", class: "tile", "aria-label": selecting ? photo.name : t("photos.open", { name: photo.name }), "aria-pressed": selecting && String(selecting.has(photo)), "data-key": "photo" + photo.path,
+          onclick: () => { if (!selecting) return go("photo/" + encodeURIComponent(photo.path)); selecting.has(photo) ? selecting.delete(photo) : selecting.add(photo); show(); },
+        }, square(photo), selecting ? h("span", { class: "mark" }) : S.photo.some(one => one.path === photo.path) && h("span", { class: "tag" }, t("photos.on_frame"))))),
+      !missing && chosen.length > most && h("div", { id: "more" }),
       input,
     ];
   },
 
-  photo(id, view) {
-    const photo = S.photos.find(one => one.id === +id);
-    Object.assign(view, { wall: "medium", photo, back: () => go("photos") });
+  photo(argument, view) {
+    const photo = photoAt(argument), shown = S.photo.some(one => one.path === photo.path);
+    if (api.view) openPhoto(photo); else opened = Object.assign(photo, { known: true, ready: true });
+    Object.assign(view, { wall: "medium", photo, waiting: !photo.ready && !photo.problem, back: () => go("photos") });
     const change = (name, value) => { if (value == null) delete photo.adjust[name]; else photo.adjust[name] = value; };
+    const keep = async () => { show(); await api.adjust(photo).catch(() => false) ? (shown ? saved() : say(t("saved"))) : say(t("saved.not")); };
+    if (shown) view.bar = changesBar;
     return [
-      h("h1", {}, photo.name), h("p", {}, day(photo.taken)),
+      h("h1", {}, photo.name), photo.taken && h("p", {}, day(photo.taken)),
+      photo.problem && h("p", { class: "error" }, t("skipped.damaged")),
       h("div", { class: "buttons" },
-        button(t("photo.show"), async () => { S.current = photo.id; go("photos"); await changePhoto(photo.id); if (S.display === "connect") say(t("photo.shown.done")); }, "main"),
+        !photo.problem && button(t("photo.show"), async () => { go("photos"); await changePhoto(photo); if (S.display === "connect") say(t("photo.shown.done")); }, "main", { disabled: changing() }),
         button(t("delete"), async () => {
           if (!await ask(tn("photos.delete", 1) + "?", t("photos.delete." + S.settings.photos.source), t("delete"))) return;
-          await api.erase([photo.id]); go("photos"); say(tn("photos.deleted", 1));
+          photo.gone = true; go("photos"); await erase([photo]);
         })),
-      h("h2", { class: "gap" }, t("photo.adjust")), h("p", { class: "small", style: "margin-top:4px" }, t("photo.adjust.what")),
-      turned(photo) && picker("fit", t("photo.fit"), [["", t("photo.fit.default")], ...["pairs", "crop", "whole"].map(fit => [fit, t("frame.other." + fit)])], photo.adjust.fit || "", value => { change("fit", value || null); show(); say(t("saved")); }),
-      sliders({ ...S.settings.image, ...photo.adjust }, (name, value, final) => { change(name, value); final ? (show(), say(t("saved"))) : paint(photo); }),
-      Object.keys(photo.adjust).length > 0 && link(t("adjust.reset"), () => { photo.adjust = {}; show(); say(t("saved")); }),
+      photo.prepared ? h("p", { class: "small gap" }, t("photo.prepared")) : photo.known && [
+        h("h2", { class: "gap" }, t("photo.adjust")), h("p", { class: "small", style: "margin-top:4px" }, t("photo.adjust.what")),
+        photo.source && turned(photo) && picker("fit", t("photo.fit"), [["", t("photo.fit.default")], ...["pairs", "crop", "whole"].map(fit => [fit, t("frame.other." + fit)])], photo.adjust.fit || "", value => { change("fit", value || null); keep(); }),
+        sliders({ ...S.settings.image, ...photo.adjust }, (name, value, final) => { change(name, value); final ? keep() : paint(photo); }),
+        Object.keys(photo.adjust).length > 0 && link(t("adjust.reset"), () => { photo.adjust = {}; keep(); }),
+      ],
     ];
   },
 
   skipped(_, view) {
     view.back = () => go("photos");
-    return [h("h1", {}, t("skipped.title")), h("ul", { class: "list" }, S.skipped.map(one => h("li", {}, h("div", { class: "row" },
-      h("span", {}, h("b", {}, one.file), h("small", {}, t("skipped." + one.why, { size: one.size ? bytes(one.size) : "" }))),
-      button(t("delete"), async () => { if (await ask(tn("photos.delete", 1) + "?", t("photos.delete.card"), t("delete"))) { S.skipped = S.skipped.filter(other => other !== one); S.skipped.length ? show() : go("photos"); } })))))];
+    return [h("h1", {}, t("skipped.title")), h("ul", { class: "list" }, (S.list || []).filter(photo => photo.problem).map(photo => h("li", {}, h("div", { class: "row" },
+      h("span", {}, h("b", {}, photo.path), h("small", {}, t("skipped." + photo.problem, { size: photo.bytes ? bytes(photo.bytes) : "" }))),
+      button(t("delete"), async () => { if (await ask(tn("photos.delete", 1) + "?", t("photos.delete.card"), t("delete"))) { await erase([photo]); if (!S.list.some(one => one.problem)) go("photos"); } })))))];
   },
 
   // --- Settings of the frame ---
 
   frame(argument, view) {
     const s = S.settings, { photos, change, frame, image, on_photo: on } = s;
-    Object.assign(view, { wall: "small", photo: preview().draw, bar: () => bar(redrawing && h("div", {}, h("span", { role: "status" }, t("frame.updating")))) });
+    Object.assign(view, { wall: "small", photo: preview().draw, bar: changesBar });
     const needFolders = () => { if (openRow === "source" && !S.folders && S.card.present) api.list_folders().then(() => show(), () => {}); };
     needFolders();
     const row = (id, title, summary, ...content) => h("details", {
@@ -561,18 +716,34 @@ const pages = {
       S.features.card && [t("frame.source.card"), !card.present ? t("frame.source.no_card") : card.total ? used(card) : t("frame.source.card_in")], [t("frame.source.internal"), used(memory)],
       [t("info.display"), t("info.display.colors", { inches: panel.inches.toLocaleString(locale), n: panel.colors })], [t("info.version"), S.version], [t("info.address"), S.address],
     ].filter(Boolean);
+    fetchDetails();
+    const d = S.details, free = of => t("info.free", { free: chipSize(of.free), total: chipSize(of.total) });
+    const technical = d ? [
+      [t("info.board"), d.board], [t("info.id"), d.id],
+      [t("info.chip"), [`${d.chip.model} ${d.chip.revision}`, t("info.cores", { n: d.chip.cores }), `${d.chip.mhz} MHz`, d.chip.celsius && amount(d.chip.celsius, "celsius", "short")].filter(Boolean).join(", ")],
+      d.ram && [t("info.ram"), `${free(d.ram)}, ${t("info.least", { n: chipSize(d.ram.least) })}`], d.psram && [t("info.psram"), free(d.psram)],
+      [t("info.flash"), t("info.flash.what", { total: chipSize(d.flash), used: chipSize(d.software.used), room: chipSize(d.software.room) })],
+      [t("info.build"), [d.software.version, d.software.build, d.software.language].filter(Boolean).join(", ")], [t("info.system"), "ESP-IDF " + d.software.system.replace(/^v/, "")],
+      d.card && [t("frame.source.card"), [`${d.card.type} ${bytes(d.card.total)}`, d.card.format, t("info.room", { n: bytes(d.card.free) }), `${d.card.bus} ${d.card.khz / 1000} MHz`].join(", ")],
+      d.wifi && [t("info.signal"), `${d.wifi.dbm} dBm, ${t("info.channel", { n: d.wifi.channel })}`], d.wifi && [t("info.number"), d.wifi.address],
+      d.millivolts && [t("info.voltage"), `${(d.millivolts / 1000).toLocaleString(locale, { minimumFractionDigits: 2 })} V`],
+      [t("info.running"), d.running < 3600 ? amount(Math.round(d.running / 60), "minute") : d.running < 172800 ? amount(Math.round(d.running / 360) / 10, "hour") : amount(Math.round(d.running / 86400), "day")],
+      [t("info.started"), t("info.started." + d.started)], [t("info.woke"), t("info.woke.what", { itself: d.woke.by_itself, button: d.woke.by_button })], [t("info.faults"), String(d.faults)],
+    ].filter(Boolean) : [];
     const copy = async () => {
       const text = h("textarea", { style: "position:fixed;opacity:0" });
-      text.value = [...facts.map(fact => fact.join(": ")), ...S.problems.map(p => `${p.code} ${p.since || ""}`)].join("\n");
+      text.value = [...facts, ...technical].map(fact => fact.join(": ")).concat( ...S.problems.map(p => `${p.code} ${p.since || ""}`), navigator.userAgent).join("\n");
       document.body.append(text); text.select();
       document.execCommand("copy"); // the other way needs https, which the frame cannot have
       text.remove();
       say(t("info.copied"));
     };
+    const list = rows => h("dl", {}, rows.map(([name, value]) => h("div", {}, h("dt", {}, name), h("dd", {}, value))));
     return [h("h1", {}, t("info.title")),
       S.problems.length ? S.problems.map(p => h("div", { class: "notice" }, h("h2", {}, t("problem." + p.id)), h("p", {}, remedy(p)), h("p", { class: "small" }, p.since ? t("info.since", { code: p.code, time: moment(p.since) }) : p.code))) : h("p", {}, t("info.fine")),
-      h("dl", {}, facts.map(([name, value]) => h("div", {}, h("dt", {}, name), h("dd", {}, value)))),
-      h("div", { class: "buttons" }, button(t("info.copy"), copy)),
+      list(facts),
+      h("h2", { class: "gap" }, t("info.support")), d ? list(technical) : h("p", { role: "status" }, t("info.looking")),
+      d && h("div", { class: "buttons" }, button(t("info.copy"), copy)),
       h("h2", { class: "gap" }, t("info.reset")), h("p", {}, t("info.reset.what"))];
   },
 
@@ -733,7 +904,7 @@ async function prepare() {
   S = await api.load();
   queue = S.queue || [];
   // Drawing the page again would close a list that is open, or a dialog.
-  api.watch(newPicture => { if (S.mode !== "ready" || newPicture || !document.activeElement?.closest("form, select, input[type=time], dialog")) show(newPicture, true); });
+  api.watch(newPicture => { if (newPicture && !redrawing) pending = false; if (S.mode !== "ready" || newPicture || !document.activeElement?.closest("form, select, input[type=time], dialog")) show(newPicture, true); });
   openRow = location.hash.split("/")[1] || "";
   addEventListener("hashchange", () => { selecting = null; if (location.hash.startsWith("#frame/")) openRow = location.hash.split("/")[1]; show(); });
   show();

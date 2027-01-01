@@ -25,6 +25,7 @@ struct WebStatus {
   Features features;
   int next_change = -1;        // minutes since midnight; -1 = unknown, or only with the button
   int battery = -1;            // percentage; -1 = the sensor does not respond
+  int millivolts = 0;          // the same, only for WebDetails
   bool has_battery = false;    // the board can measure it
   bool usb = false;
   bool clock = false;          // the time is known
@@ -33,7 +34,8 @@ struct WebStatus {
   bool home_lost = false;
   bool card = false;           // inserted, as far as is known
   int photos = -1;             // found there the last time, in the chosen folder
-  PhotoLabels labels;          // of the current photo, and of the other one if it is a pair
+  PhotoPaths paths;            // of the current photo, and of the other one if it is a pair
+  PhotoLabels labels;          // the same
   uint32_t picture = 0;        // changes with the picture that `GET photo` gives; 0 = there is none
   uint32_t look = 0;           // look_of() the settings it was made with
   bool prepared = false;       // the photo is a .pfr1 file
@@ -41,6 +43,25 @@ struct WebStatus {
   Problem problem = Problem::None;
 };
 bool write_status(const WebStatus &status, const Settings &settings, Buffer<char> &json);
+
+// What helps whoever assists with a frame. Sizes in KB, 0 = there is none.
+struct WebDetails {
+  const char *board = "", *chip = "", *version = "", *build = "", *system = "", *language = "";
+  char id[18] = "", address[16] = "";
+  int revision = 0, cores = 0, mhz = 0, celsius = 0; // revision: 2 = 0.2, 101 = 1.1
+  uint32_t ram = 0, ram_free = 0, ram_least = 0, psram = 0, psram_free = 0; // least: the lowest since it started
+  uint32_t flash = 0, program = 0, program_room = 0;
+  bool card = false;
+  const char *card_type = "", *card_format = "", *card_bus = "";
+  uint64_t card_size = 0, card_free = 0;
+  int card_khz = 0;
+  int dbm = 0, channel = 0; // 0 = not on a WiFi
+  int millivolts = 0;       // of the battery
+  uint32_t running = 0;     // seconds since it started
+  const char *started = ""; // power, restart, timer, button, crash, hang, voltage
+  uint32_t by_itself = 0, by_button = 0, faults = 0; // how many times it woke up, and restarted because of a fault
+};
+bool write_details(const WebDetails &details, Buffer<char> &json);
 
 struct FoundNetwork {
   char name[kMostNetwork];
@@ -51,6 +72,34 @@ struct FoundNetwork {
 int tidy_networks(FoundNetwork *networks, int count);
 bool write_networks(const FoundNetwork *networks, int count, Buffer<char> &json);
 
+// The list of the photos, one at a time: there may be thousands.
+class PhotoListWriter {
+public:
+  ~PhotoListWriter() { release(text_); }
+  void add(const ListedPhoto &photo);
+  static void add(void *self, const ListedPhoto &photo) { static_cast<PhotoListWriter *>(self)->add(photo); }
+  bool finish(); // false if memory ran out
+  const char *text() const { return text_; }
+  size_t length() const { return length_; }
+
+private:
+  void put(const char *text, size_t length);
+  char *text_ = nullptr;
+  size_t length_ = 0, room_ = 0;
+  bool full_ = false;
+};
+
+// What people adjusted for one photo. Only the values that are there change; null = like all the others.
+struct OwnResult {
+  bool readable = false;
+  bool ok = false; // and every value is possible
+};
+OwnResult read_own(const char *json, size_t length, PhotoOwn &own);
+bool write_own(const PhotoOwn &own, Buffer<char> &json);
+// Calls use() for every path in {"photos":["2025/sea.jpg"]}. false if it cannot be read.
+bool read_paths(const char *json, size_t length, void *to, void (*use)(void *to, const char *path));
+
+bool write_text(const char *name, const char *value, Buffer<char> &json); // {"path":"2025/sea.jpg"}
 bool write_folders(const FolderName *names, int count, Buffer<char> &json);
 
 enum class Joining : uint8_t { No, Trying, Joined, WrongPassword, TooFar, Failed };

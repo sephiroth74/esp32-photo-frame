@@ -9,6 +9,7 @@ struct Photo {
   pf::Size stored; // as in the file, before turning it upright
   uint8_t exif = 1;
   std::vector<uint8_t> rgb;
+  pf::Date taken; // year 0 = unknown
   pf::RectF faces; // area containing all the faces; empty if there are none
 };
 

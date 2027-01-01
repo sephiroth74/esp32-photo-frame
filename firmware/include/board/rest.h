@@ -29,5 +29,7 @@ struct Report {
 };
 const Report &report();
 const char *name(Wake wake); // for the messages
+const char *why(); // the same in more detail, for the phone: see WebDetails
+uint32_t faults(); // how many times the board has ever restarted because of one
 
 } // namespace rest

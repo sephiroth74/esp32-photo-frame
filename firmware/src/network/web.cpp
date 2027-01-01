@@ -2,14 +2,19 @@
 #include "board/clock.h"
 #include "board/features.h"
 #include "board/photo.h"
+#include "board/rest.h"
+#include "build.h"
+#include "hardware.h"
 #include "network/radio.h"
 #include "page.h"
 #include "storage/card.h"
 #include "storage/internal.h"
 #include "storage/vault.h"
 #include <Arduino.h>
+#include <WiFi.h>
 #include <atomic>
 #include <esp_http_server.h>
+#include <esp_ota_ops.h>
 #include <esp_random.h>
 #include <lwip/sockets.h>
 #include <memory>
@@ -21,11 +26,13 @@ using namespace pf;
 namespace web {
 
 constexpr size_t kMostBody = 4096;
-constexpr uint32_t kMostWait = 1500; // for the card, while the other task is converting a photo
+constexpr uint32_t kMostWait = 1500;       // for the card, while the other task is converting a photo
+constexpr uint32_t kMostSaving = 90 * 1000; // the same, when a new photo has already arrived
+constexpr size_t kMostUpload = 4 * 1024 * 1024; // the page makes photos smaller before sending them
 
 static httpd_handle_t server = nullptr;
 static QueueHandle_t requests = nullptr;
-static std::atomic<bool> was_touched{false}, busy_trying{false}, sending{false}, redraw_asked{false}, stopping{false};
+static std::atomic<bool> was_touched{false}, busy_trying{false}, change_asked{false}, working{false}, stopping{false};
 
 // Used by both tasks. Never held while sending: a phone that has gone away would stop the frame for seconds.
 static std::mutex guard;
@@ -34,6 +41,7 @@ static Settings choices;
 static PhotoPosition position; // of the photo on the display
 static bool chosen = false; // choices has values that the main task has not taken yet
 static Access access;
+static char chosen_path[PhotoPosition::kMostPath] = ""; // with Request::Show
 static JoinRequest wanted; // the network being tried, or the last one that worked
 static Joining outcome = Joining::No;
 
@@ -67,6 +75,12 @@ static esp_err_t send_page(httpd_req_t *request) {
   httpd_resp_set_hdr(request, "X-Frame-Options", "DENY");
   httpd_resp_set_hdr(request, "Referrer-Policy", "no-referrer"); // the address may contain the code
   return httpd_resp_send(request, reinterpret_cast<const char *>(kPage), sizeof(kPage));
+}
+
+static esp_err_t send_icon(httpd_req_t *request, const uint8_t *image, size_t bytes) {
+  httpd_resp_set_type(request, "image/png");
+  httpd_resp_set_hdr(request, "Cache-Control", "max-age=604800");
+  return httpd_resp_send(request, reinterpret_cast<const char *>(image), ssize_t(bytes));
 }
 
 // ---- Who is asking ----
@@ -116,7 +130,7 @@ static esp_err_t get_status(const Call &call) {
   {
     std::lock_guard lock(guard);
     WebStatus status = known;
-    status.refreshing |= redraw_asked;
+    status.refreshing |= change_asked;
     if (!call.trusted)
       status.mode = WebStatus::Mode::Code;
     written = write_status(status, choices, json);
@@ -192,35 +206,128 @@ static esp_err_t get_photo(const Call &call) {
   return httpd_resp_send(call.request, reinterpret_cast<const char *>(file.data()), file.size());
 }
 
-static esp_err_t redraw(const Call &call) {
-  redraw_asked = true;
-  post(Request::Redraw);
+// The display changes: until the main task knows, the page must already see it.
+static esp_err_t change_photo(const Call &call, Request request) {
+  change_asked = true;
+  post(request);
   return ok(call.request);
 }
-
-// The card, as long as the answer lasts. If it cannot be used, the answer has already been sent.
-struct CardTurn {
-  explicit CardTurn(httpd_req_t *request) : state(card::start(kMostWait)) {
-    if (state != card::State::Ready)
-      send(request, state == card::State::Busy ? "503 Service Unavailable" : "404 Not Found", "{}");
+static esp_err_t redraw(const Call &call) { return change_photo(call, Request::Redraw); }
+static esp_err_t show_next(const Call &call) { return change_photo(call, Request::Next); }
+static esp_err_t show_chosen(const Call &call) {
+  char path[PhotoPosition::kMostPath];
+  if (!read_text(call.body, call.length, "path", path, sizeof(path)) || !Library::valid(path))
+    return refuse(call.request);
+  {
+    std::lock_guard lock(guard);
+    strlcpy(chosen_path, path, sizeof(chosen_path));
   }
-  ~CardTurn() { card::stop(); }
-  const card::State state;
+  return change_photo(call, Request::Show);
+}
+
+// ---- Photos of the card ----
+//
+// They may take seconds, and the other requests must not wait: a task of their own takes them one at a time. Starting the card
+// is slow too, so it stays on while other requests follow.
+
+struct Job {
+  httpd_req_t *request;
+  esp_err_t (*answer)(httpd_req_t *);
+};
+static QueueHandle_t jobs = nullptr;
+static std::atomic<int> hurried{0}; // those in the queue that someone is waiting for: all but the examples for the preview
+
+static const char *kBusy = "503 Service Unavailable";
+
+static bool use_card(httpd_req_t *request, uint32_t longest_ms = kMostWait) {
+  const card::State state = card::start(longest_ms);
+  if (state != card::State::Ready)
+    send(request, state == card::State::Busy ? kBusy : "404 Not Found", "{}");
+  return state == card::State::Ready;
+}
+
+// The values after the question mark. Empty if they are missing.
+struct Query {
+  explicit Query(httpd_req_t *request) { httpd_req_get_url_query_str(request, text, sizeof(text)); }
+  // With %20 and the like, as browsers write them.
+  void read(const char *name, char *value, size_t size) const {
+    if (httpd_query_key_value(text, name, value, size) != ESP_OK)
+      *value = 0;
+    char *to = value;
+    for (const char *from = value; *from; from++) {
+      const char digits[3] = {from[0] == '%' ? from[1] : char(0), from[0] == '%' && from[1] ? from[2] : char(0), 0};
+      const bool coded = isxdigit(uint8_t(digits[0])) && isxdigit(uint8_t(digits[1]));
+      *to++ = coded ? char(strtol(digits, nullptr, 16)) : *from;
+      from += coded ? 2 : 0;
+    }
+    *to = 0;
+  }
+  int number(const char *name) const {
+    char value[8];
+    read(name, value, sizeof(value));
+    return atoi(value);
+  }
+  char text[CONFIG_HTTPD_MAX_URI_LEN + 1] = "";
 };
 
-static esp_err_t get_folders(const Call &call) {
-  constexpr int kMostFolders = 100;
-  Buffer<char> json;
-  {
-    const CardTurn turn(call.request);
-    if (turn.state != card::State::Ready)
-      return ESP_OK;
-    Buffer<FolderName> names;
-    const int count = names.resize(kMostFolders) ? list_folders(card::kFolder, names.data(), kMostFolders) : 0;
-    if (!write_folders(names.data(), count, json))
-      json.resize(0);
+// Headers only accept plain characters.
+static void encode(const char *from, char *to) { // three times as long
+  for (; *from; from++)
+    to += isalnum(uint8_t(*from)) ? (*to = *from, 1) : snprintf(to, 4, "%%%02X", uint8_t(*from));
+  *to = 0;
+}
+
+static Library library_for(const Settings &settings) {
+  return Library(library_config(settings, *find_panel(PF_PANEL), card::kFolder, kConvertsPhotos ? render_photo : nullptr, kPhotoLimits));
+}
+static Settings current_settings() {
+  std::lock_guard lock(guard);
+  return choices;
+}
+
+// The whole body. false if it is too long or the phone has gone away: then the connection has to be closed.
+static bool receive(httpd_req_t *request, size_t most, Buffer<uint8_t> &body) {
+  if (request->content_len > most || !body.resize(request->content_len + 1)) { // also a zero at the end
+    send(request, "413 Content Too Large", "{}");
+    return false;
   }
-  return send(call.request, json.size() > 0, json);
+  for (size_t done = 0, silent = 0; done < request->content_len;) {
+    const int count = httpd_req_recv(request, reinterpret_cast<char *>(body.data()) + done, request->content_len - done);
+    if (count == HTTPD_SOCK_ERR_TIMEOUT && ++silent < 3 && !stopping)
+      continue;
+    if (count <= 0)
+      return false;
+    done += size_t(count), silent = 0;
+  }
+  return true;
+}
+
+static esp_err_t send_folders(httpd_req_t *request) {
+  constexpr int kMostFolders = 100;
+  if (!use_card(request))
+    return ESP_OK;
+  Buffer<char> json;
+  Buffer<FolderName> names;
+  const int count = names.resize(kMostFolders) ? list_folders(card::kFolder, names.data(), kMostFolders) : 0;
+  return send(request, write_folders(names.data(), count, json), json);
+}
+
+static esp_err_t send_list(httpd_req_t *request) {
+  if (!use_card(request))
+    return ESP_OK;
+  const uint32_t from = millis();
+  PhotoListWriter list;
+  const bool read = library_for(current_settings()).list(&list, PhotoListWriter::add);
+  card::stop(); // the answer is long
+  if (!read || !list.finish())
+    return send(request, read ? "500 Internal Server Error" : "404 Not Found", "{}");
+  const uint32_t ready = millis();
+  httpd_resp_set_type(request, "application/json");
+  httpd_resp_set_hdr(request, "Cache-Control", "no-store");
+  const esp_err_t result = httpd_resp_send(request, list.text(), ssize_t(list.length()));
+  Serial.printf("list for the phone: %u KB, ready in %u ms, sent in %u ms\n", unsigned(list.length() / 1024), unsigned(ready - from),
+                unsigned(millis() - ready));
+  return result;
 }
 
 // Gives up as soon as the main task wants the card: who pressed the button must not wait for a preview.
@@ -231,109 +338,296 @@ public:
   size_t read(uint8_t *to, size_t bytes) override { return gave_up() ? 0 : file_.read(to, bytes); }
   bool seek(size_t position) override { return file_.seek(position); }
   bool failed() const override { return gave_up_ || file_.failed(); }
-  bool gave_up() { return gave_up_ = gave_up_ || stopping || card::wanted(); }
+  bool gave_up() { return gave_up_ = gave_up_ || stopping || card::wanted() || (humble && hurried > 0); }
+
+  bool humble = false; // it gives up for the other requests too
 
 private:
   FileReader file_;
   bool gave_up_ = false;
 };
 
+// Everything a picture for the page needs, too large for the stack.
+struct Picture {
+  explicit Picture(int shortest) : copy(shortest) {}
+  Settings settings;
+  PhotoPosition from;
+  char path[PhotoPosition::kMostPath] = "", full[PhotoPosition::kMostPath + 8];
+  PhotoLabel label;
+  PhotoInfo info;
+  char name[3 * PhotoLabel::kMostName], day[16], id[20], shape[16];
+  Buffer<char> own;
+  PfrHeader header;
+  PfrDetails details;
+  YieldingReader file;
+  Buffer<uint8_t> bytes; // the thumbnail inside the photo, or a .pfr1 file
+  SmallCopy copy;        // or one made now
+  JpegWriter converted;
+
+  const uint8_t *data() const { return bytes.size() ? bytes.data() : converted.bytes() ? converted.data() : copy.file().data(); }
+  size_t size() const { return bytes.size() ? bytes.size() : converted.bytes() ? converted.bytes() : copy.file().bytes(); }
+
+  Status open() {
+    snprintf(full, sizeof(full), "%s/%s", card::kFolder, path);
+    return file.open(full);
+  }
+  // Which photo it is, for those who do not know it.
+  void describe(httpd_req_t *request, bool with_shape) {
+    encode(label.name, name);
+    httpd_resp_set_hdr(request, "X-Photo-Name", name);
+    const uint64_t number = Library::fingerprint(path);
+    snprintf(id, sizeof(id), "%08x%08x", unsigned(number >> 32), unsigned(number));
+    httpd_resp_set_hdr(request, "X-Photo-Id", id);
+    snprintf(day, sizeof(day), label.taken.year ? "%04d-%02d-%02d" : "", label.taken.year, label.taken.month, label.taken.day);
+    httpd_resp_set_hdr(request, "X-Photo-Taken", day);
+    static constexpr const char *kDrawn[] = {"", "date", "name", "date,name"};
+    httpd_resp_set_hdr(request, "X-Photo-Drawn", kDrawn[label.drawn & 3]);
+    if (!with_shape)
+      return;
+    const Size upright = upright_size(info.stored, info.orientation);
+    snprintf(shape, sizeof(shape), "%dx%d", upright.w, upright.h);
+    httpd_resp_set_hdr(request, "X-Photo-Shape", shape);
+  }
+  esp_err_t send(httpd_req_t *request, const char *what, uint32_t since) {
+    const uint32_t ready = millis();
+    const esp_err_t result = httpd_resp_send(request, reinterpret_cast<const char *>(data()), ssize_t(size()));
+    Serial.printf("%s for the phone: %u KB, ready in %u ms, sent in %u ms\n", what, unsigned(size() / 1024), unsigned(ready - since),
+                  unsigned(millis() - ready));
+    return result;
+  }
+  esp_err_t fail(httpd_req_t *request, Status status) {
+    const char *why = file.gave_up() ? kBusy : (status == Status::ReadFailed ? "404 Not Found" : "415 Unsupported Media Type");
+    return web::send(request, why, "{}");
+  }
+};
+using PicturePointer = std::unique_ptr<Picture>;
+
 // A photo of the card that the settings can change, in small: the page uses it for the preview. First its thumbnail, which
 // arrives at once, and then a better copy. Name, date and shape are in the headers.
 static esp_err_t send_example(httpd_req_t *request) {
-  char query[40] = "", value[4] = "";
-  httpd_req_get_url_query_str(request, query, sizeof(query));
-  const auto number = [&](const char *name) {
-    return httpd_query_key_value(query, name, value, sizeof(value)) == ESP_OK ? atoi(value) : 0;
-  };
-  const int n = number("n");
-  const bool turned = number("turned"), rough = number("rough");
-  struct Work {
-    Settings settings;
-    PhotoPosition from;
-    char path[PhotoPosition::kMostPath + 8], found[PhotoPosition::kMostPath];
-    PhotoLabel label;
-    PhotoInfo info;
-    char name[3 * PhotoLabel::kMostName], day[16], id[20], shape[16];
-    Buffer<uint8_t> thumbnail;
-    SmallCopy copy;
-  };
-  const std::unique_ptr<Work> w(new (std::nothrow) Work);
-  if (!w)
+  const Query query(request);
+  const bool rough = query.number("rough");
+  const PicturePointer p(new (std::nothrow) Picture(kPreviewSide));
+  if (!p)
     return send(request, "500 Internal Server Error", "{}");
   {
     std::lock_guard lock(guard);
-    w->settings = choices;
-    w->from = position;
+    p->settings = choices;
+    p->from = position;
   }
-
+  if (!use_card(request))
+    return ESP_OK;
   const uint32_t from = millis();
-  {
-    const CardTurn turn(request);
-    if (turn.state != card::State::Ready)
-      return ESP_OK;
-    Library library(library_config(w->settings, *find_panel(PF_PANEL), card::kFolder, kConvertsPhotos ? render_photo : nullptr, kPhotoLimits));
-    YieldingReader file;
-    const bool found = library.example(w->from, turned, n, w->found, w->label);
-    snprintf(w->path, sizeof(w->path), "%s/%s", card::kFolder, w->found);
-    if (!found || file.open(w->path) != Status::Ok || !read_info(file, w->info))
-      return send(request, file.gave_up() ? "503 Service Unavailable" : "404 Not Found", "{}");
-    if (rough)
-      read_thumbnail(file, w->thumbnail); // without one the answer is empty
-    else if (const Status status = file.seek(0) ? shrink_photo(file, w->copy) : Status::ReadFailed; status != Status::Ok)
-      return send(request, file.gave_up() ? "503 Service Unavailable" : "500 Internal Server Error", "{}");
-  }
-  const uint32_t ready = millis();
-
+  p->file.humble = !rough; // it can take ten seconds
+  Library library = library_for(p->settings);
+  if (!library.example(p->from, query.number("turned"), query.number("n"), p->path, p->label) || p->open() != Status::Ok ||
+      !read_info(p->file, p->info))
+    return p->fail(request, Status::ReadFailed);
+  if (rough)
+    read_thumbnail(p->file, p->bytes); // without one the answer is empty
+  else if (const Status status = p->file.seek(0) ? shrink_photo(p->file, p->copy) : Status::ReadFailed; status != Status::Ok)
+    return p->fail(request, status);
+  if (write_own(library.own(p->path), p->own))
+    httpd_resp_set_hdr(request, "X-Photo-Own", p->own.data());
   httpd_resp_set_type(request, "image/jpeg");
   httpd_resp_set_hdr(request, "Cache-Control", "no-store");
-  char *out = w->name; // only plain characters are allowed in headers
-  for (const char *c = w->label.name; *c; c++)
-    out += isalnum(uint8_t(*c)) ? (*out = *c, 1) : snprintf(out, 4, "%%%02X", uint8_t(*c));
-  *out = 0;
-  httpd_resp_set_hdr(request, "X-Photo-Name", w->name);
-  const uint64_t id = Library::fingerprint(w->found);
-  snprintf(w->id, sizeof(w->id), "%08x%08x", unsigned(id >> 32), unsigned(id));
-  httpd_resp_set_hdr(request, "X-Photo-Id", w->id);
-  const Date &taken = w->label.taken;
-  snprintf(w->day, sizeof(w->day), taken.year ? "%04d-%02d-%02d" : "", taken.year, taken.month, taken.day);
-  httpd_resp_set_hdr(request, "X-Photo-Taken", w->day);
-  const Size upright = upright_size(w->info.stored, w->info.orientation);
-  snprintf(w->shape, sizeof(w->shape), "%dx%d", upright.w, upright.h);
-  httpd_resp_set_hdr(request, "X-Photo-Shape", w->shape);
-  const uint8_t *data = rough ? w->thumbnail.data() : w->copy.file().data();
-  const size_t bytes = rough ? w->thumbnail.size() : w->copy.file().bytes();
-  const esp_err_t result = httpd_resp_send(request, reinterpret_cast<const char *>(data), ssize_t(bytes));
-  Serial.printf("%s for the phone: %u KB, ready in %u ms, sent in %u ms\n", rough ? "thumbnail" : "small copy", unsigned(bytes / 1024),
-                unsigned(ready - from), unsigned(millis() - ready));
-  return result;
+  p->describe(request, true);
+  return p->send(request, rough ? "thumbnail" : "small copy", from);
 }
 
-// It may take many seconds, and the other requests must not wait: it has a task of its own, one photo at a time.
-static void send_long(void *argument) {
-  httpd_req_t *request = static_cast<httpd_req_t *>(argument);
-  const int socket = httpd_req_to_sockfd(request);
-  const bool complete = send_example(request) == ESP_OK;
-  httpd_req_async_handler_complete(request);
-  if (complete)
+// One photo of the list. Large: as it is for the preview, or a whole .pfr1 file. The browser keeps them: the address changes
+// together with the file.
+static esp_err_t send_picture(httpd_req_t *request, bool large) {
+  const Query query(request);
+  const PicturePointer p(new (std::nothrow) Picture(large ? kPreviewSide : kThumbnailSide));
+  if (!p)
+    return send(request, "500 Internal Server Error", "{}");
+  query.read("path", p->path, sizeof(p->path));
+  if (!Library::valid(p->path))
+    return refuse(request);
+  if (!use_card(request))
+    return ESP_OK;
+  const uint32_t from = millis();
+  const Panel &panel = *find_panel(PF_PANEL);
+  const bool converted = Library::prepared(p->path);
+  Status status = p->open();
+  if (status != Status::Ok)
+    return p->fail(request, status);
+  if (converted) {
+    Frame frame;
+    status = pfr_read_info(p->file, p->header, p->details);
+    p->label = labels_of(p->header, p->details, p->path).first;
+    if (status == Status::Ok && (large || !pfr_read_thumbnail(p->file, p->header, p->bytes)))
+      status = p->file.seek(0) ? pfr_load(p->file, panel, 0, frame) : Status::ReadFailed;
+    if (status == Status::Ok && large) // also version 1, which is twice as long
+      status = pfr_encode(frame, pfr_header_for(frame, p->header.rotation), p->bytes) ? Status::Ok : Status::OutOfMemory;
+    else if (status == Status::Ok && !p->bytes.size())
+      status = shrink_frame(frame, p->header.rotation, panel, p->converted);
+  } else {
+    status = read_info(p->file, p->info) ? Status::Ok : Status::BadPhoto;
+    p->label = label_for(p->path, p->info.taken);
+    if (status == Status::Ok && (large || !read_thumbnail(p->file, p->bytes)))
+      status = p->file.seek(0) ? shrink_photo(p->file, p->copy) : Status::ReadFailed;
+  }
+  if (status != Status::Ok)
+    return p->fail(request, status);
+  httpd_resp_set_type(request, converted && large ? "application/octet-stream" : "image/jpeg");
+  httpd_resp_set_hdr(request, "Cache-Control", "private, max-age=31536000, immutable");
+  p->describe(request, !converted);
+  if (large)
+    card::stop(); // the answer is long
+  return p->send(request, large ? "photo" : "thumbnail", from);
+}
+static esp_err_t send_thumbnail(httpd_req_t *request) { return send_picture(request, false); }
+static esp_err_t send_view(httpd_req_t *request) { return send_picture(request, true); }
+
+static esp_err_t add_photo(httpd_req_t *request) {
+  const Query query(request);
+  char name[300], path[PhotoPosition::kMostPath];
+  query.read("name", name, sizeof(name));
+  Buffer<uint8_t> photo;
+  const uint32_t from = millis();
+  card::stop(); // it may take a while to arrive
+  if (!receive(request, kMostUpload, photo))
+    return ESP_FAIL;
+  const uint32_t arrived = millis();
+  if (!use_card(request, kMostSaving))
+    return ESP_OK;
+  const Status status = library_for(current_settings()).add(name, photo.data(), photo.size() - 1, path);
+  Serial.printf("photo from the phone: %u KB, %s, arrived in %u ms, written in %u ms\n", unsigned(photo.size() / 1024), to_string(status),
+                unsigned(arrived - from), unsigned(millis() - arrived));
+  if (status != Status::Ok)
+    return send(request, status == Status::WriteFailed ? "507 Insufficient Storage" : "415 Unsupported Media Type", "{}");
+  post(Request::Added);
+  Buffer<char> json;
+  return send(request, write_text("path", path, json), json);
+}
+
+static esp_err_t erase_photos(httpd_req_t *request) {
+  Buffer<uint8_t> body;
+  if (!receive(request, 4 * kMostBody, body))
+    return ESP_FAIL;
+  if (!use_card(request))
+    return ESP_OK;
+  struct Work {
+    Library library;
+    int failed = 0;
+  } work = {library_for(current_settings())};
+  const bool read = read_paths(reinterpret_cast<const char *>(body.data()), body.size() - 1, &work, [](void *to, const char *path) {
+    Work &work = *static_cast<Work *>(to);
+    work.failed += !work.library.erase(path);
+  });
+  if (!read)
+    return refuse(request);
+  post(Request::Changed);
+  char json[32];
+  snprintf(json, sizeof(json), "{\"failed\":%d}", work.failed);
+  return send(request, "200 OK", json);
+}
+
+// How one photo was adjusted. With a body, it changes.
+static esp_err_t adjust_photo(httpd_req_t *request) {
+  const Query query(request);
+  char path[PhotoPosition::kMostPath];
+  query.read("path", path, sizeof(path));
+  Buffer<uint8_t> body;
+  if (!receive(request, kMostBody, body))
+    return ESP_FAIL;
+  if (!Library::valid(path))
+    return refuse(request);
+  if (!use_card(request, request->method == HTTP_GET ? kMostWait : kMostSaving))
+    return ESP_OK;
+  const Library library = library_for(current_settings());
+  PhotoOwn own = library.own(path);
+  if (request->method != HTTP_GET) {
+    if (!read_own(reinterpret_cast<const char *>(body.data()), body.size() - 1, own).ok)
+      return refuse(request);
+    if (!library.set_own(path, own))
+      return send(request, "507 Insufficient Storage", "{}");
+    bool on_display;
+    {
+      std::lock_guard lock(guard);
+      on_display = !strcmp(path, known.paths.first) || !strcmp(path, known.paths.second);
+    }
+    if (on_display) {
+      internal::forget_look();
+      post(Request::Changed);
+    }
+  }
+  Buffer<char> json;
+  return send(request, write_own(own, json), json);
+}
+
+// For whoever assists with the frame. The card is only described if nobody else is using it.
+static esp_err_t send_details(httpd_req_t *request) {
+  WebDetails d;
+  const auto kilobytes = [](size_t bytes) { return uint32_t(bytes / 1024); };
+  const uint64_t mac = ESP.getEfuseMac();
+  const uint8_t *byte = reinterpret_cast<const uint8_t *>(&mac);
+  snprintf(d.id, sizeof(d.id), "%02x:%02x:%02x:%02x:%02x:%02x", byte[0], byte[1], byte[2], byte[3], byte[4], byte[5]);
+  d.board = HARDWARE_NAME, d.chip = ESP.getChipModel(), d.revision = ESP.getChipRevision();
+  d.cores = ESP.getChipCores(), d.mhz = int(ESP.getCpuFreqMHz()), d.celsius = int(lroundf(temperatureRead()));
+  d.ram = kilobytes(ESP.getHeapSize()), d.ram_free = kilobytes(ESP.getFreeHeap()), d.ram_least = kilobytes(ESP.getMinFreeHeap());
+  d.psram = kilobytes(ESP.getPsramSize()), d.psram_free = kilobytes(ESP.getFreePsram()), d.flash = kilobytes(ESP.getFlashChipSize());
+  d.version = kVersion, d.build = kBuild, d.system = ESP.getSdkVersion(), d.language = kLanguage;
+  static const uint32_t program = ESP.getSketchSize(); // it reads the whole program
+  const esp_partition_t *place = esp_ota_get_running_partition();
+  d.program = kilobytes(program), d.program_room = place ? kilobytes(place->size) : 0;
+  d.card = card::start(kMostWait) == card::State::Ready;
+  if (d.card) {
+    const card::Info info = card::info();
+    d.card_type = info.type, d.card_format = info.format, d.card_bus = info.sdmmc ? "SDMMC" : "SPI", d.card_khz = info.khz;
+    d.card_size = uint64_t(info.megabytes) * 1048576, d.card_free = card::room();
+  }
+  if (WiFi.isConnected())
+    d.dbm = radio::dbm(), d.channel = WiFi.channel(), radio::address(d.address);
+  {
+    std::lock_guard lock(guard);
+    d.millivolts = known.has_battery ? known.millivolts : 0;
+  }
+  d.running = now(), d.started = rest::why(), d.faults = rest::faults();
+  d.by_itself = rest::report().by_itself, d.by_button = rest::report().by_button;
+  Buffer<char> json;
+  return send(request, write_details(d, json), json);
+}
+
+static void finish(const Job &job, esp_err_t result) {
+  const int socket = httpd_req_to_sockfd(job.request);
+  httpd_req_async_handler_complete(job.request);
+  if (result == ESP_OK)
     httpd_queue_work(server, [](void *) {}, nullptr); // the server looks at this connection again
   else
     httpd_sess_trigger_close(server, socket);
-  sending = false;
+}
+
+static void serve_photos(void *) {
+  constexpr int kPatience = 8; // times 50 ms, with the card on
+  Job job;
+  for (int idle = 0; !stopping;) {
+    if (xQueueReceive(jobs, &job, pdMS_TO_TICKS(50))) {
+      hurried -= job.answer != send_example;
+      finish(job, job.answer(job.request));
+      idle = 0;
+    }
+    if (card::wanted() || ++idle > kPatience)
+      card::stop();
+  }
+  card::stop();
+  while (xQueueReceive(jobs, &job, 0))
+    finish(job, ESP_FAIL);
+  working = false;
   vTaskDelete(nullptr);
 }
 
-static esp_err_t get_example(const Call &call) {
-  if (sending.exchange(true))
-    return send(call.request, "503 Service Unavailable", "{}");
-  httpd_req_t *copy = nullptr;
-  if (httpd_req_async_handler_begin(call.request, &copy) == ESP_OK) {
-    if (xTaskCreatePinnedToCore(send_long, "photo", 12 * 1024, copy, 3, nullptr, 0) == pdPASS)
-      return ESP_OK;
-    httpd_req_async_handler_complete(copy);
-  }
-  sending = false;
-  return send(call.request, "500 Internal Server Error", "{}");
+static esp_err_t leave_to_photos(httpd_req_t *request, esp_err_t (*answer)(httpd_req_t *)) {
+  Job job = {nullptr, answer};
+  if (!working || !uxQueueSpacesAvailable(jobs))
+    return send(request, kBusy, "{}");
+  if (httpd_req_async_handler_begin(request, &job.request) != ESP_OK)
+    return send(request, "500 Internal Server Error", "{}");
+  hurried += answer != send_example;
+  xQueueSend(jobs, &job, 0); // only this task adds to it
+  return ESP_OK;
 }
 
 // ---- Time and WiFi ----
@@ -447,15 +741,33 @@ struct Route {
   const char *path; // after /api/v1/
   bool open;        // also for those who have not entered the code
   esp_err_t (*answer)(const Call &);
+  esp_err_t (*photos)(httpd_req_t *) = nullptr; // answered by the other task
 };
 static constexpr Route kRoutes[] = {
-    {HTTP_GET, "status", true, get_status},         {HTTP_POST, "login", true, login},
-    {HTTP_PATCH, "settings", false, change_settings}, {HTTP_POST, "clock", false, set_clock},
-    {HTTP_GET, "networks", false, get_networks},    {HTTP_GET, "wifi", false, get_joining},
-    {HTTP_POST, "wifi", false, join_network},       {HTTP_POST, "wifi/without", false, without_home},
-    {HTTP_POST, "setup", false, finish_setup},      {HTTP_POST, "done", false, done},
-    {HTTP_GET, "photo", false, get_photo},          {HTTP_POST, "photo/redraw", false, redraw},
-    {HTTP_GET, "photos/example", false, get_example}, {HTTP_GET, "folders", false, get_folders},
+    {HTTP_GET, "status", true, get_status},
+    {HTTP_POST, "login", true, login},
+    {HTTP_PATCH, "settings", false, change_settings},
+    {HTTP_GET, "details", false, nullptr, send_details},
+    {HTTP_POST, "clock", false, set_clock},
+    {HTTP_GET, "networks", false, get_networks},
+    {HTTP_GET, "wifi", false, get_joining},
+    {HTTP_POST, "wifi", false, join_network},
+    {HTTP_POST, "wifi/without", false, without_home},
+    {HTTP_POST, "setup", false, finish_setup},
+    {HTTP_POST, "done", false, done},
+    {HTTP_GET, "photo", false, get_photo},
+    {HTTP_POST, "photo/redraw", false, redraw},
+    {HTTP_POST, "photo/next", false, show_next},
+    {HTTP_POST, "photo/show", false, show_chosen},
+    {HTTP_GET, "folders", false, nullptr, send_folders},
+    {HTTP_GET, "photos", false, nullptr, send_list},
+    {HTTP_POST, "photos", false, nullptr, add_photo},
+    {HTTP_POST, "photos/delete", false, nullptr, erase_photos},
+    {HTTP_GET, "photos/thumbnail", false, nullptr, send_thumbnail},
+    {HTTP_GET, "photos/view", false, nullptr, send_view},
+    {HTTP_GET, "photos/own", false, nullptr, adjust_photo},
+    {HTTP_PATCH, "photos/own", false, nullptr, adjust_photo},
+    {HTTP_GET, "photos/example", false, nullptr, send_example},
 };
 
 static esp_err_t serve(httpd_req_t *request) {
@@ -471,6 +783,10 @@ static esp_err_t serve(httpd_req_t *request) {
     httpd_resp_set_hdr(request, "Cache-Control", "no-store");
     return httpd_resp_send(request, nullptr, 0);
   }
+  if (!strcmp(request->uri, "/icon.png"))
+    return send_icon(request, kIcon, sizeof(kIcon));
+  if (!strcmp(request->uri, "/apple-touch-icon.png"))
+    return send_icon(request, kTouchIcon, sizeof(kTouchIcon));
   if (strncmp(request->uri, kApi, sizeof(kApi) - 1))
     return request->method == HTTP_GET ? send_page(request) : refuse(request);
 
@@ -490,6 +806,8 @@ static esp_err_t serve(httpd_req_t *request) {
     if (call.trusted && !strcmp(from_page, "1"))
       was_touched = true;
 
+    if (route.photos)
+      return leave_to_photos(request, route.photos);
     static char body[kMostBody + 1]; // one request at a time
     if (request->content_len > kMostBody)
       return send(request, "413 Content Too Large", "{}");
@@ -514,13 +832,14 @@ void start() {
   stopping = false;
   if (!requests) {
     requests = xQueueCreate(8, sizeof(Request));
+    jobs = xQueueCreate(6, sizeof(Job));
     Access::Sessions sessions;
     vault::load_sessions(sessions);
     access.restore(sessions);
   }
   httpd_config_t config = HTTPD_DEFAULT_CONFIG();
   config.core_id = 0; // photos are converted on the other one
-  config.stack_size = 12 * 1024; // folders inside folders
+  config.stack_size = 8 * 1024;
   config.lru_purge_enable = true; // phones keep connections open
   config.uri_match_fn = httpd_uri_match_wildcard;
   config.max_uri_handlers = 3;
@@ -529,6 +848,7 @@ void start() {
     Serial.println("the web server did NOT start");
     return;
   }
+  working = xTaskCreatePinnedToCore(serve_photos, "photos", 16 * 1024, nullptr, 3, nullptr, 0) == pdPASS; // folders inside folders
   for (const httpd_method_t method : {HTTP_GET, HTTP_POST, HTTP_PATCH}) {
     const httpd_uri_t all = {.uri = "/*", .method = method, .handler = serve, .user_ctx = nullptr, .is_websocket = false,
                              .handle_ws_control_frames = false, .supported_subprotocol = nullptr};
@@ -538,7 +858,7 @@ void start() {
 
 void stop() {
   stopping = true;
-  while (sending)
+  while (working)
     delay(20);
   if (server)
     httpd_stop(server);
@@ -555,6 +875,11 @@ Settings settings() {
   return choices;
 }
 
+void chosen_photo(char (&path)[PhotoPosition::kMostPath]) {
+  std::lock_guard lock(guard);
+  strlcpy(path, chosen_path, sizeof(path));
+}
+
 JoinRequest home() {
   std::lock_guard lock(guard);
   return wanted;
@@ -565,7 +890,7 @@ void publish(const WebStatus &status, const Settings &settings, const PhotoPosit
   known = status;
   position = reached;
   if (!requests || !uxQueueMessagesWaiting(requests))
-    redraw_asked = false; // the main task knows about it
+    change_asked = false; // the main task knows about it
   if (!chosen)
     choices = settings;
 }

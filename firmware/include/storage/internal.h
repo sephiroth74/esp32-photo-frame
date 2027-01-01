@@ -20,6 +20,7 @@ bool save_photo(const pf::Frame &frame, uint8_t rotation, uint32_t look);
 bool read_photo(const pf::Panel &panel, uint32_t look, pf::Frame &frame);
 bool read_photo(pf::Buffer<uint8_t> &file);
 // Changes with the picture. 0 = there is none.
+void forget_look(); // the copy is still good to see, but the photo must be converted again
 uint32_t photo_tag(uint32_t &look);
 
 // Full reset: nothing is left.

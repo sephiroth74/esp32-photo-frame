@@ -1,6 +1,6 @@
 # Web pages
 
-These are the pages that the frame serves to phones and computers. **Where we are:** the frame serves first setup, code, Frame, Wi-Fi and Information, and keeps the choices made there. Photos and Google Drive only exist in the draft, which talks to a pretend frame (`web/src/fake.js`). The real one is behind `web/src/api.js`, with the requests described in [API.md](API.md).
+These are the pages that the frame serves to phones and computers. **Where we are:** the frame serves everything except Google Drive, which only exists in the draft. The draft talks to a pretend frame (`web/src/fake.js`). The real one is behind `web/src/api.js`, with the requests described in [API.md](API.md).
 
 To try the draft, with a list of all the situations:
 
@@ -15,10 +15,10 @@ The texts are in `i18n/en.json` and `i18n/it.json`, section `web`.
 
 1. **You see the frame, not a description of it.** The photo in the small frame is converted by the same engine that runs on the board, with the colors of the real inks. Every choice that changes the photo shows its effect there.
 2. **There is no Save button.** Each change is saved at once, and the page says when it will be seen on the display.
-3. **The frame only redraws when asked.** A refresh takes 30 seconds and uses battery: changes wait for the next photo, or for "Update now".
+3. **The frame only redraws when asked.** A refresh takes 30 seconds and uses battery: changes wait for the next photo, or for "Update now". That button stays at the bottom as long as the display does not show the last changes. If the display is already updating, it becomes "Update again" and the frame starts over as soon as it has finished.
 4. **Errors appear where you caused them**, and say how to fix them. Problems use the same words as the display.
 5. **Phone first.** On a computer the frame stays on the left and the pages change on the right.
-6. **Nothing comes from the internet.** The phone may be on the network of the frame, without internet. The page served by the frame is 75 KB compressed, with the engine that shows the photos.
+6. **Nothing comes from the internet.** The phone may be on the network of the frame, without internet. The page served by the frame is 85 KB compressed, with the engine that shows the photos.
 
 The language is that of the phone and can be changed. The one on the display stays as compiled.
 
@@ -54,10 +54,11 @@ It only appears to those who type the address: the QR code already contains the 
 
 <img src="images/web/photos.png" width="180"> <img src="images/web/photos-sending.png" width="180"> <img src="images/web/photos-no-card.png" width="180"> <img src="images/web/photo.png" width="180">
 
-- **On battery** the display is showing the code: the page shows the photo that comes back with Done. Change photo picks another one without waiting, because the display is only drawn at the end.
+- **On battery** the display is showing the code: the page shows the photo that comes back with Done. Change photo picks another one in a few seconds, because the display is only drawn at the end.
 - **On the USB cable** the display is showing the photo: Change photo redraws it, and there is no Done.
-- **Adding:** choose the photos and they leave. The phone makes them smaller first, and also converts formats that the board cannot read, if the phone can open them.
-- **One photo:** how it will look, Show on the frame, Delete, and its own brightness, contrast, saturation and way of filling the screen.
+- **The list** has the newest photos first, and those of one folder if you choose it. It grows while you scroll, and asks only for the thumbnails that are on the screen: the card can hold thousands of photos.
+- **Adding:** choose the photos and they leave. The phone makes them smaller first: the shortest side becomes as long as the longest one of the display, so the photo is still good when you turn the frame. It also converts formats that the board cannot read, if the phone can open them. The date stays in the photo; where it was taken does not leave the phone. They go into the folder chosen on the Frame page, or into `Photo Frame`.
+- **One photo:** how it will look, Show on the frame, Delete, and its own brightness, contrast, saturation and way of filling the screen. It shows its thumbnail at once, and a better copy when it arrives: from 3 seconds to 10 for the largest photos. Photos already prepared (`.pfr1`) stay as they are, and a date that is already on them is not written again.
 - **Select:** to delete several photos together.
 
 | If this happens | What you see |
@@ -67,6 +68,7 @@ It only appears to those who type the address: the QR code already contains the 
 | The phone cannot open a file | Its name. The other photos go on |
 | They don't all fit | Before starting: how many fit, and "Add the first" ones |
 | The memory is full | Add photos is off, and the page says to delete some |
+| The SD card is full | The same, and the photos that arrived stay |
 | The SD card is missing | The same words as the display, Try again, or another source |
 | Some photos can't be shown | How many, and a list with the reason and the remedy for each one |
 | Low battery | To plug in the cable |
@@ -106,14 +108,8 @@ The password is entered on Google's page, never here. The frame only sees the ph
 
 <img src="images/web/info.png" width="180">
 
-Problems first, with code and time, then battery, memory, display and version. "Copy the details" prepares a text for those who help. The full reset is only explained: it is done [with the button](DEVICE_UX.md#7-erase-everything), in front of the frame.
+Problems first, with code and time, then battery, memory, display and version. Under "Details for support" there is what the frame knows about itself: board, serial number, processor, memory, software, SD card, Wi-Fi signal, battery voltage, and why it started the last time. "Copy the details" puts everything in a text for those who help. The full reset is only explained: it is done [with the button](DEVICE_UX.md#7-erase-everything), in front of the frame.
 
-## To be built
-
-These do not exist in `core/` or in the firmware yet:
-
-- adjustments of a single photo, which have to stay with the photo;
-- previews for the list: the small picture that phones and cameras put inside the JPEG, or the name when there is none;
-- the requests for the photos, and the list loaded a piece at a time: the card can hold thousands of them.
+## Limits
 
 The frame cannot use https, so the code protects it from the others at home, not from someone who can record the traffic of the same network.

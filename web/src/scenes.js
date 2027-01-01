@@ -134,6 +134,6 @@ const Scenes = (() => {
     const c = source.getContext("2d", { willReadFrequently: true });
     c.scale(3, 3);
     draw(c);
-    return { id: index + 1, name, file: name + ".jpg", taken, source, adjust: {} };
+    return { id: index + 1, path: `${taken.slice(0, 4)}/${name}.jpg`, name, taken, source, adjust: {} };
   });
 })();

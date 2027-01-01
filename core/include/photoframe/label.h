@@ -5,12 +5,15 @@
 
 namespace pf {
 
+constexpr uint8_t kDateDrawn = 1, kNameDrawn = 2; // as in the .pfr1 files
+
 struct PhotoLabel {
   static constexpr size_t kMostName = 96; // longer names would not fit on the display anyway
   Date taken;                // year 0 = unknown
   char name[kMostName] = ""; // UTF-8
+  uint8_t drawn = 0;         // kDateDrawn, kNameDrawn: what whoever converted the photo has already written on it
   bool empty() const { return taken.year == 0 && !name[0]; }
-  bool operator==(const PhotoLabel &o) const { return taken == o.taken && std::strcmp(name, o.name) == 0; }
+  bool operator==(const PhotoLabel &o) const { return taken == o.taken && drawn == o.drawn && std::strcmp(name, o.name) == 0; }
 };
 
 // The second one is empty, unless there are two photos on the screen.

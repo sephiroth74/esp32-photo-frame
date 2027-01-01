@@ -1,35 +1,16 @@
 // Commands convert, validate and preview.
 #include "commands.h"
+#include "files.h"
 #include "photo.h"
-#include "photoframe/pfr.h"
+#include "photoframe/small.h"
 #include <algorithm>
-#include <atomic>
-#include <fstream>
 #include <iostream>
-#include <mutex>
 #include <set>
-#include <thread>
 
 namespace fs = std::filesystem;
 using namespace pf;
 
 namespace {
-
-const char *describe(Status status) {
-  switch (status) {
-  case Status::Ok: return "ok";
-  case Status::OutOfMemory: return "out of memory";
-  case Status::BadMagic: return "not a .pfr1 file";
-  case Status::BadVersion: return "unknown format version";
-  case Status::BadHeader:
-  case Status::BadHeaderCrc: return "damaged header";
-  case Status::BadPayloadCrc:
-  case Status::BadPixel: return "damaged image";
-  case Status::Truncated: return "incomplete file";
-  case Status::WrongPanel: return "made for another panel";
-  default: return "internal error";
-  }
-}
 
 struct Settings {
   const Panel *panel;
@@ -89,7 +70,7 @@ bool read_settings(const Args &args, Settings &s, unsigned &jobs) {
   if (!number("strength", 2, s.render.strength) || !number("brightness", 4, s.render.brightness) ||
       !number("contrast", 4, s.render.contrast) || !number("saturation", 4, s.render.saturation) || !number("jobs", 64, count))
     return fail("Invalid number");
-  jobs = count >= 1 ? unsigned(count) : std::clamp(std::thread::hardware_concurrency() / 2, 1u, 6u); // ~100 MB per 12 MP photo
+  jobs = count >= 1 ? unsigned(count) : usual_threads();
   s.rotation = s.render.rotation = rotation_for(*s.panel, orientation == 0);
   s.view = s.panel->viewer(s.rotation);
   s.opposite = opposite == 0 ? Fit::Pair : (opposite == 1 ? Fit::Whole : Fit::Crop);
@@ -100,28 +81,6 @@ bool read_settings(const Args &args, Settings &s, unsigned &jobs) {
     return fail("Missing --output FOLDER");
   s.folder = args.get("output", "");
   return true;
-}
-
-// All the given photos, sorted by name. Folders are read together with their subfolders.
-std::vector<fs::path> find_photos(const Args &args, std::vector<std::string> &problems) {
-  std::vector<fs::path> photos;
-  for (const std::string &file : args.files) {
-    std::error_code error;
-    if (fs::is_directory(file, error)) {
-      std::vector<fs::path> inside;
-      for (auto it = fs::recursive_directory_iterator(file, fs::directory_options::skip_permission_denied, error);
-           it != fs::recursive_directory_iterator(); it.increment(error))
-        if (it->path().filename().string()[0] != '.' && it->is_regular_file(error) && is_photo(it->path()))
-          inside.push_back(it->path());
-      std::sort(inside.begin(), inside.end());
-      photos.insert(photos.end(), inside.begin(), inside.end());
-    } else if (fs::is_regular_file(file, error)) {
-      photos.push_back(file);
-    } else {
-      problems.push_back(file + ": not found");
-    }
-  }
-  return photos;
 }
 
 std::vector<Job> plan(const Settings &s, const std::vector<fs::path> &photos, std::vector<std::string> &problems) {
@@ -157,30 +116,17 @@ std::vector<Job> plan(const Settings &s, const std::vector<fs::path> &photos, st
   return jobs;
 }
 
-// A temporary file first, then the final name: an interruption leaves no half-written files.
-bool write_file(const fs::path &file, const Buffer<uint8_t> &data) {
-  const fs::path temp = file.string() + ".tmp";
-  std::error_code error;
-  {
-    std::ofstream out(temp, std::ios::binary);
-    out.write(reinterpret_cast<const char *>(data.data()), std::streamsize(data.size()));
-    if (!out.flush()) {
-      fs::remove(temp, error);
-      return false;
-    }
-  }
-  fs::rename(temp, file, error);
-  return !error;
-}
-
 std::string run_job(const Settings &s, const Job &job) {
   Frame frame;
   if (frame.create(*s.panel) != Status::Ok)
     return describe(Status::OutOfMemory);
+  PfrDetails details;
   for (size_t i = 0; i < job.photos.size(); i++) {
     Photo photo;
     if (!load_photo(job.photos[i], s.faces, photo))
       return job.photos[i].filename().string() + " cannot be opened";
+    const std::string file = job.photos[i].filename().string();
+    details.add(file.c_str(), label_for(file.c_str(), photo.taken).taken);
     RenderOptions options = s.render;
     options.exif = photo.exif;
     options.focus = photo.faces;
@@ -196,31 +142,14 @@ std::string run_job(const Settings &s, const Job &job) {
       renderer.push(&photo.rgb[size_t(y) * photo.stored.w * 3]);
   }
   Buffer<uint8_t> file;
-  if (!pfr_encode(frame, pfr_header_for(frame, s.rotation), file))
+  JpegWriter small;
+  if (shrink_frame(frame, s.rotation, *s.panel, small) != Status::Ok ||
+      !pfr_encode(frame, pfr_header_for(frame, s.rotation), file, details, {small.data(), small.bytes()}))
     return describe(Status::OutOfMemory);
   if (!write_file(s.folder / (job.name + ".pfr1"), file) ||
       (s.preview && !write_png(s.folder / (job.name + ".png"), frame, *s.panel, s.rotation)))
     return "cannot write to " + s.folder.string();
   return "";
-}
-
-// Panel with the size and colors of a file; nullptr if none matches.
-const Panel *panel_for(const PfrHeader &header) {
-  for (size_t i = 0; const Panel *panel = panel_at(i); i++)
-    if (header.fits(*panel))
-      return panel;
-  return nullptr;
-}
-
-Status read_pfr(const std::string &file, Frame &frame, PfrHeader &header) {
-  std::ifstream in(file, std::ios::binary);
-  PfrReader reader(frame);
-  std::vector<char> block(64 * 1024);
-  while (in.read(block.data(), std::streamsize(block.size())), in.gcount() > 0)
-    if (reader.feed(reinterpret_cast<const uint8_t *>(block.data()), size_t(in.gcount())) != Status::Ok)
-      break;
-  header = reader.header();
-  return reader.finish();
 }
 
 } // namespace
@@ -242,30 +171,13 @@ int command_convert(const Args &args) {
   }
 
   std::vector<std::string> problems;
-  const std::vector<Job> jobs = plan(settings, find_photos(args, problems), problems);
-  std::atomic<size_t> next{0}, done{0};
-  std::mutex mutex;
-  const auto work = [&] {
-    for (size_t i; (i = next++) < jobs.size();) {
-      const std::string problem = run_job(settings, jobs[i]);
-      const std::lock_guard<std::mutex> lock(mutex);
-      if (problem.empty())
-        std::cout << "[" << ++done << "/" << jobs.size() << "] " << jobs[i].name << ".pfr1\n";
-      else
-        problems.push_back(jobs[i].name + ": " + problem);
-    }
-  };
-  std::vector<std::thread> pool;
-  for (unsigned i = 1; i < threads && i < jobs.size(); i++)
-    pool.emplace_back(work);
-  work();
-  for (std::thread &t : pool)
-    t.join();
-
+  const std::vector<Job> jobs = plan(settings, find_files(args, is_photo, problems), problems);
+  const size_t done = run_all(jobs.size(), threads, problems, [&](size_t i, std::string &name) {
+    name = jobs[i].name + ".pfr1";
+    return run_job(settings, jobs[i]);
+  });
   std::cout << done << " files in " << settings.folder.string() << "\n";
-  for (const std::string &problem : problems)
-    std::cerr << "Skipped " << problem << "\n";
-  return problems.empty() ? 0 : 1;
+  return tell(problems);
 }
 
 int command_validate(const Args &args) {
@@ -277,13 +189,27 @@ int command_validate(const Args &args) {
   for (const std::string &file : args.files) {
     Frame frame;
     PfrHeader h;
-    const Status status = read_pfr(file, frame, h);
+    PfrDetails details;
+    Status status = read_pfr(file, frame, h, &details);
+    std::error_code error;
+    if (status == Status::Ok && fs::file_size(file, error) < h.file_size() + h.details_len + h.thumbnail_len)
+      status = Status::Truncated; // the photo is whole, what follows is not
     std::cout << file << ": " << describe(status);
     if (status == Status::Ok) {
       const Panel *panel = panel_for(h);
       std::cout << ", version " << int(h.version) << ", " << h.width << "x" << h.height
                 << (h.mode == ColorMode::SixColor ? ", 6 colors" : ", black and white") << ", rotation " << int(h.rotation)
                 << (panel ? std::string(", for ") + panel->id : ", no matching panel");
+      for (int i = 0; i < details.count; i++) {
+        const PfrDetails::Photo &photo = details.photos[i];
+        char day[16] = "";
+        if (photo.taken.year)
+          std::snprintf(day, sizeof(day), " %04d-%02d-%02d", photo.taken.year % 10000, photo.taken.month % 100, photo.taken.day % 100);
+        std::cout << (i ? " and " : ", from ") << photo.file << day;
+      }
+      if (h.drawn)
+        std::cout << ", " << (h.drawn & kDateDrawn ? "date" : "") << (h.drawn == (kDateDrawn | kNameDrawn) ? " and " : "")
+                  << (h.drawn & kNameDrawn ? "name" : "") << " already on it";
     }
     std::cout << "\n";
     bad += status != Status::Ok;

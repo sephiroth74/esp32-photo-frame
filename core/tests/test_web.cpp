@@ -130,9 +130,12 @@ static void test_status() {
   std::strcpy(s.labels.first.name, "Gita \"al lago\"");
   s.labels.first.taken = {2026, 5, 1, 5};
   s.labels.second.taken = {1999, 12, 31, 5};
+  s.labels.second.drawn = kDateDrawn;
+  std::strcpy(s.paths.first, "2026/lago.jpg");
   json = status_of(s, settings);
   CHECK(has(json, "\"card\":{\"present\":true,\"photos\":12}") && has(json, "\"picture\":\"0000ab12\",\"outdated\":true,\"prepared\":false"));
-  CHECK_MSG(has(json, "\"photo\":[{\"name\":\"Gita \\\"al lago\\\"\",\"taken\":\"2026-05-01\"},{\"name\":\"\",\"taken\":\"1999-12-31\"}]"), "%s",
+  CHECK_MSG(has(json, "\"photo\":[{\"path\":\"2026/lago.jpg\",\"name\":\"Gita \\\"al lago\\\"\",\"taken\":\"2026-05-01\"},"
+                      "{\"name\":\"\",\"taken\":\"1999-12-31\",\"drawn\":[\"date\"]}]"), "%s",
             json.c_str());
 
   s.look--;
@@ -142,6 +145,29 @@ static void test_status() {
   Buffer<char> list;
   CHECK(write_folders(folders, 2, list) && std::string(list.data()) == "[\"2025\",\"2025/mare\"]");
   CHECK(write_folders(folders, 0, list) && std::string(list.data()) == "[]");
+}
+
+static void test_details() {
+  WebDetails d;
+  d.board = "ProS3-D \"7.3\"", d.chip = "ESP32-S3", d.version = "2.0.0", d.started = "power";
+  d.revision = 2, d.cores = 2, d.mhz = 240;
+  d.ram = 320, d.ram_free = 180, d.ram_least = 120, d.flash = 16384;
+  Buffer<char> out;
+  CHECK(write_details(d, out));
+  std::string json = out.data();
+  for (const char *part : {"\"board\":\"ProS3-D \\\"7.3\\\"\"", "\"revision\":\"0.2\"", "\"ram\":{\"total\":327680,\"free\":184320,\"least\":122880}",
+                           "\"flash\":16777216", "\"started\":\"power\"", "\"faults\":0"})
+    CHECK_MSG(has(json, part), "%s in %s", part, json.c_str());
+  CHECK(!has(json, "psram") && !has(json, "\"card\"") && !has(json, "\"wifi\"") && !has(json, "millivolts") && !has(json, "celsius"));
+  d.psram = 8192, d.psram_free = 7000, d.celsius = 41, d.millivolts = 4110, d.dbm = -61, d.channel = 6, d.revision = 101;
+  std::strcpy(d.address, "192.168.1.5");
+  d.card = true, d.card_type = "SDXC", d.card_format = "exFAT", d.card_bus = "SDMMC", d.card_size = 64000000000, d.card_free = 1000, d.card_khz = 40000;
+  CHECK(write_details(d, out));
+  json = out.data();
+  for (const char *part : {"\"psram\":{\"total\":8388608", "\"revision\":\"1.1\"", "\"celsius\":41", "\"millivolts\":4110",
+                           "\"card\":{\"type\":\"SDXC\",\"format\":\"exFAT\",\"bus\":\"SDMMC\",\"khz\":40000,\"total\":64000000000,\"free\":1000}",
+                           "\"wifi\":{\"dbm\":-61,\"channel\":6,\"address\":\"192.168.1.5\"}"})
+    CHECK_MSG(has(json, part), "%s in %s", part, json.c_str());
 }
 
 static void test_networks() {
@@ -183,7 +209,43 @@ static void test_requests() {
   CHECK(!read_text(json.data(), json.size(), "code", small, sizeof(small)) && !*small && !read_text(json.data(), json.size(), "home", text, sizeof(text)));
 }
 
+static void test_photos() {
+  PhotoListWriter list;
+  CHECK(list.finish() && std::string(list.text(), list.length()) == "[]");
+  PhotoListWriter two;
+  two.add({"mare \"bello\".jpg", 1234, 1767222000, Status::Ok});
+  two.add({"a/b.heic", 5, 0, Status::UnsupportedPhoto});
+  CHECK(two.finish());
+  const std::string text(two.text(), two.length());
+  CHECK_MSG(text == "[{\"path\":\"mare \\\"bello\\\".jpg\",\"bytes\":1234,\"changed\":1767222000},\n"
+                    "{\"path\":\"a/b.heic\",\"bytes\":5,\"changed\":0,\"problem\":\"format\"}]", "%s", text.c_str());
+  PhotoListWriter many;
+  for (int i = 0; i < 2000; i++)
+    many.add({"some folder/PXL_20250814_101112131.jpg", size_t(i), i, Status::BadPhoto});
+  CHECK(many.finish() && many.length() > 100000 && many.text()[many.length() - 1] == ']');
+
+  PhotoOwn own;
+  const auto read = [&](const std::string &json) { return read_own(json.data(), json.size(), own); };
+  CHECK(read("{\"brightness\":2.5,\"saturation\":0,\"fit\":\"whole\"}").ok);
+  CHECK(own.brightness == 2.5f && own.contrast == PhotoOwn::kSame && own.saturation == 0 && own.fit == PhotoOwn::Fit::Whole);
+  Buffer<char> json;
+  CHECK(write_own(own, json) && !std::strcmp(json.data(), "{\"brightness\":2.5,\"saturation\":0,\"fit\":\"whole\"}"));
+  CHECK(read("{}").ok && own.brightness == 2.5f && read("{\"brightness\":null,\"saturation\":null,\"fit\":null}").ok && own == PhotoOwn{});
+  CHECK(write_own(own, json) && !std::strcmp(json.data(), "{}"));
+  for (const char *bad : {"{\"brightness\":50}", "{\"contrast\":\"high\"}", "{\"fit\":\"round\"}", "{\"fit\":3}"})
+    CHECK(read(bad).readable && !read(bad).ok && own == PhotoOwn{});
+  CHECK(!read("[1]").readable && !read("").readable && !read("{\"fit\"").readable);
+
+  std::string paths;
+  const auto use = [](void *to, const char *path) { *static_cast<std::string *>(to) += std::string(path) + "|"; };
+  const std::string good = "{\"photos\":[\"a/b.jpg\",5,\"c.jpg\"]}", wrong = "{\"photos\":\"a.jpg\"}";
+  CHECK(read_paths(good.data(), good.size(), &paths, use) && paths == "a/b.jpg|c.jpg|");
+  CHECK(!read_paths(wrong.data(), wrong.size(), &paths, use) && !read_paths("{", 1, &paths, use));
+}
+
 int main() {
+  test_details();
+  test_photos();
   test_names();
   test_code();
   test_sessions();

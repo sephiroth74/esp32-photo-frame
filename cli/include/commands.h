@@ -22,6 +22,7 @@ enum class Fit { Crop, Whole, Pair };
 int command_convert(const Args &args);
 int command_validate(const Args &args);
 int command_preview(const Args &args);
+int command_upgrade(const Args &args);
 int command_screens(const Args &args);
 
 // PNG of a frame, turned as the viewer of the frame sees it.

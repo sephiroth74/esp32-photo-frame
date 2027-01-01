@@ -23,13 +23,21 @@ static const char *screen_name(Screen screen) {
   return names[uint8_t(screen)];
 }
 
-static void write_label(const PhotoLabel &label, JsonObject photo) {
+static constexpr const char *kFits[] = {"", "pairs", "crop", "whole"}; // as in the settings
+
+static void write_label(const PhotoLabel &label, const char *path, JsonObject photo) {
+  if (*path)
+    photo["path"] = path;
   photo["name"] = static_cast<const char *>(label.name);
   if (label.taken.year) {
     char day[16];
     std::snprintf(day, sizeof(day), "%04d-%02d-%02d", label.taken.year % 10000, label.taken.month % 100, label.taken.day % 100);
     photo["taken"] = day;
   }
+  if (label.drawn & kDateDrawn)
+    photo["drawn"].add("date");
+  if (label.drawn & kNameDrawn)
+    photo["drawn"].add("name");
 }
 
 bool write_status(const WebStatus &s, const Settings &settings, Buffer<char> &json) {
@@ -88,9 +96,10 @@ bool write_status(const WebStatus &s, const Settings &settings, Buffer<char> &js
     document["prepared"] = s.prepared;
   }
   const JsonArray photo = document["photo"].to<JsonArray>();
-  for (const PhotoLabel *label : {&s.labels.first, &s.labels.second})
-    if (!label->empty())
-      write_label(*label, photo.add<JsonObject>());
+  if (!s.labels.first.empty())
+    write_label(s.labels.first, s.paths.first, photo.add<JsonObject>());
+  if (!s.labels.second.empty())
+    write_label(s.labels.second, s.paths.second, photo.add<JsonObject>());
   const JsonObject memory = document["memory"].to<JsonObject>();
   memory["used"] = uint64_t(s.memory_used) * 1024;
   memory["total"] = uint64_t(s.memory_total) * 1024;
@@ -106,6 +115,148 @@ bool write_status(const WebStatus &s, const Settings &settings, Buffer<char> &js
     return false;
   document["settings"] = serialized(static_cast<const char *>(choices.data()), choices.size() - 1);
   return write_json(document, json);
+}
+
+bool write_details(const WebDetails &d, Buffer<char> &json) {
+  JsonDocument document;
+  document["board"] = d.board;
+  document["id"] = d.id;
+  const JsonObject chip = document["chip"].to<JsonObject>();
+  char revision[12];
+  std::snprintf(revision, sizeof(revision), "%d.%d", d.revision / 100, d.revision % 100);
+  chip["model"] = d.chip, chip["revision"] = revision, chip["cores"] = d.cores, chip["mhz"] = d.mhz;
+  if (d.celsius)
+    chip["celsius"] = d.celsius;
+  const auto memory = [&](const char *name, uint32_t total, uint32_t free) {
+    if (!total)
+      return JsonObject();
+    const JsonObject one = document[name].to<JsonObject>();
+    one["total"] = uint64_t(total) * 1024, one["free"] = uint64_t(free) * 1024;
+    return one;
+  };
+  if (const JsonObject ram = memory("ram", d.ram, d.ram_free); ram)
+    ram["least"] = uint64_t(d.ram_least) * 1024;
+  memory("psram", d.psram, d.psram_free);
+  document["flash"] = uint64_t(d.flash) * 1024;
+  const JsonObject software = document["software"].to<JsonObject>();
+  software["version"] = d.version, software["build"] = d.build, software["system"] = d.system, software["language"] = d.language;
+  software["used"] = uint64_t(d.program) * 1024, software["room"] = uint64_t(d.program_room) * 1024;
+  if (d.card) {
+    const JsonObject card = document["card"].to<JsonObject>();
+    card["type"] = d.card_type, card["format"] = d.card_format, card["bus"] = d.card_bus, card["khz"] = d.card_khz;
+    card["total"] = d.card_size, card["free"] = d.card_free;
+  }
+  if (d.dbm) {
+    const JsonObject wifi = document["wifi"].to<JsonObject>();
+    wifi["dbm"] = d.dbm, wifi["channel"] = d.channel, wifi["address"] = d.address;
+  }
+  if (d.millivolts)
+    document["millivolts"] = d.millivolts;
+  document["running"] = d.running;
+  document["started"] = d.started;
+  document["woke"]["by_itself"] = d.by_itself, document["woke"]["by_button"] = d.by_button;
+  document["faults"] = d.faults;
+  return write_json(document, json);
+}
+
+// ---- Photos ----
+
+void PhotoListWriter::put(const char *text, size_t length) {
+  if (length_ + length > room_ && !full_) {
+    const size_t room = std::max(room_ * 2, size_t(16 * 1024));
+    char *more = static_cast<char *>(allocate(room));
+    full_ = !more;
+    if (full_)
+      return;
+    if (text_)
+      std::memcpy(more, text_, length_);
+    release(text_);
+    text_ = more, room_ = room;
+  }
+  if (full_)
+    return;
+  std::memcpy(text_ + length_, text, length);
+  length_ += length;
+}
+
+void PhotoListWriter::add(const ListedPhoto &photo) {
+  const auto put = [this](const char *text) { this->put(text, std::strlen(text)); };
+  put(length_ ? ",\n{\"path\":\"" : "[{\"path\":\"");
+  for (const char *c = photo.path; *c; c++) { // control characters cannot be there
+    if (*c == '"' || *c == '\\')
+      this->put("\\", 1);
+    this->put(c, 1);
+  }
+  char rest[80];
+  const char *problem = photo.status == Status::Ok                                                    ? nullptr
+                        : photo.status == Status::UnsupportedPhoto                                   ? "format"
+                        : photo.status == Status::PhotoTooLarge                                      ? "large"
+                        : photo.status == Status::WrongPanel                                         ? "panel"
+                                                                                                     : "damaged";
+  std::snprintf(rest, sizeof(rest), "\",\"bytes\":%llu,\"changed\":%lld%s%s%s}", static_cast<unsigned long long>(photo.bytes),
+                static_cast<long long>(photo.changed), problem ? ",\"problem\":\"" : "", problem ? problem : "", problem ? "\"" : "");
+  put(rest);
+}
+
+bool PhotoListWriter::finish() {
+  put(length_ ? "]" : "[]", length_ ? 1 : 2);
+  return !full_;
+}
+
+OwnResult read_own(const char *json, size_t length, PhotoOwn &own) {
+  JsonDocument document;
+  OwnResult result;
+  if (deserializeJson(document, json, length) || !document.is<JsonObject>())
+    return result;
+  result.readable = result.ok = true;
+  const auto number = [&](const char *name, float &value, float least, float most) {
+    const JsonVariantConst given = document[name];
+    if (given.isNull()) {
+      if (!given.isUnbound())
+        value = PhotoOwn::kSame;
+    } else if (given.is<float>() && given.as<float>() >= least && given.as<float>() <= most) {
+      value = given.as<float>();
+    } else {
+      result.ok = false;
+    }
+  };
+  number("brightness", own.brightness, 0.2f, 5); // as in settings.cpp
+  number("contrast", own.contrast, 0.2f, 5);
+  number("saturation", own.saturation, 0, 3);
+  if (const JsonVariantConst fit = document["fit"]; !fit.isUnbound()) {
+    const char *name = fit.isNull() ? "" : (fit.is<const char *>() ? fit.as<const char *>() : "?");
+    bool found = false;
+    for (int i = 0; i < 4; i++)
+      if (!std::strcmp(name, kFits[i]))
+        own.fit = PhotoOwn::Fit(i), found = true;
+    result.ok = result.ok && found;
+  }
+  return result;
+}
+
+bool write_own(const PhotoOwn &own, Buffer<char> &json) {
+  JsonDocument document;
+  document.to<JsonObject>();
+  const auto number = [&](const char *name, float value) {
+    if (value >= 0)
+      document[name] = std::round(double(value) * 1000) / 1000;
+  };
+  number("brightness", own.brightness);
+  number("contrast", own.contrast);
+  number("saturation", own.saturation);
+  if (own.fit != PhotoOwn::Fit::Same)
+    document["fit"] = kFits[int(own.fit)];
+  return write_json(document, json);
+}
+
+bool read_paths(const char *json, size_t length, void *to, void (*use)(void *to, const char *path)) {
+  JsonDocument document;
+  if (deserializeJson(document, json, length) || !document["photos"].is<JsonArray>())
+    return false;
+  for (const JsonVariantConst path : document["photos"].as<JsonArrayConst>())
+    if (path.is<const char *>())
+      use(to, path.as<const char *>());
+  return true;
 }
 
 // ---- WiFi ----
@@ -130,6 +281,12 @@ bool write_networks(const FoundNetwork *networks, int count, Buffer<char> &json)
     network["bars"] = wifi_bars(networks[i].dbm);
     network["open"] = networks[i].open;
   }
+  return write_json(document, json);
+}
+
+bool write_text(const char *name, const char *value, Buffer<char> &json) {
+  JsonDocument document;
+  document[name] = value;
   return write_json(document, json);
 }
 

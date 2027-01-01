@@ -23,8 +23,16 @@ The frame cannot use https: anyone who can record the traffic of the same networ
 | `PATCH settings` | Only the [settings](SETTINGS.md) to change | `{"refused":"","settings":{…}}`: the first value that was refused, such as `change.every_minutes`, and all the settings as they are now |
 | `GET photo` | | The picture on the display, as a [`.pfr1` file](PFR_FORMAT.md), without the texts. `404` if there is none |
 | `POST photo/redraw` | | Draws the current photo again, with the settings as they are now |
+| `POST photo/next` | | The following photo |
+| `POST photo/show` | `{"path":"2025/sea.jpg"}` | That photo. The turn of the others does not change |
+| `GET photos` | | [The list](#photos) |
+| `POST photos?name=sea.jpg` | The file | `{"path":"Photo Frame/sea.jpg"}`: where it was written. `415` = not a photo that the frame can show, `507` = the card is full |
+| `POST photos/delete` | `{"photos":["2025/sea.jpg"]}` | `{"failed":0}`: how many are still there. At most 16 KB |
+| `GET photos/thumbnail`, `GET photos/view` | | [A photo in small](#one-photo) |
+| `GET photos/own`, `PATCH photos/own` | Only the values to change | [What was adjusted](#one-photo) for that photo alone |
 | `GET photos/example` | | A photo that the settings can change, [in small](#photos-for-the-preview) |
 | `GET folders` | | `["2025","2025/sea"]`: the folders of the card, at most 100. `503` = the frame is using the card, ask again in a while |
+| `GET details` | | [What helps](#details) whoever assists with the frame |
 | `POST clock` | `{"time":1798800000}` | Seconds since 1970. Ignored if the frame already knows the time from the internet |
 | `GET networks` | | `[{"name":"Home","bars":3,"open":false}]`, the strongest first. With `?again` it searches again, which takes a few seconds |
 | `POST wifi` | `{"network":"Home","password":"…"}` | `202`, and it starts trying. `409` = it is already trying another one. Without `password`, or with an empty one, the network is open |
@@ -34,6 +42,10 @@ The frame cannot use https: anyone who can record the traffic of the same networ
 | `POST done` | | The phone has finished: the display goes back to the photos |
 
 A body that cannot be read gets `400`, one larger than 4 KB `413`, a path that does not exist `404`.
+
+The requests for photos, folders and details are answered one at a time, because they use the card. `503` = the frame is using it, or too many are waiting: ask again in a while. `404` = there is no card.
+
+While `photo/redraw`, `photo/next` and `photo/show` are at work, `refreshing` is `true` in the status. When the display shows how to connect it stays as it is, and the photo changes behind it: it takes a few seconds instead of 30.
 
 States of `GET wifi`:
 
@@ -48,6 +60,46 @@ States of `GET wifi`:
 
 While it tries, the frame may not answer for a few seconds: the radio changes channel. If the new network does not work, it goes back to the previous one.
 
+## Photos
+
+`GET photos` lists the files of the chosen folder and of those inside it, in no particular order. They can be thousands:
+
+```json
+[{ "path": "2025/sea.jpg", "bytes": 245760, "changed": 1798752554 },
+ { "path": "IMG_4410.HEIC", "bytes": 2100000, "changed": 1798752554, "problem": "format" }]
+```
+
+`path` starts from the main folder of the card and is the name of the photo in every other request. `changed` is the date of the file, in seconds. `problem` is there if the photo cannot be shown: `format`, `large`, `panel` (a `.pfr1` file for another display) or `damaged`, which is only known after trying to show it.
+
+**Adding.** Send one file for each request, at most 4 MB: a JPEG, a PNG or a [`.pfr1`](PFR_FORMAT.md). The page sends JPEG files with the shortest side as long as the longest side of the display, and an EXIF block with only the date and a thumbnail of 160 pixels. The name is changed if the card does not accept it or if another photo already has it. Sending the same photo twice leaves only one.
+
+## One photo
+
+With `?path=2025/sea.jpg`, percent-encoded, in all these requests.
+
+- **`photos/thumbnail`** is a JPEG of about 160 pixels: the one written in the photo by the phone, or by whoever prepared the `.pfr1`. Otherwise the frame makes it, in about one second.
+- **`photos/view`** is for the preview: a JPEG with the shortest side of 480 pixels, or the whole `.pfr1` file, always in version 2.
+- **`v=`** with the value of `changed` in both of them: the browser may keep the answer forever, and the address changes together with the file.
+- **Headers:** those of [the preview](#photos-for-the-preview), and `X-Photo-Drawn`: `date`, `name` or `date,name` if they are already written on the photo.
+- **`photos/own`** is `{"brightness":1.8,"contrast":1.4,"saturation":1.2,"fit":"crop"}`, only with the values that are different from the [settings](SETTINGS.md). `fit` is `pairs`, `crop` or `whole`. To go back to those of all the photos, send `null`. They do nothing on `.pfr1` files.
+
+## Details
+
+```json
+{
+  "board": "ProS3-D with the 7.3\" display", "id": "a0:b1:c2:d3:e4:a7",
+  "chip": { "model": "ESP32-S3", "revision": "0.2", "cores": 2, "mhz": 240, "celsius": 38 },
+  "ram": { "total": 327680, "free": 151552, "least": 98304 }, "psram": { "total": 8388608, "free": 7340032 },
+  "flash": 16777216,
+  "software": { "version": "2.0.0", "build": "439cd05 2027-01-01", "system": "v5.5.5", "language": "en", "used": 1514031, "room": 3145728 },
+  "card": { "type": "SDHC", "format": "FAT32", "bus": "SDMMC", "khz": 40000, "total": 31914983424, "free": 28800000000 },
+  "wifi": { "dbm": -61, "channel": 6, "address": "192.168.1.40" },
+  "millivolts": 4070, "running": 7860, "started": "button", "woke": { "by_itself": 12, "by_button": 3 }, "faults": 0
+}
+```
+
+Sizes are in bytes. `build` is the commit of the sources, with `+` if they had changes not yet committed. `started` is why the board started: `power` (also with RST), `restart` (decided by the software, or by the computer), `timer`, `button`, `crash`, `hang` or `voltage`. `faults` counts the last three, ever. `running` is in seconds. `card` is missing if the frame is using it for something else, `wifi` on the network of the frame.
+
 ## Photos for the preview
 
 To show the effect of a setting the page needs a photo that has not been converted yet. `GET photos/example?turned=0&n=0&rough=1` gives one of the card, as a JPEG:
@@ -58,9 +110,9 @@ To show the effect of a setting the page needs a photo that has not been convert
 | `turned=1` | Only the photos turned the other way from the frame |
 | `rough=1` | The thumbnail that phones write inside their photos: it takes less than a second. It may be empty. Without `rough` the frame reads the whole photo and makes a copy with the shortest side of 480 pixels: from 5 seconds for 12 megapixels to 10 seconds for 50 |
 
-The headers `X-Photo-Name` (percent-encoded), `X-Photo-Taken`, `X-Photo-Shape` (width and height, upright) and `X-Photo-Id` describe the photo. The JPEG says how to turn it, and a thumbnail may have black bands around: the shape tells how much to cut.
+The headers `X-Photo-Own` (the same as `photos/own`), `X-Photo-Name` (percent-encoded), `X-Photo-Taken`, `X-Photo-Shape` (width and height, upright) and `X-Photo-Id` describe the photo. The JPEG says how to turn it, and a thumbnail may have black bands around: the shape tells how much to cut.
 
-`404` = there are no others. `503` = the frame is using the card, or sending another photo: ask again in a while. Whoever presses the button comes first, so a copy may be interrupted.
+`404` = there are no others. `503` = something more urgent has interrupted it: ask again in a while. Whoever presses the button comes first, and then all the other requests.
 
 The whole photo is never sent: over WiFi the board manages about 100 KB a second, and 8 MB would take more than a minute.
 
@@ -85,7 +137,7 @@ The whole photo is never sent: over WiFi the board manages about 100 KB a second
   "picture": "fb9ddbed",
   "outdated": false,
   "prepared": false,
-  "photo": [{ "name": "Lake", "taken": "2026-05-01" }],
+  "photo": [{ "path": "2026/Lake.jpg", "name": "Lake", "taken": "2026-05-01" }],
   "memory": { "used": 204800, "total": 10354688 },
   "problems": [{ "id": "card_missing", "code": "SD-01" }],
   "settings": {}
@@ -105,6 +157,6 @@ The whole photo is never sent: over WiFi the board manages about 100 KB a second
 | `picture` | Changes together with the picture of `GET photo`. Missing if there is none |
 | `outdated` | That picture was made with other settings |
 | `prepared` | The current photo is a `.pfr1` file: colors and crop cannot change |
-| `photo` | The current photo, or the two of a pair. `taken` is missing if it is not known |
+| `photo` | The current photo, or the two of a pair. `taken` is missing if it is not known. `drawn` is `["date"]`, `["name"]` or both if they are already part of the picture |
 | `memory` | Internal memory, in bytes |
 | `settings` | All of them, as in [SETTINGS.md](SETTINGS.md) |

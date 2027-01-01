@@ -1,6 +1,7 @@
 // The small copies are opened with another decoder, and compared with what was written.
 #include "photoframe/exif.h"
 #include "photoframe/png.h"
+#include "photoframe/render.h"
 #include "photoframe/small.h"
 #include "test_util.h"
 #include <cmath>
@@ -155,7 +156,46 @@ static void test_thumbnail() {
   }
 }
 
+// A screen divided into four parts, seen from the wall, whatever the way the frame is turned.
+static void test_converted() {
+  const uint8_t corners[] = {kWhite, kRed, kBlue, kBlack};
+  for (const char *id : {"GDEP073E01", "GDEB0709E01", "GDEY075T7"})
+    for (uint8_t rotation = 0; rotation < 4; rotation++) {
+      const Panel &panel = *find_panel(id);
+      const bool color = panel.mode == ColorMode::SixColor;
+      const Size view = panel.viewer(rotation);
+      Frame frame;
+      CHECK(frame.create(panel) == Status::Ok);
+      for (int y = 0; y < view.h; y++)
+        for (int x = 0; x < view.w; x++) {
+          const Point p = to_native({x, y}, panel.native(), rotation);
+          const uint8_t ink = corners[(y * 2 / view.h) * 2 + x * 2 / view.w];
+          frame.set(p.x, p.y, color ? ink : (ink == kWhite ? kWhite : ((x ^ y) & 1 ? kWhite : kBlack)));
+        }
+      JpegWriter copy;
+      CHECK(shrink_frame(frame, rotation, panel, copy) == Status::Ok);
+      Sample small = open(copy.data(), copy.bytes());
+      const uint8_t turn = read_exif(copy.data(), copy.bytes()).orientation;
+      const Size upright = upright_size(small.size, turn);
+      CHECK(std::min(small.size.w, small.size.h) >= 160 && std::min(small.size.w, small.size.h) < 200 && (upright.w > upright.h) == (view.w > view.h));
+      // The middle of each part, turned as EXIF says.
+      for (int i = 0; i < 4; i++) {
+        const int x = upright.w * (1 + 2 * (i % 2)) / 4, y = upright.h * (1 + 2 * (i / 2)) / 4;
+        const Point at = turn == 1 ? Point{x, y} : turn == 3 ? Point{small.size.w - 1 - x, small.size.h - 1 - y}
+                         : turn == 6 ? Point{y, small.size.h - 1 - x} : Point{small.size.w - 1 - y, x};
+        const uint8_t *p = small.row(at.y) + at.x * 3;
+        const int expected[4][3] = {{247, 247, 247}, {198, 44, 37}, {78, 116, 210}, {64, 41, 68}};
+        for (int k = 0; k < 3; k++) {
+          const int wanted = color ? expected[i][k] : (i ? 181 : 247);
+          CHECK_MSG(std::abs(p[k] - wanted) < (color ? 14 : 18), // dots of two by two do not divide by three
+                    "%s, rotation %d, part %d, %d: %d", id, rotation, i, k, p[k]);
+        }
+      }
+    }
+}
+
 int main() {
+  test_converted();
   test_writer();
   test_size();
   test_copy();

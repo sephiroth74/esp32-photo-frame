@@ -18,6 +18,12 @@ static const char kUsage[] = R"(Usage: photoframe COMMAND [options]
   validate   Checks .pfr1 files (version 1 too)
              FILE...
 
+  upgrade    Updates .pfr1 files made by older versions, in place: same image, half the space,
+             with name, date and thumbnail. Files already up to date do not change
+             FILE|FOLDER...  --write no   only says what it would do
+             --drawn look|date|none       is the date already written on the photos? By default it
+                                          looks for the one that the old app wrote
+
   preview    PNG of a .pfr1 file
              FILE  --output FILE.png
 
@@ -45,7 +51,7 @@ int main(int argc, char **argv) {
     }
   }
   const std::pair<const char *, int (*)(const Args &)> commands[] = {
-      {"convert", command_convert}, {"validate", command_validate}, {"preview", command_preview}, {"screens", command_screens}};
+      {"convert", command_convert}, {"validate", command_validate}, {"preview", command_preview}, {"upgrade", command_upgrade}, {"screens", command_screens}};
   for (const auto &[name, run] : commands)
     if (command == name)
       return run(args);

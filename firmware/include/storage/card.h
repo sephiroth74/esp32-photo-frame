@@ -25,7 +25,9 @@ struct Info {
   bool sdmmc;
   int khz;
   uint32_t megabytes;
+  const char *type, *format; // "SDHC", "FAT32"
 };
-Info info(); // only when ready
+Info info();       // only when ready
+uint64_t room();   // bytes still free, the same. On some cards it takes a few seconds
 
 } // namespace card

@@ -59,6 +59,7 @@ const char *to_string(Status status) {
   case Status::UnsupportedPhoto: return "unsupported kind of photo";
   case Status::PhotoTooLarge: return "photo too large";
   case Status::ReadFailed: return "the file cannot be read";
+  case Status::WriteFailed: return "the file cannot be written";
   }
   return "?";
 }

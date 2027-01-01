@@ -35,8 +35,11 @@ static const Panel &panel = *find_panel(PF_PANEL);
 static Settings settings;
 static Flow flow;
 static Frame frame;
-static PhotoPosition position; // of the photo on the display
+static PhotoPosition position; // of the last photo that came in its turn
+static PhotoPaths shown;       // on the display: another one, if people chose it
 static PhotoLabels labels;     // the same: date and name
+static char choice[PhotoPosition::kMostPath] = ""; // the photo that people have just chosen, until it is shown
+static bool choosing = false;  // it is being prepared, while the display shows something else
 static SavedState saved;       // as it is in the internal memory
 static bool usb = false;
 static Charge charge;
@@ -78,7 +81,7 @@ static void *allocate_large(size_t bytes) {
 
 // Written before working too: if the power goes out halfway, the next start knows.
 static void remember() {
-  SavedState state = {flow.state(), position, labels, {}, code_address, flow.busy()};
+  SavedState state = {flow.state(), position, shown, labels, {}, code_address, flow.busy()};
   strlcpy(state.code, code, sizeof(state.code));
   if (state == saved)
     return;
@@ -88,10 +91,20 @@ static void remember() {
     Serial.println("the state was NOT saved");
 }
 
-static void keep(const PhotoPosition &reached, const PhotoLabels &texts) {
+// What open_photo() found.
+struct Opened {
+  PhotoPosition position;
+  PhotoPaths paths;
+  PhotoLabels labels;
+  bool chosen = false; // it was not its turn: the next one does not change
+};
+
+static void keep(const Opened &photo) {
   const uint32_t from = millis();
-  position = reached;
-  labels = texts;
+  if (!photo.chosen)
+    position = photo.position;
+  shown = photo.paths;
+  labels = photo.labels;
   skip = false;
   const bool ok = internal::save_photo(frame, render_options(settings, panel).rotation, look_of(settings, panel));
   picture_known = false;
@@ -163,6 +176,7 @@ static void use_settings(const Settings &chosen) {
 
 static void tell_phone();
 static void look_at_card();
+static void change_behind(bool next);
 
 static void arrive_home() {
   at_home = true;
@@ -284,10 +298,32 @@ static void answer_phone() {
       flow.setup_done(false, now());
       break;
     case web::Request::Redraw: flow.photo_chosen(now()); break;
+    case web::Request::Show:
+      web::chosen_photo(choice);
+      flow.state().shown == Screen::Connect ? change_behind(false) : flow.photo_chosen(now());
+      break;
+    case web::Request::Next: flow.state().shown == Screen::Connect ? change_behind(true) : receive(Gesture::Short); break;
+    case web::Request::Added:
+      card_photos = -1;
+      flow.photos_added(now());
+      break;
+    case web::Request::Changed:
+      card_photos = -1;
+      picture_known = false;
+      break;
     case web::Request::Done: flow.close_requested(now()); break;
     default: break;
     }
   }
+}
+
+// To load it again.
+static PhotoPosition on_display() {
+  PhotoPosition at;
+  at.round = position.round;
+  strlcpy(at.path, shown.first, sizeof(at.path));
+  at.partner = *shown.second ? Library::fingerprint(shown.second) : 0;
+  return at;
 }
 
 static int home_bars() { // as in the status bar
@@ -306,7 +342,7 @@ static void tell_phone() {
   WebStatus status;
   status.mode = flow.state().configured ? WebStatus::Mode::Ready : WebStatus::Mode::Setup;
   status.shown = flow.state().shown;
-  status.refreshing = flow.busy();
+  status.refreshing = flow.busy() || choosing;
   status.names = radio::names();
   status.version = kVersion;
   status.panel = &panel;
@@ -315,6 +351,7 @@ static void tell_phone() {
   status.next_change = usb && left != kNever ? board_clock::minute_of_day(left) : -1;
   status.has_battery = HAS_BATTERY;
   status.battery = charge.percent;
+  status.millivolts = charge.millivolts;
   status.usb = usb;
   status.clock = board_clock::known();
   JoinRequest home;
@@ -327,14 +364,15 @@ static void tell_phone() {
     picture = internal::photo_tag(look);
   status.picture = picture;
   status.look = look;
-  status.prepared = Library::prepared(position.path);
+  status.prepared = Library::prepared(shown.first);
+  status.paths = shown;
   status.labels = labels;
   status.card = card_in;
   status.photos = card_photos;
   status.memory_used = used;
   status.memory_total = total;
   status.problem = trouble;
-  web::publish(status, settings, position);
+  web::publish(status, settings, on_display());
 }
 
 // What goes on also while the display refreshes.
@@ -458,9 +496,12 @@ static Status convert(Reader &file, const Panel &panel, const RenderOptions &opt
   return render_photo(file, panel, options, frame);
 }
 
-// Loads a photo from the card into the frame, and moves reached there. If it returns false, problem says why, or None when there
-// are no photos.
-static bool open_photo(bool next, PhotoPosition &reached, PhotoLabels &texts, Problem &problem) {
+// Loads a photo from the card into the frame: the one after photo.position, that one or, if it cannot be opened, the next one.
+// Only: nothing else. If it returns false, problem says why, or None when there are no photos.
+enum class Which : uint8_t { Next, Same, Only };
+static bool open_photo(Which which, Opened &photo, Problem &problem) {
+  PhotoPosition &reached = photo.position;
+  bool next = which == Which::Next;
   constexpr int kMostFaults = 3;
   Library library(library_config(settings, panel, card::kFolder, kConvertsPhotos ? test::convert(convert) : nullptr, kPhotoLimits));
   attempt.position = reached;
@@ -475,8 +516,10 @@ static bool open_photo(bool next, PhotoPosition &reached, PhotoLabels &texts, Pr
     }
     attempt.mark = kAttempt;
     Library::Result result = Library::Result::Shown;
-    if (next || library.load(attempt.position, frame) != Status::Ok)
+    if (next || (library.load(attempt.position, frame) != Status::Ok && which != Which::Only))
       result = library.next(attempt.position, frame), card_photos = result == Library::Result::Failed ? -1 : int(library.photos());
+    else if (library.outcome().status != Status::Ok)
+      result = Library::Result::NoneReadable;
     attempt.mark = 0;
     card::stop();
     const Library::Outcome &outcome = library.outcome();
@@ -488,13 +531,15 @@ static bool open_photo(bool next, PhotoPosition &reached, PhotoLabels &texts, Pr
                   unsigned(millis() - from));
     if (result != Library::Result::Failed) {
       reached = attempt.position;
-      texts = outcome.labels;
+      strlcpy(photo.paths.first, attempt.position.path, sizeof(photo.paths.first));
+      strlcpy(photo.paths.second, outcome.partner, sizeof(photo.paths.second));
+      photo.labels = outcome.labels;
       problem = result == Library::Result::NoneReadable ? Problem::PhotosUnreadable : Problem::None;
       return result == Library::Result::Shown;
     }
     // Sometimes a good card stops answering, and a restart is enough. The same photo is tried once more, then the one after
     // it: that part of the card may be faulty.
-    next = faults > 0 || (next && attempt.position == reached);
+    next = which != Which::Only && (faults > 0 || (next && attempt.position == reached));
   }
   problem = Problem::CardUnreadable;
   return false;
@@ -506,10 +551,46 @@ static void prepare_next() {
   if (!kConvertsPhotos || card_full || (level != BatteryLevel::Ok && !usb))
     return;
   Serial.println("preparing the next one");
-  PhotoPosition next = position;
-  PhotoLabels texts;
+  static Opened next; // too large for the stack
   Problem problem;
-  open_photo(true, next, texts, problem); // if it fails, people will know when it is its turn
+  next.position = position;
+  open_photo(Which::Next, next, problem); // if it fails, people will know when it is its turn
+}
+
+// Loads into the frame the next photo, the one that people chose, or again the one on the display.
+static bool pick_photo(bool next, Opened &photo) {
+  const bool chose = *choice;
+  photo.chosen = chose || (!next && !skip && strcmp(shown.first, position.path));
+  if (photo.chosen) {
+    photo.position = on_display();
+    if (chose) {
+      strlcpy(photo.position.path, choice, sizeof(photo.position.path));
+      photo.position.partner = 0;
+      choice[0] = 0;
+    }
+    if (open_photo(Which::Only, photo, trouble))
+      return true;
+    photo.chosen = false; // it was deleted, or it cannot be opened
+  }
+  photo.position = position;
+  const bool found = open_photo(next || skip || *shown.first == 0 || strcmp(shown.first, position.path) ? Which::Next : Which::Same, photo, trouble);
+  if (!found && trouble == Problem::PhotosUnreadable)
+    position = photo.position; // the next time it goes on from there
+  return found;
+}
+
+static Opened opened; // the last one picked
+
+// The display shows how to connect: the phone sees the other photo, and the display will show it later.
+static void change_behind(bool next) {
+  choosing = true;
+  tell_phone();
+  if (pick_photo(next, opened)) {
+    flow.source_ok();
+    keep(opened);
+  }
+  choosing = false;
+  tell_phone();
 }
 
 // What people want to see over the photo.
@@ -528,14 +609,9 @@ static PhotoOverlay photo_overlay(const PhotoLabels &texts) {
 }
 
 static void show_photo(bool next) {
-  const bool from_card = next || !internal::read_photo(panel, look_of(settings, panel), frame);
-  PhotoPosition reached = position;
-  PhotoLabels texts = labels;
+  const bool from_card = next || *choice || !internal::read_photo(panel, look_of(settings, panel), frame);
   if (from_card) {
-    const bool found = open_photo(next || skip, reached, texts, trouble);
-    if (!found) {
-      if (trouble == Problem::PhotosUnreadable)
-        position = reached; // the next time it goes on from there
+    if (!pick_photo(next, opened)) {
       Serial.printf("no photo: %s\n", trouble == Problem::None ? "the folder is empty" : problem_code(trouble));
       flow.photo_failed(trouble, now());
       return;
@@ -544,7 +620,7 @@ static void show_photo(bool next) {
   }
   // Texts and icons are drawn on a second frame: the copy must be clean, and saving it takes three seconds. They are spent
   // during the refresh.
-  const PhotoOverlay overlay = photo_overlay(texts);
+  const PhotoOverlay overlay = photo_overlay(from_card ? opened.labels : labels);
   bool started;
   {
     Frame drawn;
@@ -560,7 +636,7 @@ static void show_photo(bool next) {
   forget_code();
   start_clock_correction();
   if (from_card) {
-    keep(reached, texts);
+    keep(opened);
     prepare_next();
   }
   finish_refresh();
@@ -672,6 +748,7 @@ void setup() {
   if (load_state(internal::kState, state))
     saved = state;
   position = state.position;
+  shown = state.shown;
   labels = state.labels;
   strlcpy(code, state.code, sizeof(code)); // it may still be on the display
   code_address = state.address;

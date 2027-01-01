@@ -11,7 +11,7 @@ add_compile_options(-Wall -Wextra)
 add_subdirectory(../core core)
 
 find_package(Threads REQUIRED)
-add_executable(photoframe src/main.cpp src/convert.cpp src/screens.cpp src/png.cpp)
+add_executable(photoframe src/main.cpp src/convert.cpp src/files.cpp src/upgrade.cpp src/screens.cpp src/png.cpp)
 target_include_directories(photoframe PRIVATE include)
 target_include_directories(photoframe SYSTEM PRIVATE third_party/stb)
 target_link_libraries(photoframe PRIVATE photoframe_core Threads::Threads)

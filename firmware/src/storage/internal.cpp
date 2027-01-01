@@ -56,6 +56,22 @@ uint32_t photo_tag(uint32_t &look) {
   return tag ? tag : 1;
 }
 
+void forget_look() {
+  std::lock_guard lock(photo);
+  uint8_t start[kPfrV2HeaderSize];
+  PfrHeader header;
+  FILE *file = fopen(kPhoto, "r+b");
+  if (!file)
+    return;
+  if (fread(start, 1, sizeof(start), file) == sizeof(start) && pfr_read_header(start, sizeof(start), header) == Status::Ok) {
+    header.origin = 0;
+    pfr_write_header(header, start);
+    rewind(file);
+    fwrite(start, 1, sizeof(start), file);
+  }
+  fclose(file);
+}
+
 bool erase() { return LittleFS.format(); }
 
 } // namespace internal

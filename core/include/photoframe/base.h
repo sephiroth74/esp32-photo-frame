@@ -21,6 +21,7 @@ enum class Status : uint8_t {
   UnsupportedPhoto, // a kind of file that this frame does not read
   PhotoTooLarge,    // beyond the limits of the board
   ReadFailed,       // the file is missing, or the card does not respond
+  WriteFailed,      // the card is full, write-protected, or does not respond
 };
 
 const char *to_string(Status status);

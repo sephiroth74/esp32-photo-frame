@@ -16,6 +16,7 @@ static constexpr int kMostDepth = 8;             // folders inside folders
 // Raise it when more photos can be opened: those skipped until then are tried again.
 static constexpr uint8_t kReadingVersion = 2;
 static constexpr size_t kMostFullPath = PhotoPosition::kMostPath + 64;
+static constexpr char kNewPhotos[] = "Photo Frame"; // the folder of those that arrive from a phone
 
 // ---- Names ----
 
@@ -173,14 +174,16 @@ bool Library::scan_folder(const PhotoPosition &after, char *path, int depth) {
     if (*name == '.' || !append(path, PhotoPosition::kMostPath, name)) // hidden, like the copies and the files left by macOS
       continue;
     int type = entry->d_type;
-    if (type == DT_UNKNOWN) {
-      struct stat info;
-      if (full_path(path, full) && stat(full, &info) == 0)
-        type = S_ISDIR(info.st_mode) ? DT_DIR : DT_REG;
-    }
+    struct stat info = {};
+    const bool known = (type == DT_UNKNOWN || (listing_ && type != DT_DIR)) && full_path(path, full) && stat(full, &info) == 0;
+    if (type == DT_UNKNOWN && known)
+      type = S_ISDIR(info.st_mode) ? DT_DIR : DT_REG;
     if (type == DT_DIR) {
       if (depth < kMostDepth)
         ok = scan_folder(after, path, depth + 1);
+    } else if (listing_) {
+      if (known && (is_pfr(name) || is_photo(name) || is_other_picture(name)))
+        photos_++, list_one(path, full, size_t(info.st_size), int64_t(info.st_mtime));
     } else if (is_pfr(name) || is_photo(name)) {
       photos_++;
       if (is_pfr(name) ? !only_originals_ : config_.convert != nullptr)
@@ -287,7 +290,7 @@ Library::Result Library::next(PhotoPosition &position, Frame &frame) {
 
 Status Library::load(PhotoPosition &position, Frame &frame) {
   found_count_ = 0;
-  if (config_.pairs && *position.path && found_.resize(kWindow))
+  if (*position.path && way_for(hash_path(position.path)).pairs && found_.resize(kWindow))
     scan(position);
   const int partner = position.partner ? find(position.partner, 0) : -1;
   return open(position, partner >= 0 ? Others{partner, partner + 1} : Others{0, found_count_}, frame);
@@ -326,16 +329,15 @@ bool Library::is_example(const char *path, bool only_turned, PhotoLabel &label) 
   PhotoInfo info;
   Status failure;
   if (!full_path(path, full) || file.open(full) != Status::Ok || !read_info(file, info) || too_large(file, info) ||
-      known_failure(hash_path(path), origin_of(file), failure) || (only_turned && !turned(info)))
+      known_failure(hash_path(path), origin_of(file, way_for(hash_path(path)).options), failure) || (only_turned && !turned(info)))
     return false;
   label = label_for(path, info.taken);
   return true;
 }
 
 // Changes when the photo, the panel or the way to convert it change. 0 is for photos of unknown origin.
-uint32_t Library::origin_of(const FileReader &file) const {
+uint32_t Library::origin_of(const FileReader &file, const RenderOptions &o) const {
   const Panel &panel = *config_.panel;
-  const RenderOptions &o = config_.options;
   const Palette &palette = o.palette ? *o.palette : *panel.ideal;
   uint32_t crc = crc32(reinterpret_cast<const uint8_t *>(panel.id), std::strlen(panel.id));
   crc = crc32(reinterpret_cast<const uint8_t *>(palette.colors), sizeof(InkColor) * palette.count, crc);
@@ -345,6 +347,18 @@ uint32_t Library::origin_of(const FileReader &file) const {
   const float values[] = {o.strength, o.brightness, o.contrast, o.saturation, o.focus.x, o.focus.y, o.focus.w, o.focus.h};
   crc = crc32(reinterpret_cast<const uint8_t *>(values), sizeof(values), crc);
   return crc ? crc : 1;
+}
+
+// A .pfr1 file may say which photos it was made from. Otherwise there is only its own name.
+PhotoLabels labels_of(const PfrHeader &header, const PfrDetails &details, const char *path) {
+  PhotoLabels labels = {label_for(path, {}), {}};
+  for (int i = 0; i < details.count; i++) {
+    PhotoLabel &label = i ? labels.second : labels.first;
+    label = label_for(*details.photos[i].file ? details.photos[i].file : path, details.photos[i].taken);
+    label.drawn = header.drawn;
+  }
+  labels.first.drawn = header.drawn;
+  return labels;
 }
 
 // Opens the photo at position. If it makes a pair, the partner is written there.
@@ -367,23 +381,28 @@ Status Library::open(PhotoPosition &position, Others others, Frame &frame) {
     return status = Status::PhotoTooLarge;
   }
   const uint64_t name = hash_path(path);
-  const uint32_t origin = origin_of(file);
+  const Way way = way_for(name);
+  const uint32_t origin = origin_of(file, way.options);
   if (known_failure(name, origin, status)) {
     outcome_.known = true;
     return status;
   }
   if (is_pfr(path)) {
-    status = pfr_load(file, *config_.panel, 0, frame);
+    PfrHeader header;
+    PfrDetails details;
+    if (pfr_read_info(file, header, details) == Status::Ok)
+      outcome_.labels = labels_of(header, details, path);
+    status = file.seek(0) ? pfr_load(file, *config_.panel, 0, frame) : Status::ReadFailed;
   } else if (!config_.convert) {
     return status = Status::UnsupportedPhoto;
-  } else if (!(config_.pairs && readable && turned(info) && open_pair(file, name, origin, others, frame, position.partner, status))) {
+  } else if (!(way.pairs && readable && turned(info) && open_pair(file, name, origin, way.options, others, frame, position.partner, status))) {
     if (read_copy(name, origin, frame)) {
       outcome_.known = true;
       return status = Status::Ok;
     }
     status = file.seek(0) ? frame.create(*config_.panel) : Status::ReadFailed;
     if (status == Status::Ok)
-      status = config_.convert(file, *config_.panel, config_.options, frame);
+      status = config_.convert(file, *config_.panel, way.options, frame);
     outcome_.converted = status == Status::Ok;
     if (status == Status::Ok && config_.keep_copies)
       outcome_.saved = save(name, origin, frame);
@@ -396,14 +415,13 @@ Status Library::open(PhotoPosition &position, Others others, Frame &frame) {
 
 // Looks for the other photo and draws both. The copy has the name of the first one, and is good only for these two together.
 // false if there is no other photo: the first one is shown alone. Otherwise status tells how the first one went.
-bool Library::open_pair(FileReader &file, uint64_t name, uint32_t origin, Others others, Frame &frame, uint64_t &partner,
+bool Library::open_pair(FileReader &file, uint64_t name, uint32_t origin, const RenderOptions &options, Others others, Frame &frame, uint64_t &partner,
                         Status &status) {
   constexpr int kMostFailures = 3;
   const Panel &panel = *config_.panel;
   const Size viewer = panel.viewer(config_.options.rotation);
-  RenderOptions halves[2] = {config_.options, config_.options};
-  for (int i = 0; i < 2; i++)
-    halves[i].dest = pair_slot(viewer, i, pair_gap(panel));
+  RenderOptions halves[2] = {options, options};
+  halves[0].dest = pair_slot(viewer, 0, pair_gap(panel));
   char full[kMostFullPath];
   FileReader other;
   int failures = 0;
@@ -412,7 +430,12 @@ bool Library::open_pair(FileReader &file, uint64_t name, uint32_t origin, Others
     if (!is_photo(path) || !full_path(path, full) || other.open(full) != Status::Ok)
       continue;
     const uint64_t other_name = hash_path(path);
-    const uint32_t other_origin = origin_of(other);
+    const Way way = way_for(other_name);
+    if (!way.pairs)
+      continue;
+    const uint32_t other_origin = origin_of(other, way.options);
+    halves[1] = way.options;
+    halves[1].dest = pair_slot(viewer, 1, pair_gap(panel));
     Status other_status;
     PhotoInfo info;
     if (known_failure(other_name, other_origin, other_status) || !read_info(other, info) || !turned(info) ||
@@ -423,6 +446,7 @@ bool Library::open_pair(FileReader &file, uint64_t name, uint32_t origin, Others
     if (read_copy(name, both, frame)) {
       outcome_.known = outcome_.pair = true;
       outcome_.labels.second = label_for(path, info.taken);
+      std::strcpy(outcome_.partner, path);
       partner = other_name;
       status = Status::Ok;
       return true;
@@ -437,6 +461,7 @@ bool Library::open_pair(FileReader &file, uint64_t name, uint32_t origin, Others
         outcome_.converted = outcome_.pair = true;
         outcome_.saved = config_.keep_copies && save(name, both, frame);
         outcome_.labels.second = label_for(path, info.taken);
+        std::strcpy(outcome_.partner, path);
         partner = other_name;
         return true;
       }
@@ -450,7 +475,7 @@ bool Library::open_pair(FileReader &file, uint64_t name, uint32_t origin, Others
   return false;
 }
 
-bool Library::too_large(const FileReader &file, const PhotoInfo &info) const {
+bool Library::too_large(const Reader &file, const PhotoInfo &info) const {
   return file.size() > config_.limits.bytes || int64_t(info.stored.w) * info.stored.h > config_.limits.pixels;
 }
 
@@ -609,11 +634,203 @@ void Library::delete_unused(unsigned group) const {
     return;
   for (size_t i = 0; i < copy_count_; i++)
     if (!copies_[i].used)
-      for (const char *extension : {".pfr1", ".bad", ".tmp"}) {
-        char path[kMostFullPath];
-        if (copy_path(copies_[i].name, extension, path))
-          ::unlink(path);
-      }
+      forget(copies_[i].name);
+}
+
+void Library::forget(uint64_t name) const {
+  for (const char *extension : {".pfr1", ".bad", ".own", ".tmp"}) {
+    char path[kMostFullPath];
+    if (copy_path(name, extension, path))
+      ::unlink(path);
+  }
+}
+
+// ---- What people adjusted for one photo ----
+
+// Version, fit, three numbers as they are in memory.
+static constexpr uint8_t kOwnVersion = 1;
+static constexpr size_t kOwnBytes = 2 + 3 * sizeof(float);
+
+PhotoOwn Library::read_own(uint64_t name) const {
+  char full[kMostFullPath];
+  FileReader file;
+  uint8_t data[kOwnBytes];
+  if (!copy_path(name, ".own", full) || file.open(full) != Status::Ok || file.read(data, sizeof(data)) != sizeof(data) ||
+      data[0] != kOwnVersion || data[1] > uint8_t(PhotoOwn::Fit::Whole))
+    return {};
+  float values[3];
+  std::memcpy(values, data + 2, sizeof(values));
+  for (float &value : values)
+    if (!(value >= 0 && value <= 10))
+      value = PhotoOwn::kSame;
+  return {values[0], values[1], values[2], PhotoOwn::Fit(data[1])};
+}
+
+PhotoOwn Library::own(const char *path) const { return read_own(hash_path(path)); }
+
+bool Library::set_own(const char *path, const PhotoOwn &own) const {
+  const uint64_t name = hash_path(path);
+  char temporary[kMostFullPath], full[kMostFullPath];
+  if (!valid(path) || !copy_path(name, ".tmp", temporary) || !copy_path(name, ".own", full))
+    return false;
+  if (own == PhotoOwn{})
+    return ::unlink(full) == 0 || errno == ENOENT;
+  uint8_t data[kOwnBytes] = {kOwnVersion, uint8_t(own.fit)};
+  const float values[] = {own.brightness, own.contrast, own.saturation};
+  std::memcpy(data + 2, values, sizeof(values));
+  const FilePart part = {data, sizeof(data)};
+  return write_file(temporary, full, &part, 1) || (make_folders(name) && write_file(temporary, full, &part, 1));
+}
+
+Library::Way Library::way_for(uint64_t name) const {
+  using Fit = PhotoOwn::Fit;
+  Way way = {config_.options, config_.pairs};
+  const PhotoOwn own = read_own(name);
+  if (own.brightness >= 0)
+    way.options.brightness = own.brightness;
+  if (own.contrast >= 0)
+    way.options.contrast = own.contrast;
+  if (own.saturation >= 0)
+    way.options.saturation = own.saturation;
+  if (own.fit != Fit::Same) {
+    way.pairs = own.fit == Fit::Pairs;
+    way.options.whole_if_turned = own.fit != Fit::Crop;
+  }
+  return way;
+}
+
+// ---- The list ----
+
+bool Library::valid(const char *path) {
+  if (!is_photo(path) && !is_pfr(path) && !is_other_picture(path))
+    return false;
+  for (const char *c = path; *c; c++)
+    if (uint8_t(*c) < 0x20 || *c == '\\' || ((c == path || c[-1] == '/') && (*c == '.' || *c == '/')))
+      return false; // hidden, above, or without a name
+  return std::strlen(path) < PhotoPosition::kMostPath;
+}
+
+// The photos that could not be opened, in all the groups.
+void Library::list_failures() {
+  constexpr size_t kMostFailures = 1024;
+  failure_count_ = 0;
+  if (!failures_.resize(kMostFailures))
+    return;
+  for (unsigned group = 0; group < 16; group++) {
+    char inside[32], folder[kMostFullPath];
+    std::snprintf(inside, sizeof(inside), "%s/%x", kCopies, group);
+    if (full_path(inside, folder))
+      for_each_copy(folder, [&](const char *path, uint64_t name) {
+        if (ends_with(path, ".bad") && failure_count_ < kMostFailures)
+          failures_[failure_count_++] = name;
+      });
+  }
+}
+
+void Library::list_one(const char *path, const char *full, size_t bytes, int64_t changed) const {
+  ListedPhoto photo = {path, bytes, changed, Status::Ok};
+  if (is_other_picture(path)) {
+    photo.status = Status::UnsupportedPhoto;
+  } else if (is_photo(path) && !config_.convert) {
+    photo.status = Status::UnsupportedPhoto;
+  } else if (is_photo(path) && bytes > config_.limits.bytes) {
+    photo.status = Status::PhotoTooLarge;
+  } else if (const uint64_t name = hash_path(path); failure_count_ > 0) {
+    FileReader file;
+    for (size_t i = 0; i < failure_count_; i++)
+      if (failures_[i] == name && file.open(full) == Status::Ok)
+        known_failure(name, origin_of(file, way_for(name).options), photo.status);
+  }
+  listing_(listing_to_, photo);
+}
+
+bool Library::list(void *to, void (*use)(void *to, const ListedPhoto &photo)) {
+  list_failures();
+  listing_ = use;
+  listing_to_ = to;
+  const bool ok = scan({});
+  listing_ = nullptr;
+  return ok;
+}
+
+// ---- New and deleted photos ----
+
+bool Library::erase(const char *path) const {
+  char full[kMostFullPath];
+  if (!valid(path) || !full_path(path, full) || (::unlink(full) != 0 && errno != ENOENT))
+    return false;
+  forget(hash_path(path));
+  return true;
+}
+
+// Without the extension, and without what a card does not accept in a name.
+static void tidy_name(const char *name, char (&out)[104]) {
+  const char *slash = std::strrchr(name, '/'), *from = slash ? slash + 1 : name, *dot = std::strrchr(from, '.');
+  while (*from == '.' || *from == ' ')
+    from++;
+  size_t length = dot && dot > from ? size_t(dot - from) : std::strlen(from);
+  if (length >= sizeof(out))
+    for (length = sizeof(out) - 1; (from[length] & 0xC0) == 0x80;) // not in the middle of a letter
+      length--;
+  while (length > 0 && (from[length - 1] == '.' || from[length - 1] == ' '))
+    length--;
+  for (size_t i = 0; i < length; i++)
+    out[i] = uint8_t(from[i]) < 0x20 || std::strchr("\\:*?\"<>|", from[i]) ? '-' : from[i];
+  out[length] = 0;
+  if (!length)
+    std::strcpy(out, "photo");
+}
+
+Status Library::add(const char *name, const uint8_t *data, size_t bytes, char (&path)[PhotoPosition::kMostPath]) const {
+  MemoryReader file(data, bytes);
+  PhotoInfo info;
+  PfrHeader header;
+  const char *extension = ".jpg";
+  if (pfr_read_header(data, bytes, header) == Status::Ok) {
+    extension = ".pfr1";
+    if (!header.fits(*config_.panel))
+      return Status::WrongPanel;
+    if (bytes < header.file_size())
+      return Status::Truncated;
+  } else if (!config_.convert) {
+    return Status::UnsupportedPhoto;
+  } else if (!read_info(file, info)) {
+    return Status::BadPhoto;
+  } else if (too_large(file, info)) {
+    return Status::PhotoTooLarge;
+  } else if (data[0] == 0x89) {
+    extension = ".png";
+  }
+
+  char tidy[104], full[kMostFullPath], temporary[kMostFullPath];
+  tidy_name(name, tidy);
+  const char *folder = *config_.inside ? config_.inside : kNewPhotos;
+  for (int n = 1;; n++) {
+    char last[128];
+    std::snprintf(last, sizeof(last), n > 1 ? "%s %d%s" : "%s%.0d%s", tidy, n > 1 ? n : 0, extension);
+    *path = 0;
+    if (n > 999 || !append(path, sizeof(path), folder) || !append(path, sizeof(path), last) || !full_path(path, full))
+      return Status::WriteFailed;
+    struct stat there;
+    if (stat(full, &there) != 0)
+      break;
+    if (size_t(there.st_size) == bytes)
+      return Status::Ok;
+  }
+  char inside[64];
+  std::snprintf(inside, sizeof(inside), "%s/new.tmp", kCopies);
+  const FilePart part = {data, bytes};
+  if (!full_path(inside, temporary))
+    return Status::WriteFailed;
+  if (write_file(temporary, full, &part, 1))
+    return Status::Ok;
+  // The first time the folders are missing.
+  char missing[kMostFullPath];
+  if (full_path(kCopies, missing))
+    mkdir(missing, 0777);
+  if (full_path(folder, missing))
+    mkdir(missing, 0777);
+  return write_file(temporary, full, &part, 1) ? Status::Ok : Status::WriteFailed;
 }
 
 } // namespace pf

@@ -15,13 +15,18 @@ enum class Request : uint8_t {
   SetupWithout, // or none is
   NewHome,      // the frame has already moved to another WiFi: home()
   Redraw, // the current photo, with the settings as they are now
+  Show,   // chosen_photo()
+  Next,
+  Added,   // there are new photos on the card
+  Changed, // some were deleted, or the one on the display was adjusted
   Done,
 };
 bool next(Request &request);
 pf::Settings settings();
 pf::JoinRequest home();
+void chosen_photo(char (&path)[pf::PhotoPosition::kMostPath]);
 
-// What the pages can know. To be repeated when something changes.
+// What the pages can know. To be repeated when something changes. position: of the photo on the display.
 void publish(const pf::WebStatus &status, const pf::Settings &settings, const pf::PhotoPosition &position);
 // Someone touched the page since the last time this was asked.
 bool touched();

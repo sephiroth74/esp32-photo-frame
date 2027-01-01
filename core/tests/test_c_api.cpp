@@ -41,7 +41,7 @@ int main() {
       const uint8_t *file = pf_image_encode(image, &size);
       Buffer<uint8_t> expected;
       CHECK(pfr_encode(frame, pfr_header_for(frame, 1), expected));
-      CHECK(file && size == expected.size() && std::memcmp(file, expected.data(), size) == 0);
+      CHECK(file && size > expected.size() && std::memcmp(file + 32, expected.data() + 32, expected.size() - 32) == 0); // then the thumbnail
 
       // The same file, opened by an image that was turned in another way.
       preview = pf_image_preview(image, &size);
@@ -62,6 +62,24 @@ int main() {
   const size_t before = memory_in_use();
   pf_free(pf_alloc(1000));
   CHECK(memory_in_use() == before);
+
+  // What was written on the photo, and the photo it was.
+  {
+    pf_image *image = pf_image_create("GDEP073E01", 0);
+    CHECK(pf_image_describe(image, "sea.jpg", 2025, 8, 14) == 0 && pf_image_describe(image, "sky.jpg", 0, 0, 0) == 0);
+    CHECK(pf_image_describe(image, "sun.jpg", 0, 0, 0) != 0);
+    pf_image_set_drawn(image, PF_DATE_DRAWN);
+    size_t size = 0;
+    const uint8_t *file = pf_image_encode(image, &size);
+    MemoryReader reader(file, size);
+    PfrHeader header;
+    PfrDetails details;
+    CHECK(pfr_read_info(reader, header, details) == Status::Ok && header.drawn == kDateDrawn && details.count == 2);
+    Buffer<uint8_t> small;
+    CHECK(pfr_read_thumbnail(reader, header, small) && small.size() > 500);
+    CHECK(!std::strcmp(details.photos[0].file, "sea.jpg") && (details.photos[0].taken == Date{2025, 8, 14, 0}));
+    pf_image_free(image);
+  }
 
   // Transparent = white.
   pf_image *image = pf_image_create("GDEP073E01", 0);

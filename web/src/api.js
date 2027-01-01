@@ -23,7 +23,7 @@ const api = {
   take(status) {
     const { battery, cable, ...rest } = status;
     if (this.state?.mode === "setup") delete rest.settings; // those being chosen are sent at the end
-    this.state ||= { pages: ["frame", "wifi", "info"], photos: [], looked: {}, shown: null, skipped: [], drive: { status: "off" } };
+    this.state ||= { pages: ["photos", "frame", "wifi", "info"], list: null, photos: [], looked: {}, shown: null, drive: { status: "off" } };
     Object.assign(this.state, { next_change: "", picture: "" }, rest, { battery: { measured: !!battery, percent: battery?.percent, cable } });
     this.state.display = status.display === "connect" || status.display === "no_photos" ? "connect" : "photo";
     return this.state;
@@ -41,7 +41,7 @@ const api = {
     if (!this.state.settings.frame.time_zone) await this.save({ frame: { time_zone: timeZone() } });
   },
 
-  plain() { return JSON.stringify({ ...this.state, photos: 0, shown: 0 }); }, // without the images
+  plain() { return JSON.stringify({ ...this.state, list: 0, photos: 0, shown: 0, details: 0 }); }, // without the images
   // Looks every few seconds if the frame is still there and if something changed.
   watch(changed) {
     let missed = 0;
@@ -74,8 +74,7 @@ const api = {
     for (;;) {
       const photo = await this.send("GET", `photos/example?turned=${+turned}&n=${n}&rough=${+rough}`, null, 120, async answer => {
         if (!answer.ok) return answer.status === 503 ? "busy" : null;
-        const [name, id, taken, shape] = ["Name", "Id", "Taken", "Shape"].map(key => answer.headers.get("X-Photo-" + key));
-        return { id, name: decodeURIComponent(name), taken, shape: shape.split("x"), rough, file: await answer.blob() };
+        return { ...await this.about(answer), adjust: JSON.parse(answer.headers.get("X-Photo-Own") || "{}"), rough };
       });
       if (photo === "busy") await this.wait(2000); // the frame is using the card
       else if (photo?.file.size === 0) rough = false; // it has no thumbnail
@@ -89,12 +88,108 @@ const api = {
       await this.wait(2000);
     }
   },
-  async refresh() {
+
+  // ---- The photos of the card ----
+
+  // S.list: where each photo is, how large and how new, and why it cannot be shown. The newest first.
+  async list() {
+    for (;;) {
+      const { status, list = [] } = await this.call("GET", "photos", null, 40);
+      if (status === 503) { await this.wait(2000); continue; } // the frame is using the card
+      if (status !== 200) { this.state.list = null; throw "missing"; } // the card was removed
+      // The name is the one that the frame would write. The old app added a code to those of its files.
+      const name = path => { const file = path.slice(path.lastIndexOf("/") + 1); return file.replace(/\.\w+$/, "").replace(/\.pfr1$/i.test(file) ? /_(?=\d*[a-f])[\da-f]{8}$/ : "", ""); };
+      const known = new Map((this.state.list || []).map(photo => [photo.path, photo])); // with their thumbnails
+      this.state.list = list.sort((a, b) => b.changed - a.changed || a.path.localeCompare(b.path))
+        .map(photo => known.get(photo.path)?.changed === photo.changed ? known.get(photo.path) : { ...photo, name: name(photo.path), prepared: /\.pfr1$/i.test(photo.path), adjust: {} });
+      return;
+    }
+  },
+  async about(answer) {
+    const [name, id, taken, shape, drawn] = ["Name", "Id", "Taken", "Shape", "Drawn"].map(key => answer.headers.get("X-Photo-" + key) || "");
+    return { id, name: decodeURIComponent(name), taken, shape: shape ? shape.split("x") : null, drawn: drawn.split(","), file: await answer.blob() };
+  },
+  // The browser keeps them, until the file changes. null if the photo cannot be opened.
+  async picture(kind, photo, still = () => true) {
+    while (still()) {
+      const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 60000);
+      try {
+        const answer = await fetch(`/api/v1/photos/${kind}?path=${encodeURIComponent(photo.path)}&v=${photo.changed}`, { signal: stop.signal, headers: { "X-Photo-Frame": "1" } });
+        if (answer.ok) return await this.about(answer);
+        if (answer.status !== 503) return null;
+      } finally { clearTimeout(timer); }
+      await this.wait(1500);
+    }
+    return null;
+  },
+  thumbnail(photo) { return this.picture("thumbnail", photo); },
+  // As it is for the preview: in small, or a whole .pfr1 file. still: whether someone is still looking at it.
+  view(photo, still) { return this.picture("view", photo, still); },
+  async own(photo) {
+    for (;;) {
+      const { status, ...own } = await this.call("GET", "photos/own?path=" + encodeURIComponent(photo.path), null, 20);
+      if (status !== 503) return own;
+      await this.wait(1500);
+    }
+  },
+  async adjust(photo) {
+    const values = Object.fromEntries(["brightness", "contrast", "saturation", "fit"].map(name => [name, photo.adjust[name] ?? null]));
+    return (await this.call("PATCH", "photos/own?path=" + encodeURIComponent(photo.path), values, 100)).status === 200;
+  },
+
+  // How many could not be deleted.
+  async erase(photos) {
+    let failed = 0;
+    for (let rest = photos.map(photo => photo.path); rest.length;) { // in groups: a request cannot be too long
+      const group = rest.slice(0, 40), { status, failed: some } = await this.call("POST", "photos/delete", { photos: group }, 60);
+      if (status === 503) { await this.wait(2000); continue; }
+      failed += status === 200 ? some : group.length;
+      rest = rest.slice(group.length);
+    }
+    if (failed) await this.list(); // which ones are still there
+    else this.state.list = this.state.list.filter(photo => !photos.includes(photo));
+    return failed;
+  },
+
+  // Empty if all went well, otherwise full or refused. An error if the frame does not answer, even trying again.
+  async upload(photo, progress) {
+    const once = () => new Promise((done, failed) => {
+      const request = new XMLHttpRequest(); // fetch does not say how much was sent
+      request.open("POST", "/api/v1/photos?name=" + encodeURIComponent(photo.file));
+      request.setRequestHeader("X-Photo-Frame", "1");
+      request.timeout = 300000;
+      request.upload.onprogress = e => progress(e.loaded / e.total);
+      request.onload = () => done(request);
+      request.onerror = request.ontimeout = failed;
+      request.send(photo.body);
+    });
     this.busy++;
     try {
-      await this.call("POST", "photo/redraw");
+      for (let tries = 0; ; tries++) {
+        const { status, responseText } = await once().catch(() => ({ status: 0 }));
+        if (status === 200) {
+          const { path } = JSON.parse(responseText), { list } = this.state;
+          const added = { path, name: photo.name, taken: photo.taken, bytes: photo.body.size, changed: Math.floor(Date.now() / 1000), prepared: !!photo.prepared, adjust: {}, thumb: { file: photo.small } };
+          this.state.list = [added, ...(list || []).filter(one => one.path !== path)];
+          return "";
+        }
+        if (status === 507) return "full";
+        if (status && status !== 503) return "refused";
+        if (tries === 4) throw "gone";
+        await this.wait(1500 * (tries + 1));
+      }
+    } finally { this.busy--; }
+  },
+
+  next() { return this.change("photo/next"); },
+  show(photo) { return this.change("photo/show", { path: photo.path }); },
+  refresh() { return this.change("photo/redraw"); },
+  async change(path, body) {
+    this.busy++;
+    try {
+      await this.call("POST", path, body);
       for (let missed = 0; missed < 3;) {
-        await this.wait(1500);
+        await this.wait(1000);
         try { this.take(await this.call("GET", "status", null, 5)); missed = 0; } catch { missed++; continue; }
         if (!this.state.refreshing) break;
       }
@@ -118,6 +213,13 @@ const api = {
     this.saves++;
     if (answer.settings) this.state.settings = answer.settings;
     return answer.status === 200;
+  },
+  async details() {
+    for (;;) {
+      const { status, ...details } = await this.call("GET", "details", null, 30);
+      if (status === 200) return details;
+      await this.wait(1500);
+    }
   },
   async done() { await this.call("POST", "done"); },
 

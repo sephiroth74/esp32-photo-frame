@@ -14,6 +14,8 @@ const Fake = (() => {
     memory: { used: 2.1e6, total: 9.9e6, room: 38 },
     drive: { status: "off", account: "", photos: Scenes.length - 3, checked: "2027-01-01T13:45" },
     folders: ["2024", "2025", "2026"], photos: Scenes, current: 1, problems: [], skipped: [],
+    get list() { return [...this.photos, ...this.skipped]; },
+    get photo() { return this.photos.length ? partsFor(currentPhoto()).map(part => part.photo) : []; }, // on the display
     settings: {
       photos: { source: "card", folder: "", order: "random", turned_other_way: "pairs" },
       change: { by_itself: true, every_minutes: 240, night_pause: true, night_from: "23:00", night_to: "07:00" },
@@ -22,7 +24,7 @@ const Fake = (() => {
       on_photo: { problem_icons: true, status_bar: false, status_bar_size: "normal", status_bar_position: "top", date: false, name: false, text_position: "bottom-left" },
     },
   };
-  const queued = (...items) => { state.queue = items.map(([id, progress]) => ({ photo: Scenes[id], progress, done: progress === 1 })); };
+  const queued = (...items) => { state.queue = items.map(([id, progress]) => ({ photo: { ...Scenes[id] }, progress, done: progress === 1 })); };
   const cable = () => { state.display = "photo"; state.battery.cable = true; };
   const internal = () => { state.settings.photos.source = "internal"; state.photos = Scenes.slice(0, 7); };
   const drive = () => { Object.assign(state.drive, { status: "on", account: "mario.rossi@example.com" }); };
@@ -36,7 +38,7 @@ const Fake = (() => {
     sending() { queued([4, 1], [6, .6], [9, 0]); internal(); },
     interrupted() { queued([4, 1], [6, null], [9, null]); internal(); },
     memory_full() { internal(); state.memory.room = 2; state.memory.used = 9.5e6; },
-    skipped() { state.skipped = [{ file: "IMG_4410.HEIC", why: "format" }, { file: "Panorama.jpg", why: "large", size: 48e6 }, { file: "DSC_0099.jpg", why: "damaged" }]; },
+    skipped() { state.skipped = [["IMG_4410.HEIC", "format"], ["2024/Panorama.jpg", "large", 48e6], ["2024/DSC_0099.jpg", "damaged"], ["2025/Lake.pfr1", "panel"]].map(([path, problem, bytes]) => ({ path, problem, bytes })); },
     no_card() { state.card.present = false; problem("card_missing", "SD-01"); },
     low_battery() { state.battery.percent = 12; },
     wifi_lost() { state.wifi.lost = true; problem("network", "NET-01"); },
@@ -61,17 +63,41 @@ const Fake = (() => {
     watch() {},
     async see() {},
     async done() {},
+    async details() {
+      await wait(700);
+      return {
+        board: "ProS3-D with the 7.3\" display", id: "a0:b1:c2:d3:e4:a7", chip: { model: "ESP32-S3", revision: "0.2", cores: 2, mhz: 240, celsius: 38 },
+        ram: { total: 327680, free: 151552, least: 98304 }, psram: { total: 8388608, free: 7340032 }, flash: 16777216,
+        software: { version: state.version, build: "439cd05 2027-01-01", system: "v5.5.1", language: "en", used: 1514031, room: 3145728 },
+        ...state.card.present && { card: { type: "SDHC", format: "FAT32", bus: "SDMMC", khz: 40000, total: state.card.total, free: state.card.total - state.card.used } },
+        ...!state.wifi.own && { wifi: { dbm: -61, channel: 6, address: "192.168.1.40" } },
+        millivolts: 4070, running: 7860, started: "button", woke: { by_itself: 12, by_button: 3 }, faults: 0,
+      };
+    },
     async setup(home, settings) { for (const [section, values] of Object.entries(settings)) Object.assign(state.settings[section], values); },
     async retry() { state.card.present = true; state.problems = []; },
     async reach() { return "ready"; },
     async without_home() { Object.assign(state.wifi, { own: true, lost: false }); },
-    async refresh() { await wait(6000); },
-    async erase(ids) { await wait(500); state.photos = state.photos.filter(photo => !ids.includes(photo.id)); },
+    async refresh() { await wait(state.display === "photo" ? 6000 : 800); },
+    async next() {
+      const { photo: shown, photos } = state, index = photos.indexOf(currentPhoto());
+      await this.show([...photos.slice(index + 1), ...photos].find(photo => !shown.includes(photo)) || shown[0]);
+    },
+    async show(photo) { state.current = photo.id; await this.refresh(); },
+    async adjust() { return true; },
+    async erase(photos) {
+      await wait(500);
+      for (const list of ["photos", "skipped"]) state[list] = state[list].filter(photo => !photos.includes(photo));
+      return 0;
+    },
+    async thumbnail({ source }) { return { file: await Files.encode(Files.shrink(source, 260), .9) }; },
     async upload(photo, progress) {
       for (let i = 1; i <= 12; i++) { await wait(90); progress(i / 12); }
-      photo.id = Math.max(0, ...Scenes.map(s => s.id), ...state.photos.map(s => s.id)) + 1;
+      if (Fake.gone) throw "gone";
+      Object.assign(photo, { id: Math.max(0, ...Scenes.map(s => s.id), ...state.photos.map(s => s.id)) + 1, path: "Photo Frame/" + photo.file, pixels: null });
       state.photos = [photo, ...state.photos];
       state.memory.room--;
+      return "";
     },
     async scan() { await wait(1400); return this.networks; },
     // "Studio" is too far away and the password "wrong password" is wrong: to try the errors.

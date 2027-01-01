@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 """End-to-end test of the command line tool, with photos generated on the fly. Usage: test_cli.py PROGRAM"""
+import os
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
+import zlib
 from pathlib import Path
 
-from PIL import Image
+from PIL import Image, ImageOps
 
 PROGRAM = sys.argv[1]
 DATA = Path(__file__).resolve().parents[2] / "core/tests/data"
@@ -52,7 +55,71 @@ def is_quadrants(image, top=0.0, bottom=1.0):
                for color, x, y in ((RED, .2, .2), (GREEN, .8, .2), (BLUE, .2, .8), (YELLOW, .8, .8)))
 
 
+def version_1(image):
+    """The file that the old tool made from an upright image with pure colors."""
+    image = image.convert("RGB").transpose(Image.ROTATE_270)
+    codes = {(0, 0, 0): 0x00, WHITE: 0xFF, YELLOW: 0xFC, RED: 0xE0, BLUE: 0x03, GREEN: 0x1C}
+    header = struct.pack("<IBHHHBBI", 0x50465231, 1, 21, image.width, image.height, 1, 1, image.width * image.height)
+    pixels = bytes(codes[image.getpixel((x, y))] for y in range(image.height) for x in range(image.width))
+    return b"".join((header, struct.pack("<I", zlib.crc32(header)), pixels, struct.pack("<I", zlib.crc32(pixels))))
+
+
+def upgrade(tmp):
+    """Old files, with and without the date that the old tool drew on them."""
+    card = tmp / "card"
+    (card / "sea").mkdir(parents=True)
+    (card / ".photoframe").mkdir()
+    # Made with the same command: magick convert -background '#00000000' -fill white -font Arial.ttf -pointsize 20
+    # -border 6x6 -bordercolor '#00000040' label:2023/11/13
+    date = Image.open(Path(__file__).parent / "data/old-date.png").convert("RGBA")
+    shades = Image.linear_gradient("L").resize((480, 800))
+    backgrounds = {"white": Image.new("RGB", (480, 800), WHITE), "gray": Image.merge("RGB", (shades,) * 3),
+                   "upside": Image.merge("RGB", (shades.transpose(Image.ROTATE_180),) * 3)}
+    images = {}
+    for name, image in backgrounds.items():
+        for dated in (False, True):
+            if dated:
+                image = image.copy()
+                image.paste(date, (480 - 10 - date.width, 800 - 10 - date.height), date)
+            image.save(tmp / "image.png")
+            run("convert", tmp / "image.png", "--output", tmp, "--preview", "yes", "--brightness", 1, "--contrast", 1, "--saturation", 1)
+            file = card / "sea" / (f"{name}_0a1b2c3d.pfr1" if dated else f"IMG_20240708_{name}.pfr1")
+            images[file] = Image.open(tmp / "image.png").convert("RGB")
+            file.write_bytes(version_1(images[file]))
+            os.utime(file, (1700000000, 1700000000))
+    hidden, other, damaged = card / ".photoframe" / "copy.pfr1", card / "sea" / "note.txt", card / "damaged.pfr1"
+    hidden.write_bytes(file.read_bytes()), other.write_text("not a photo"), damaged.write_bytes(file.read_bytes()[:-9])
+    kept = {one: one.read_bytes() for one in (file, hidden, other, damaged)}
+
+    said = run("upgrade", card, "--write", "no", code=1).stdout
+    check("white_0a1b2c3d.pfr1: white, 2023-11-13, already on it: 2023-11-13\n" in said, f"what it would do: {said}")
+    check(all(one.read_bytes() == before for one, before in kept.items()), "--write no changed something")
+    check("damaged.pfr1: incomplete file" in run("upgrade", card, code=1).stderr, "damaged file")
+    del kept[file]
+    check(all(one.read_bytes() == before for one, before in kept.items()), "only good photos change")
+    check(sorted(p.name for p in (card / "sea").iterdir()) == sorted([*(f.name for f in images), "note.txt"]), "no other files")
+    for file, image in images.items():
+        known = run("validate", file).stdout
+        dated = "_0a1b2c3d" in file.name
+        check("version 2" in known and ("2023-11-13, date already on it" if dated else "2024-07-08\n") in known, f"upgraded: {known}")
+        run("preview", file, "--output", tmp / "again.png")
+        check(Image.open(tmp / "again.png").convert("RGB").tobytes() == image.tobytes(), f"the image of {file.name} changed")
+        check(file.stat().st_size < 384025 / 1.5 and file.stat().st_mtime == 1700000000, "size and date of the file")
+        small = file.read_bytes()
+        small = small[small.rindex(b"\xff\xd8\xff"):]
+        (tmp / "small.jpg").write_bytes(small)
+        size = ImageOps.exif_transpose(Image.open(tmp / "small.jpg")).size
+        check(size[0] == 160 and abs(size[1] - 267) < 2, f"thumbnail {size}")
+    check(run("upgrade", card / "sea").stdout.count("already up to date") == len(images), "nothing to do the second time")
+    run("upgrade", file, "--drawn", "none")
+    check("already on it" not in run("validate", file).stdout, "--drawn none")
+    run("upgrade", file, "--drawn", "date")
+    check("date already on it" in run("validate", file).stdout, "--drawn date")
+    run("upgrade", file, "--drawn", "maybe", code=2)
+
+
 def main(tmp):
+    upgrade(tmp)
     photos, out = tmp / "test photos", tmp / "ready"
     photos.mkdir()
 
@@ -78,7 +145,10 @@ def main(tmp):
     # Pairs: two landscape photos together, the third one alone and whole, the portrait one by itself.
     photos.mkdir()
     for name in ("a", "b", "café night"):
-        quadrants(1200, 900).save(photos / f"{name}.jpg", quality=95)
+        exif = Image.Exif()
+        if name != "b":
+            exif.get_ifd(0x8769)[0x9003] = "2025:08:14 10:20:30"
+        quadrants(1200, 900).save(photos / f"{name}.jpg", quality=95, exif=exif)
     quadrants(480, 800).save(photos / "c.png")
     (photos / "below").mkdir()
     quadrants(480, 800).save(photos / "below" / "c.jpg", quality=95, progressive=True)  # same name, progressive JPEG
@@ -86,6 +156,9 @@ def main(tmp):
     run("convert", photos, "--output", out, "--preview", "yes", "--jobs", 3)
     names = sorted(p.stem for p in out.glob("*.pfr1"))
     check(names == sorted(["a+b", "café night", "c", "c-2"]), f"names: {names}")
+    known = run("validate", out / "a+b.pfr1", out / "café night.pfr1", out / "c-2.pfr1").stdout
+    for text in ("from a.jpg 2025-08-14 and b.jpg\n", "from café night.jpg 2025-08-14\n", "from c."):
+        check(text in known, f"original names and dates: {text!r} not in {known}")
     pair = Image.open(out / "a+b.png")
     check(is_quadrants(pair, 0, .49) and is_quadrants(pair, .51, 1), "pair")
     check(average(pair, .3, .5, 3) == WHITE, "white gap in the pair")

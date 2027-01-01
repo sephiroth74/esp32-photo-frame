@@ -2,6 +2,7 @@
 #include "hardware.h"
 #include "board/power.h"
 #include <Arduino.h>
+#include <Preferences.h>
 #include <algorithm>
 #include <driver/rtc_io.h>
 #include <esp_rtc_time.h>
@@ -47,6 +48,11 @@ Wake wake() {
   rtc_gpio_deinit(kButton);
   pinMode(kButton, INPUT_PULLUP);
   power::wake();
+  if (result == Wake::Fault) {
+    Preferences memory;
+    memory.begin("faults");
+    memory.putUInt("count", memory.getUInt("count") + 1);
+  }
   if (result >= Wake::Timer) {
     (result == Wake::Timer ? counts.by_itself : counts.by_button)++;
     counts.last_seconds = uint32_t((esp_rtc_get_time_us() - slept_at) / kSecond);
@@ -61,6 +67,24 @@ const Report &report() { return counts; }
 const char *name(Wake wake) {
   static const char *const names[] = {"power on", "restart", "FAULT", "timer", "button", "button released"};
   return names[int(wake)];
+}
+
+const char *why() {
+  switch (wake()) {
+  case Wake::PowerOn: return "power";
+  case Wake::Restart: return "restart";
+  case Wake::Timer: return "timer";
+  case Wake::Button:
+  case Wake::Released: return "button";
+  case Wake::Fault: break;
+  }
+  const esp_reset_reason_t reason = esp_reset_reason();
+  return reason == ESP_RST_BROWNOUT || reason == ESP_RST_PWR_GLITCH ? "voltage" : reason == ESP_RST_PANIC ? "crash" : "hang";
+}
+
+uint32_t faults() {
+  Preferences memory;
+  return memory.begin("faults") ? memory.getUInt("count") : 0;
 }
 
 void start(uint32_t seconds, bool unchanged, bool stuck) {

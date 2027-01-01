@@ -50,7 +50,7 @@ build/cli/photoframe convert ~/Pictures/holiday --panel GDEP073E01 --output conv
 build/cli/photoframe screens --panel GDEP073E01 --locale en --output screens
 ```
 
-Run `build/cli/photoframe` without arguments to see all the options. HEIC photos and face detection are available on macOS only.
+Run `build/cli/photoframe` without arguments to see all the options. `photoframe upgrade FOLDER` updates the `.pfr1` files made by older versions, without changing the picture: see [the format](docs/PFR_FORMAT.md#updating-old-files). HEIC photos and face detection are available on macOS only.
 
 ## Hardware
 

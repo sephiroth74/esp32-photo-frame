@@ -52,10 +52,11 @@ uint32_t look_of(const Settings &settings, const Panel &panel) {
 
 PhotoLabels shown_labels(const Settings &settings, PhotoLabels labels) {
   for (PhotoLabel *label : {&labels.first, &labels.second}) {
-    if (!settings.date)
+    if (!settings.date || label->drawn & kDateDrawn)
       label->taken = {};
-    if (!settings.name)
+    if (!settings.name || label->drawn & kNameDrawn)
       label->name[0] = 0;
+    label->drawn = 0;
   }
   return labels;
 }

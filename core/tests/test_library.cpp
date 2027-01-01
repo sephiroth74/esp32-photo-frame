@@ -590,6 +590,123 @@ static void test_unreadable() {
 }
 
 // Date and name, when the photo is converted and when its copy is already there.
+// What the page does with the photos.
+static std::map<std::string, ListedPhoto> list(Library &library, bool &ok) {
+  std::map<std::string, ListedPhoto> all;
+  ok = library.list(&all, [](void *to, const ListedPhoto &photo) {
+    (*static_cast<std::map<std::string, ListedPhoto> *>(to))[photo.path] = photo;
+  });
+  return all;
+}
+
+static void test_managing() {
+  Folder folder;
+  Library::Config c = pairs_config(folder);
+  c.pairs = false;
+  c.limits = {100 * 1024, 1000 * 1000};
+  c.convert = [](Reader &file, const Panel &, const RenderOptions &, Frame &) {
+    PhotoInfo info;
+    g_converted++;
+    return read_info(file, info) ? Status::Ok : Status::BadPhoto;
+  };
+  Library library(c);
+  bool ok = false;
+  CHECK(list(library, ok).empty() && ok);
+
+  // New photos go in a folder of their own, and the kind comes from the content.
+  char path[PhotoPosition::kMostPath] = "";
+  const auto add = [&](const char *name, const std::vector<uint8_t> &data) { return library.add(name, data.data(), data.size(), path); };
+  CHECK(add("PXL_1.jpg", photo()) == Status::Ok && !std::strcmp(path, "Photo Frame/PXL_1.jpg"));
+  CHECK(read_file(folder.path(path).c_str()) == photo() && folder.copies(".tmp").empty());
+  CHECK(add("PXL_1.jpeg", photo()) == Status::Ok && !std::strcmp(path, "Photo Frame/PXL_1.jpg")); // the same one again
+  const std::vector<uint8_t> red = header(400, 300, kRed), tall = header(300, 400, kGreen);
+  CHECK(add("PXL_1.png", red) == Status::Ok && !std::strcmp(path, "Photo Frame/PXL_1 2.jpg"));
+  CHECK(add("../../a\\b:c*?.", red) == Status::Ok && !std::strcmp(path, "Photo Frame/a-b-c--.jpg"));
+  CHECK(add(".. ", red) == Status::Ok && !std::strcmp(path, "Photo Frame/photo.jpg"));
+  CHECK(add(".hidden.jpg", red) == Status::Ok && !std::strcmp(path, "Photo Frame/hidden.jpg"));
+  CHECK(add((std::string(102, 'x') + "è.jpg").c_str(), red) == Status::Ok && path == "Photo Frame/" + std::string(102, 'x') + ".jpg");
+  CHECK(add("text.jpg", {'h', 'e', 'l', 'l', 'o'}) == Status::BadPhoto && add("empty.jpg", {}) == Status::BadPhoto);
+  CHECK(add("wide.jpg", header(2000, 1000, kRed)) == Status::PhotoTooLarge);
+  Frame ready;
+  Buffer<uint8_t> file;
+  CHECK(ready.create(*c.panel) == Status::Ok && pfr_encode(ready, pfr_header_for(ready, 0), file));
+  const std::vector<uint8_t> converted(file.data(), file.data() + file.size());
+  CHECK(add("ready.jpg", converted) == Status::Ok && !std::strcmp(path, "Photo Frame/ready.pfr1"));
+  CHECK(add("cut.pfr1", {converted.begin(), converted.end() - 10}) == Status::Truncated);
+  CHECK(ready.create(8, 8, PixelFormat::Color4) == Status::Ok && pfr_encode(ready, pfr_header_for(ready, 0), file));
+  CHECK(add("small.pfr1", {file.data(), file.data() + file.size()}) == Status::WrongPanel);
+
+  // The list says what cannot be shown.
+  folder.write("sea/IMG.HEIC", {1, 2, 3}, 1600000000);
+  folder.write("sea/large.jpg", std::vector<uint8_t>(200 * 1024, 1));
+  folder.write("sea/broken.jpg", {1, 2, 3});
+  folder.write("sea/notes.txt", {1, 2, 3});
+  Frame frame;
+  PhotoPosition position;
+  std::strcpy(position.path, "sea/broken.jpg");
+  CHECK(library.load(position, frame) != Status::Ok);
+  std::map<std::string, ListedPhoto> all = list(library, ok);
+  CHECK_MSG(ok && all.size() == 10 && library.photos() == 10, "%d", int(all.size()));
+  CHECK(all["sea/IMG.HEIC"].status == Status::UnsupportedPhoto && all["sea/IMG.HEIC"].changed == 1600000000 && all["sea/IMG.HEIC"].bytes == 3);
+  CHECK(all["sea/large.jpg"].status == Status::PhotoTooLarge && all["Photo Frame/PXL_1.jpg"].status == Status::Ok);
+  CHECK(all["sea/broken.jpg"].status == Status::BadPhoto || all["sea/broken.jpg"].status == Status::UnsupportedPhoto);
+  c.inside = "sea";
+  Library inside(c);
+  CHECK(list(inside, ok).size() == 3 && ok);
+  CHECK(inside.add("new.jpg", red.data(), red.size(), path) == Status::Ok && !std::strcmp(path, "sea/new.jpg"));
+  c.inside = "not there";
+  Library missing(c);
+  CHECK(list(missing, ok).empty() && ok);
+
+  // Only photos can be deleted, and nothing outside the folder.
+  CHECK(!library.erase("sea/notes.txt") && !library.erase("../x.jpg") && !library.erase("/etc/x.jpg") && !library.erase("sea/../x.jpg"));
+  CHECK(!library.erase("sea//x.jpg") && !library.erase(".photoframe/x.jpg") && !library.erase("") && !library.erase("a\\b.jpg"));
+  CHECK(!folder.copies(".bad").empty() && library.erase("sea/broken.jpg") && folder.copies(".bad").empty());
+  CHECK(library.erase("sea/broken.jpg")); // already gone
+  CHECK(library.erase("sea/IMG.HEIC") && library.erase("Photo Frame/ready.pfr1") && list(library, ok).size() == 8);
+
+  // A photo adjusted by itself is converted in its own way, the others do not change.
+  const auto load = [&](const char *which) {
+    PhotoPosition at;
+    std::strcpy(at.path, which);
+    g_converted = 0;
+    CHECK(library.load(at, frame) == Status::Ok);
+    return g_converted;
+  };
+  const std::string one = "Photo Frame/PXL_1 2.jpg", other = "Photo Frame/photo.jpg";
+  CHECK(load(one.c_str()) == 1 && load(other.c_str()) == 1 && load(one.c_str()) == 0);
+  const PhotoOwn own = {3, PhotoOwn::kSame, 0, PhotoOwn::Fit::Crop};
+  CHECK(library.own(one.c_str()) == PhotoOwn{} && library.set_own(one.c_str(), own) && library.own(one.c_str()) == own);
+  CHECK(load(one.c_str()) == 1 && load(one.c_str()) == 0 && load(other.c_str()) == 0);
+  CHECK(library.set_own(one.c_str(), {}) && library.own(one.c_str()) == PhotoOwn{} && folder.copies(".own").empty());
+  CHECK(library.set_own(one.c_str(), {}) && load(one.c_str()) == 1); // the copy of before was replaced
+  CHECK(!library.set_own("../x.jpg", own));
+  CHECK(library.set_own(one.c_str(), own) && library.erase(one.c_str()) && folder.copies(".own").empty());
+
+  // One that must be whole or cropped is never in a pair, neither first nor second.
+  Folder wide;
+  for (const char *name : {"1.jpg", "2.jpg", "3.jpg"})
+    wide.write(name, header(400, 300, kRed));
+  Library::Config p = pairs_config(wide);
+  const auto pairs = [&] {
+    std::string shown;
+    PhotoPosition at;
+    Library library(p);
+    for (int i = 0; i < 3 && library.next(at, frame) == Result::Shown && at.round == 0; i++)
+      shown += std::string(at.path, 1) + (library.outcome().pair ? "+" + std::string(library.outcome().partner, 1) : "") + " ";
+    return shown;
+  };
+  CHECK(pairs() == "1+2 3 ");
+  CHECK(Library(p).set_own("2.jpg", {PhotoOwn::kSame, PhotoOwn::kSame, PhotoOwn::kSame, PhotoOwn::Fit::Whole}));
+  CHECK_MSG(pairs() == "1+3 2 ", "%s", pairs().c_str());
+  CHECK(Library(p).set_own("1.jpg", {PhotoOwn::kSame, PhotoOwn::kSame, PhotoOwn::kSame, PhotoOwn::Fit::Crop}));
+  CHECK_MSG(pairs() == "1 2 3 ", "%s", pairs().c_str());
+  p.pairs = false;
+  CHECK(Library(p).set_own("2.jpg", {}) && Library(p).set_own("2.jpg", {PhotoOwn::kSame, PhotoOwn::kSame, PhotoOwn::kSame, PhotoOwn::Fit::Pairs}));
+  CHECK(Library(p).set_own("3.jpg", {PhotoOwn::kSame, PhotoOwn::kSame, PhotoOwn::kSame, PhotoOwn::Fit::Pairs}));
+  CHECK_MSG(pairs() == "1 2+3 ", "%s", pairs().c_str());
+}
+
 static void test_labels() {
   Folder folder;
   std::vector<uint8_t> dated = header(400, 300, kRed);
@@ -616,6 +733,25 @@ static void test_labels() {
     labels = library.outcome().labels;
     CHECK(labels.first.taken.year == 0 && !std::strcmp(labels.first.name, "3 tall") && labels.second.empty());
   }
+
+  // A photo converted elsewhere knows its original name and date, and what is already written on it.
+  Frame ready;
+  CHECK(ready.create(*c.panel) == Status::Ok);
+  PfrHeader header = pfr_header_for(ready, 0);
+  header.drawn = kDateDrawn;
+  PfrDetails details;
+  details.add("Lake.heic", {2024, 7, 9, 0});
+  details.add("Hill.jpg", {});
+  Buffer<uint8_t> file;
+  CHECK(pfr_encode(ready, header, file, details));
+  Folder other;
+  other.write("20200101.pfr1", {file.data(), file.data() + file.size()});
+  Library library(config(other));
+  PhotoPosition position;
+  CHECK(library.next(position, ready) == Library::Result::Shown);
+  const PhotoLabels &labels = library.outcome().labels;
+  CHECK((labels.first.taken == Date{2024, 7, 9, 0}) && !std::strcmp(labels.first.name, "Lake") && labels.first.drawn == kDateDrawn);
+  CHECK(labels.second.taken.year == 0 && !std::strcmp(labels.second.name, "Hill") && labels.second.drawn == kDateDrawn);
 }
 
 // PNG files, also when the name says something else, alone and in a pair.
@@ -831,6 +967,7 @@ int main() {
   test_pair_rounds();
   test_unused_copies();
   test_unreadable();
+  test_managing();
   test_labels();
   test_png_files();
   test_ready_files();

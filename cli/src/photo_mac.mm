@@ -4,6 +4,7 @@
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import <Vision/Vision.h>
 #include <algorithm>
+#include <cstdio>
 
 static CGImageSourceRef open_source(const std::filesystem::path &file) {
   NSURL *url = [NSURL fileURLWithFileSystemRepresentation:file.c_str() isDirectory:NO relativeToURL:nil];
@@ -16,6 +17,10 @@ static bool read_properties(CGImageSourceRef source, Photo &photo) {
                   [info[(__bridge NSString *)kCGImagePropertyPixelHeight] intValue]};
   const int orientation = [info[(__bridge NSString *)kCGImagePropertyOrientation] intValue];
   photo.exif = orientation >= 1 && orientation <= 8 ? uint8_t(orientation) : 1;
+  NSString *taken = info[(__bridge NSString *)kCGImagePropertyExifDictionary][(__bridge NSString *)kCGImagePropertyExifDateTimeOriginal];
+  pf::Date date;
+  if (taken && std::sscanf(taken.UTF8String, "%4d:%2d:%2d", &date.year, &date.month, &date.day) == 3)
+    photo.taken = date;
   return photo.stored.w > 0 && photo.stored.h > 0;
 }
 

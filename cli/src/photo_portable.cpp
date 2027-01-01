@@ -35,7 +35,9 @@ bool load_photo(const std::filesystem::path &file, bool, Photo &photo) {
   uint8_t *pixels = stbi_load_from_memory(data.data(), int(data.size()), &photo.stored.w, &photo.stored.h, &channels, 4);
   if (!pixels)
     return false;
-  photo.exif = pf::read_exif(data.data(), data.size()).orientation;
+  const pf::ExifInfo info = pf::read_exif(data.data(), data.size());
+  photo.exif = info.orientation;
+  photo.taken = info.taken;
   const size_t count = size_t(photo.stored.w) * photo.stored.h;
   photo.rgb.resize(count * 3);
   for (size_t i = 0; i < count; i++) // transparent parts become white

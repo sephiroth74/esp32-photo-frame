@@ -7,6 +7,7 @@
 #include <driver/sdmmc_host.h>
 #include <driver/sdspi_host.h>
 #include <esp_vfs_fat.h>
+#include <diskio_sdmmc.h> // after the other one, which it needs
 #include <mutex>
 #include <sdmmc_cmd.h>
 
@@ -100,10 +101,27 @@ void stop() {
 
 bool wanted() { return waiting > 0; }
 
+static FATFS *file_system(DWORD *clusters) {
+  const char drive[] = {char('0' + ff_diskio_get_pdrv_card(mounted)), ':', 0};
+  FATFS *found = nullptr;
+  return f_getfree(drive, clusters, &found) == FR_OK ? found : nullptr;
+}
+
 Info info() {
   if (!mounted)
     return {};
-  return {over_sdmmc, mounted->real_freq_khz, uint32_t(uint64_t(mounted->csd.capacity) * mounted->csd.sector_size / 1048576)};
+  const uint32_t megabytes = uint32_t(uint64_t(mounted->csd.capacity) * mounted->csd.sector_size / 1048576);
+  const char *type = mounted->is_mmc ? "MMC" : !(mounted->ocr & SD_OCR_SDHC_CAP) ? "SDSC" : megabytes > 32 * 1024 ? "SDXC" : "SDHC";
+  DWORD clusters;
+  const FATFS *system = file_system(&clusters);
+  const char *format = !system ? "?" : system->fs_type == FS_EXFAT ? "exFAT" : system->fs_type == FS_FAT32 ? "FAT32" : "FAT16";
+  return {over_sdmmc, mounted->real_freq_khz, megabytes, type, format};
+}
+
+uint64_t room() {
+  DWORD clusters = 0;
+  const FATFS *system = mounted ? file_system(&clusters) : nullptr;
+  return system ? uint64_t(clusters) * system->csize * mounted->csd.sector_size : 0;
 }
 
 } // namespace card
@@ -115,6 +133,7 @@ State start(uint32_t) { return State::Missing; }
 void stop() {}
 bool wanted() { return false; }
 Info info() { return {}; }
+uint64_t room() { return 0; }
 } // namespace card
 
 #endif

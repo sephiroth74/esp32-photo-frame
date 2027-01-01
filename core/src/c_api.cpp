@@ -1,6 +1,7 @@
 #include "photoframe.h"
 #include "photoframe/pfr.h"
 #include "photoframe/render.h"
+#include "photoframe/small.h"
 #include <cstring>
 #include <new>
 
@@ -13,6 +14,8 @@ struct pf_image {
   Frame frame;
   Renderer renderer;
   Buffer<uint8_t> row, out;
+  PfrDetails details = {};
+  uint8_t drawn = 0;
 };
 
 void pf_default_options(pf_options *options, const char *panel_id) {
@@ -93,9 +96,20 @@ int pf_image_open(pf_image *image, const uint8_t *file, size_t size) {
   return int(status);
 }
 
+int pf_image_describe(pf_image *image, const char *file, int year, int month, int day) {
+  return int(image->details.add(file, {year, month, day, 0}) ? Status::Ok : Status::BadArgument);
+}
+
+void pf_image_set_drawn(pf_image *image, int drawn) { image->drawn = uint8_t(drawn & (kDateDrawn | kNameDrawn)); }
+
 const uint8_t *pf_image_encode(pf_image *image, size_t *size) {
-  const PfrHeader header = pfr_header_for(image->frame, image->rotation);
-  if (!pfr_encode(image->frame, header, image->out))
+  PfrHeader header = pfr_header_for(image->frame, image->rotation);
+  header.drawn = image->drawn;
+  JpegWriter small;
+  PfrThumbnail thumbnail;
+  if (shrink_frame(image->frame, image->rotation, *image->panel, small) == Status::Ok)
+    thumbnail = {small.data(), small.bytes()};
+  if (!pfr_encode(image->frame, header, image->out, image->details, thumbnail))
     return nullptr;
   *size = image->out.size();
   return image->out.data();
