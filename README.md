@@ -12,7 +12,7 @@
 An open-source digital photo frame with a low-power e-paper display and an ESP32-S3 board.
 
 > [!IMPORTANT]
-> **This branch is a rewrite in progress: photos and settings cannot be changed from the phone yet.** For a working frame (firmware, desktop and mobile apps, configuration guide), use the [`main` branch](https://github.com/sephiroth74/esp32-photo-frame/tree/main).
+> **This branch is a rewrite in progress: Google Drive and the apps are still missing.** For a complete frame (firmware, desktop and mobile apps, configuration guide), use the [`main` branch](https://github.com/sephiroth74/esp32-photo-frame/tree/main).
 
 ## What works today
 
@@ -22,8 +22,8 @@ An open-source digital photo frame with a low-power e-paper display and an ESP32
 | Frame screens and button behaviour | Ready, simulated on a computer ([description](docs/DEVICE_UX.md)) |
 | Command line tool | Ready, tested on macOS |
 | Firmware | In progress: shows the photos on the SD card, or one or two sent from the phone, on the 7.3" display, JPEG and PNG included, changes them by itself or with the button, sleeps in between and warns when the battery is low. [Settings and hardware files](docs/SETTINGS.md), [speed on the ProS3-D](firmware/src/bench/README.md) |
-| Web interface served by the frame | In progress: first setup, WiFi, settings with preview and information work on the board; the list of photos is a [draft](docs/WEB_UX.md). [HTTP interface](docs/API.md) |
-| Google Drive | In progress: reading a folder works from a computer, not on the frame yet. [Public website](https://sephiroth74.github.io/esp32-photo-frame/), made from `site/`, with the privacy policy |
+| Web interface served by the frame | Works on the board: first setup, photos, settings with preview, WiFi and information ([description](docs/WEB_UX.md), [HTTP interface](docs/API.md)) |
+| Google Drive | In progress: the frame can sign in and choose a folder, but it does not show its photos yet. [How it works](docs/GOOGLE_DRIVE.md). [Public website](https://sephiroth74.github.io/esp32-photo-frame/), made from `site/`, with the privacy policy |
 | Desktop app: macOS first, then Windows and Linux | Not started |
 
 ## Displays

@@ -141,6 +141,16 @@ static void test_status() {
   s.look--;
   CHECK(has(status_of(s, settings), "\"outdated\":false"));
 
+  CHECK(!has(json, "\"drive\":{"));
+  s.drive.state = DriveLink::State::Off;
+  std::strcpy(s.drive.account, "a@example.com");
+  CHECK(has(status_of(s, settings), "\"drive\":{\"state\":\"off\"}"));
+  s.drive.state = DriveLink::State::On;
+  CHECK(has(status_of(s, settings), "\"drive\":{\"state\":\"on\",\"account\":\"a@example.com\"}"));
+  s.drive.state = DriveLink::State::Expired;
+  std::strcpy(s.drive.folder, "1abc"), std::strcpy(s.drive.folder_name, "Gita \"al lago\"");
+  CHECK(has(status_of(s, settings), "\"drive\":{\"state\":\"expired\",\"account\":\"a@example.com\",\"folder\":\"Gita \\\"al lago\\\"\"}"));
+
   const FolderName folders[] = {{"2025"}, {"2025/mare"}};
   Buffer<char> list;
   CHECK(write_folders(folders, 2, list) && std::string(list.data()) == "[\"2025\",\"2025/mare\"]");

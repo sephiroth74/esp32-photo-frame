@@ -1,6 +1,6 @@
 # Web pages
 
-These are the pages that the frame serves to phones and computers. **Where we are:** the frame serves everything except Google Drive, which only exists in the draft. The draft talks to a pretend frame (`web/src/fake.js`). The real one is behind `web/src/api.js`, with the requests described in [API.md](API.md).
+These are the pages that the frame serves to phones and computers. **Where we are:** the frame serves all of them. In Google Drive people can sign in and choose the folder, but the frame does not show its photos yet. The draft talks to a pretend frame (`web/src/fake.js`). The real one is behind `web/src/api.js`, with the requests described in [API.md](API.md).
 
 To try the draft, with a list of all the situations:
 
@@ -95,7 +95,7 @@ With "Your phone" as the source, the frame keeps only what it shows: one photo, 
 
 <img src="images/web/frame.png" width="180"> <img src="images/web/frame-other.png" width="180"> <img src="images/web/frame-texts.png" width="180">
 
-All the [settings](SETTINGS.md), in seven rows. Changing the source does not change the display by itself: "Update now" shows a photo of the new one. Each row shows its current value without being opened. The small frame stays at the top while you scroll. Opening "Photos turned the other way" shows one of those photos as an example.
+All the [settings](SETTINGS.md), in seven rows. Changing the source does not change the display by itself: "Update now" shows a photo of the new one. Google Drive is always among the sources: as long as there is no folder, choosing it or pressing its link leads to [its page](#google-drive). Each row shows its current value without being opened. The small frame stays at the top while you scroll. Opening "Photos turned the other way" shows one of those photos as an example.
 
 For brightness, contrast and saturation, 0 is the value recommended for the panel.
 
@@ -112,14 +112,22 @@ For brightness, contrast and saturation, 0 is the value recommended for the pane
 
 ## Google Drive
 
-<img src="images/web/drive-code.png" width="180"> <img src="images/web/drive-expired.png" width="180">
+<img src="images/web/drive.png" width="180"> <img src="images/web/drive-folders.png" width="180"> <img src="images/web/drive-folder.png" width="180"> <img src="images/web/drive-expired.png" width="180">
 
-The password is entered on Google's page, never here. The frame only sees the photos added from here or from the app, in a folder that it creates: this is the only permission Google gives to devices that sign in with a code. To be confirmed by the test at the start of phase 4.
+People sign in to their own Drive, on Google's page: the password is never entered here, and the frame can only read. [How it works](GOOGLE_DRIVE.md).
+
+- **Before leaving for Google** the page says what will happen there, in three steps. The second one is the warning that the app is not verified, where Google shows the name of the website instead of Photo Frame: without an explanation many people would stop.
+- **Coming back** is automatic. If there is no folder yet, the page asks for it at once.
+- **The folder:** you open one after the other, starting from My Drive or from those shared with you. Each one says how many photos it has, to recognise the right one. The photos in the folders inside it count too. My Drive as a whole cannot be chosen.
+- **Sign out** tells Google too.
 
 | If this happens | What you see |
 |---|---|
-| The sign-in expires | The photos already downloaded keep changing. Sign in again |
-| The code expires before you confirm | Get a new code |
+| You do not give the permission | That without it the frame cannot read the photos, and Sign in again |
+| Google does not answer | To check that the Wi-Fi is connected to the internet |
+| The frame restarted while you were on Google's page | To start again |
+| The sign-in expires | The photos already downloaded keep changing. Sign in again: the folder is still the same |
+| You sign out and Google does not answer | The frame has erased the access. To remove it from the Google Account too, with the link |
 | The frame has no home Wi-Fi | To choose one |
 
 ## Information

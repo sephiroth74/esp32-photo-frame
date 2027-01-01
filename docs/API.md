@@ -41,6 +41,7 @@ The frame cannot use https: anyone who can record the traffic of the same networ
 | `GET wifi` | | `{"state":"trying","network":"Home"}`. The states are below |
 | `POST wifi/without` | | From now on the frame is used without home WiFi, and creates its own network when needed |
 | `POST setup` | `{"home":true}` | Ends the first setup, with the network just tried or without. `409` = it was already over, or no network has been joined |
+| `drive/…` | | [Google Drive](#google-drive) |
 | `POST done` | | The phone has finished: the display goes back to the photos |
 
 A body that cannot be read gets `400`, one larger than 4 KB `413`, a path that does not exist `404`.
@@ -86,6 +87,28 @@ With `?path=2025/sea.jpg`, percent-encoded, in all these requests.
 - **`v=`** with the value of `changed` in both of them: the browser may keep the answer forever, and the address changes together with the file.
 - **Headers:** those of [the preview](#photos-for-the-preview), and `X-Photo-Drawn`: `date`, `name` or `date,name` if they are already written on the photo.
 - **`photos/own`** is `{"brightness":1.8,"contrast":1.4,"saturation":1.2,"dithering":"stucki","dithering_strength":0.8,"fit":"crop"}`, only with the values that are different from the [settings](SETTINGS.md). `fit` is `pairs`, `crop` or `whole`. `with` is there if the photo was put together with another one, and `"second":true` if the other one goes first: only `photos/together` changes them. To go back to those of all the photos, send `null`. They do nothing on `.pfr1` files.
+
+## Google Drive
+
+How it works, and the key that the firmware needs, are in [GOOGLE_DRIVE.md](GOOGLE_DRIVE.md). The frame asks Google and waits for the answer, which takes about one second: these requests are answered one at a time together with those for the photos, so `503` = ask again in a while.
+
+| Request | Body | Answer |
+|---|---|---|
+| `POST drive/start` | | `{"address":"https://accounts.google.com/…"}`: where the browser has to go. It comes back to the page of the frame with `#drive?state=…&code=…`, or `error=access_denied` if people did not give the permission. `409` = the frame is not on the home WiFi |
+| `POST drive/finish` | `{"state":"…","code":"…"}` | Ends the sign-in with what was in the address |
+| `GET drive/folders?in=root` | | `{"folders":[{"id":"1aB","name":"2026"}],"photos":12,"more":false}`: what is in a folder. `in` is an `id`, `root`, or `shared` for the folders of other people. `more` = Google has other files there, and `photos` is not complete |
+| `POST drive/folder` | `{"id":"1aB","name":"2026"}` | From now on the photos come from that folder |
+| `POST drive/out` | | Signs out. The frame forgets the authorization in any case: a problem means that Google does not know it |
+
+When something goes wrong with Google the answer is `502 {"problem":"…"}`:
+
+| Problem | Meaning |
+|---|---|
+| `sign_in` | The authorization is no longer valid, or Google refused the code |
+| `permission` | People signed in without the permission to read |
+| `missing` | The folder does not exist. In `drive/finish`: that sign-in did not start here, or the frame restarted in the meantime |
+| `refused` | Google does not accept the request: the key may be wrong |
+| `unreachable` | No internet, or Google is not answering |
 
 ## Details
 
@@ -142,6 +165,7 @@ The whole photo is never sent: over WiFi the board manages about 100 KB a second
   "outdated": false,
   "prepared": false,
   "photo": [{ "path": "2026/Lake.jpg", "name": "Lake", "taken": "2026-05-01" }],
+  "drive": { "state": "on", "account": "mario.rossi@example.com", "folder": "Holidays" },
   "memory": { "used": 204800, "total": 10354688 },
   "problems": [{ "id": "card_missing", "code": "SD-01" }],
   "settings": {}
@@ -162,5 +186,6 @@ The whole photo is never sent: over WiFi the board manages about 100 KB a second
 | `outdated` | That picture was made with other settings |
 | `prepared` | The current photo is a `.pfr1` file: colors and crop cannot change |
 | `photo` | The current photo, or the two of a pair. `taken` is missing if it is not known. `drawn` is `["date"]`, `["name"]` or both if they are already part of the picture |
+| `drive` | `state` is `off`, `on` or `expired`, when people have to sign in again. `folder` is missing until it is chosen. The whole part is missing if the firmware was compiled without a [key](GOOGLE_DRIVE.md#the-key-of-the-app) |
 | `memory` | Internal memory, in bytes |
 | `settings` | All of them, as in [SETTINGS.md](SETTINGS.md) |

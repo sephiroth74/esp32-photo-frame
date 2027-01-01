@@ -2,7 +2,7 @@
 
 Describes what the display shows, what the buttons do and what happens when something goes wrong. The images come from the same code that will run on the board (`photoframe screens`), at actual size for the 7.3" panel.
 
-**Where we are:** screens, gestures, timing and reactions to errors are written in `core/src/app/flow.cpp` and tested in `core/tests/test_flow.cpp`. The firmware in `firmware/src/app/` runs them on the board: photos on the SD card, sleep, button, LED, battery, WiFi and first setup work. Sending photos from the phone and Google Drive are still missing: No photos already appears, but for now the photos must be copied to the card.
+**Where we are:** screens, gestures, timing and reactions to errors are written in `core/src/app/flow.cpp` and tested in `core/tests/test_flow.cpp`. The firmware in `firmware/src/app/` runs them on the board: photos on the SD card, sleep, button, LED, battery, WiFi and first setup work. Photos can be copied to the card or sent from the phone. Those on Google Drive are still missing.
 
 ## Rules
 

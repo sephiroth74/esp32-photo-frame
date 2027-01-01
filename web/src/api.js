@@ -23,7 +23,8 @@ const api = {
   take(status) {
     const { battery, cable, ...rest } = status;
     if (this.state?.mode === "setup") delete rest.settings; // those being chosen are sent at the end
-    this.state ||= { pages: ["photos", "frame", "wifi", "info"], list: null, photos: [], looked: {}, shown: null, drive: { status: "off" } };
+    this.state ||= { list: null, photos: [], looked: {}, shown: null };
+    this.state.pages = ["photos", "frame", "wifi", ...rest.drive ? ["drive"] : [], "info"]; // it depends on who compiled the firmware
     Object.assign(this.state, { next_change: "", picture: "" }, rest, { battery: { measured: !!battery, percent: battery?.percent, cable } });
     this.state.display = status.display === "connect" || status.display === "no_photos" ? "connect" : "photo";
     return this.state;
@@ -272,6 +273,27 @@ const api = {
     } finally { this.busy--; }
   },
   async without_home() { await this.call("POST", "wifi/without"); Object.assign(this.state.wifi, { own: true, lost: false, network: "" }); },
+
+  // ---- Google Drive ----
+  //
+  // Empty if all went well, otherwise what went wrong: sign_in, permission, missing, refused or unreachable.
+  async drive(method, path, body) {
+    this.busy++;
+    try {
+      for (;;) {
+        const { status, problem, ...answer } = await this.call(method, "drive/" + path, body, 90); // the frame waits for Google
+        if (status === 503) { await this.wait(1500); continue; }
+        if (status !== 200 && !problem) throw "gone";
+        if (method === "POST" || problem) this.take(await this.call("GET", "status"));
+        return { problem: problem || "", ...answer };
+      }
+    } finally { this.busy--; }
+  },
+  async drive_start() { return this.call("POST", "drive/start"); },
+  async drive_finish(state, code) { return (await this.drive("POST", "finish", { state, code })).problem; },
+  async drive_look(folder) { return this.drive("GET", "folders?in=" + folder); },
+  async drive_choose({ id, name }) { return !(await this.drive("POST", "folder", { id, name })).problem; },
+  async drive_out() { return (await this.drive("POST", "out")).problem; },
 
   async setup(home, settings) {
     await this.call("POST", "clock", { time: Math.floor(Date.now() / 1000) });

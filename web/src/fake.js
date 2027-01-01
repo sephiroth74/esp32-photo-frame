@@ -12,7 +12,7 @@ const Fake = (() => {
     wifi: { network: "Rossi", bars: 3, lost: false, own: false },
     card: { present: true, photos: Scenes.length, used: 3.2e9, total: 32e9 },
     memory: { used: 2.1e6, total: 9.9e6 },
-    drive: { status: "off", account: "", photos: Scenes.length - 3, checked: "2027-01-01T13:45" },
+    drive: { state: "off" },
     folders: ["2024", "2025", "2026"], photos: Scenes, current: 1, problems: [], skipped: [],
     get list() { return [...this.photos, ...this.skipped]; },
     get photo() { return this.photos.length ? partsFor(currentPhoto()).map(part => part.photo) : []; }, // on the display
@@ -27,7 +27,7 @@ const Fake = (() => {
   const queued = (...items) => { state.queue = items.map(([id, progress]) => ({ photo: { ...Scenes[id] }, progress, done: progress === 1 })); };
   const cable = () => { state.display = "photo"; state.battery.cable = true; };
   const direct = photos => { state.settings.photos.source = "internal"; state.card.present = false; state.photos = photos; };
-  const drive = () => { Object.assign(state.drive, { status: "on", account: "mario.rossi@example.com" }); };
+  const drive = () => { state.drive = { state: "on", account: "mario.rossi@example.com", folder: "Holidays", photos: Scenes.length - 3, checked: "2027-01-01T13:45" }; };
   const problem = (id, code) => state.problems.push({ id, code, since: "2026-12-31T18:20" });
   const scenes = {
     setup() { state.mode = "setup"; },
@@ -45,8 +45,9 @@ const Fake = (() => {
     wifi_lost() { state.wifi.lost = true; problem("network", "NET-01"); },
     own_wifi() { state.wifi.own = true; },
     drive_on() { drive(); state.settings.photos.source = "drive"; state.photos = Scenes.slice(3); },
-    drive_expired() { drive(); state.drive.status = "expired"; state.settings.photos.source = "drive"; state.photos = Scenes.slice(3); problem("drive_login", "DRV-01"); },
-    drive_late() { Fake.code_expires = true; },
+    drive_expired() { drive(); state.drive.state = "expired"; state.settings.photos.source = "drive"; state.photos = Scenes.slice(3); problem("drive_login", "DRV-01"); },
+    drive_new() { state.drive = { state: "on", account: "mario.rossi@example.com" }; },
+    drive_refused() { Fake.google = "unreachable"; },
     asleep() { state.mode = "away"; },
   };
   let wrong = 0;
@@ -118,14 +119,25 @@ const Fake = (() => {
       if (code === "482913") { wrong = 0; state.mode = "ready"; return {}; }
       return ++wrong < 5 ? { left: 5 - wrong } : (wrong = 0, { blocked: 60 });
     },
-    async drive_code() { await wait(500); return { code: "WDJB-MJHT", address: "google.com/device", until: "15:00" }; },
-    async drive_confirmed() {
-      await wait(9000);
-      if (Fake.code_expires) return Fake.code_expires = false;
-      drive(); state.problems = state.problems.filter(p => p.id !== "drive_login");
-      return true;
+    // Like the real one, the page leaves and comes back: here Google answers at once.
+    async drive_start() { await wait(300); return { address: "#drive?state=made-up&code=made-up" }; },
+    async drive_finish() {
+      await wait(2500);
+      if (Fake.google) return Fake.google;
+      const { folder } = state.drive;
+      drive();
+      if (!folder) Object.assign(state.drive, { folder: "", photos: null, checked: null });
+      state.problems = state.problems.filter(p => p.id !== "drive_login");
+      return "";
     },
-    async drive_out() { state.drive.status = "off"; state.settings.photos.source = "card"; state.photos = Scenes; },
+    async drive_look(id) {
+      await wait(900);
+      const found = { root: [["Documents", 0], ["Holidays", 9], ["Home", 3], ["Photos from the camera", 0]], shared: [["Grandma's birthday", 42]], "Photos from the camera": [["2024", 300], ["2025", 212], ["2026", 1]] };
+      const counts = Object.fromEntries(Object.values(found).flat());
+      return { problem: "", folders: (found[id] || []).map(([name]) => ({ id: name, name })), photos: counts[id] || 0, more: counts[id] === 300 };
+    },
+    async drive_choose({ name }) { drive(); state.drive.folder = name; return true; },
+    async drive_out() { await wait(900); state.drive = { state: "off" }; if (state.settings.photos.source === "drive") { state.settings.photos.source = "card"; state.photos = Scenes; } return Fake.google || ""; },
   };
 })();
 const api = Fake;

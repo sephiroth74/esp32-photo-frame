@@ -100,6 +100,16 @@ bool write_status(const WebStatus &s, const Settings &settings, Buffer<char> &js
     write_label(s.labels.first, s.paths.first, photo.add<JsonObject>());
   if (!s.labels.second.empty())
     write_label(s.labels.second, s.paths.second, photo.add<JsonObject>());
+  if (s.drive.state != DriveLink::State::None) {
+    static constexpr const char *states[] = {"", "off", "on", "expired"};
+    const JsonObject drive = document["drive"].to<JsonObject>();
+    drive["state"] = states[int(s.drive.state)];
+    if (s.drive.state != DriveLink::State::Off) {
+      drive["account"] = s.drive.account;
+      if (*s.drive.folder)
+        drive["folder"] = s.drive.folder_name;
+    }
+  }
   const JsonObject memory = document["memory"].to<JsonObject>();
   memory["used"] = uint64_t(s.memory_used) * 1024;
   memory["total"] = uint64_t(s.memory_total) * 1024;

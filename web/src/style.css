@@ -219,6 +219,7 @@ label { display: block; }
 .choice { display: flex; gap: 16px; align-items: flex-start; padding: 12px 0; cursor: pointer; }
 .choice > span { flex: 1; }
 .choice small { display: block; }
+.choice small a { display: block; width: fit-content; padding: 6px 0 2px; }
 .choice:has(input:disabled) { cursor: default; }
 .choice:has(input:disabled) b { opacity: .6; }
 input[type=radio] { appearance: none; flex: none; display: grid; place-items: center; width: 22px; height: 22px; margin: 1px 0 0; border: 2px solid var(--quiet); border-radius: 50%; cursor: inherit; }

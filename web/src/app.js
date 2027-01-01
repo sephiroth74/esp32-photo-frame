@@ -44,6 +44,9 @@ const ICONS = {
   add: '<path d="M12 5v14M5 12h14"/>',
   back: '<path d="M20 12H5m6-6-6 6 6 6"/>',
   check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+  folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2.5 2.5H19a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  people: '<circle cx="9" cy="8.5" r="3.5"/><path d="M2.5 19.5a6.5 6.5 0 0 1 13 0M16 5.3a3.5 3.5 0 0 1 0 6.4M18 14.3a6.5 6.5 0 0 1 3.5 5.2"/>',
+  next: '<path d="m9.5 5.5 6.5 6.5-6.5 6.5"/>',
 };
 const icon = name => svg("0 0 24 24", `<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[name]}</g>`, 24);
 const button = (text, onclick, kind = "", props) => h("button", { type: "button", class: "button " + kind, onclick, ...props }, text);
@@ -619,6 +622,64 @@ async function sendQueue() {
   if (added.length) say(tn("photos.added", added.length));
 }
 
+// --- Google Drive ---
+
+// back: what Google wrote in the address, until it is used. failed: what went wrong while signing in. left: Google does not know
+// that people have signed out. path: the folders opened one inside the other, with what was found there.
+const SITE = "sephiroth74.github.io/esp32-photo-frame"; // without a verified name, Google shows the site of the app instead
+const google = { back: null, connecting: false, failed: "", left: false, path: [] };
+function comeBack() {
+  const found = /^#drive\?(.+)/.exec(location.hash);
+  if (!found) return;
+  google.back = Object.fromEntries(new URLSearchParams(found[1]));
+  history.replaceState(null, "", location.pathname + location.search + "#drive"); // it is good only once
+}
+async function connect() {
+  const { state, code, error } = google.back || {};
+  if (google.connecting || !google.back) return;
+  Object.assign(google, { back: null, connecting: true, failed: "", left: false, path: [] });
+  google.failed = error === "access_denied" ? "denied" : error || !code ? "refused" : await api.drive_finish(state, code).catch(() => "gone");
+  google.connecting = false;
+  if (!google.failed && !S.drive.folder) go("#drive/folders"); else show();
+}
+async function look_in(folder) {
+  if (folder.looking || folder.inside) return;
+  folder.looking = true;
+  const inside = await api.drive_look(folder.id).catch(() => ({ problem: "gone" }));
+  Object.assign(folder, { looking: false, problem: inside.problem, inside: inside.problem ? null : inside });
+  if (show.page === "drive") show();
+}
+// Among the sources of the photos: until there is a folder, choosing it leads to where people turn it on.
+function driveSource() {
+  const { state, folder } = S.drive, to = state !== "on" ? "#drive" : "#drive/folders";
+  const what = !folder ? t("frame.source.drive_off") : S.features.drive ? folder : t("frame.source.drive_soon", { name: folder });
+  const link = t(state === "off" ? "frame.source.drive_on" : state === "expired" ? "drive.sign_in" : folder ? "drive.change" : "drive.choose");
+  return ["drive", [what, h("a", { href: to }, link)], !!folder && !S.features.drive, !folder && to];
+}
+function folders(view) {
+  const { path } = google;
+  if (!path.length) path.push({ id: "root", name: t("drive.mine"), top: true });
+  const here = path.at(-1), { inside, problem } = here;
+  view.back = () => { if (path.length === 1) return go("#drive"); path.pop(); show(); };
+  if (!problem) look_in(here);
+  const row = (folder, picture = "folder") => h("li", {}, h("button", { type: "button", onclick: () => { path.push(folder); show(); scrollTo(0, 0); } }, icon(picture), h("span", {}, folder.name), icon("next")));
+  const choose = async () => {
+    const chosen = await during(t("drive.looking"), () => api.drive_choose(here).catch(() => false));
+    if (!chosen) return say(t("saved.not"));
+    go("#drive");
+    say(t("saved"));
+  };
+  if (problem) return [h("h1", {}, here.name), h("div", { class: "notice" }, h("h2", {}, t("drive.failed.look")), h("p", {}, t("drive.error." + problem)), h("div", { class: "buttons" },
+    problem === "sign_in" ? h("a", { class: "button", href: "#drive" }, t("drive.sign_in")) : button(t("retry"), () => { here.problem = ""; show(); })))];
+  const shared = here.id === "root" && { id: "shared", name: t("drive.shared"), top: true }, { photos, more } = inside || {};
+  return [h("h1", {}, here.top && path.length === 1 ? t("drive.choose") : here.name), here.top && path.length === 1 && h("p", {}, t("drive.choose.what")),
+    !inside ? loading(t("drive.looking")) : [
+      !here.top && [h("p", {}, !photos ? t("drive.here.none") : more ? t("drive.here.more", { n: photos }) : tn("drive.here", photos)),
+        h("div", { class: "buttons top" }, button(t("drive.use_folder"), choose, "main wide"))],
+      inside.folders.length || shared ? h("ul", { class: "list" }, shared && row(shared, "people"), inside.folders.map(folder => row({ ...folder }))) : h("p", { class: "small" }, t("drive.no_folders")),
+      more && here.top && h("p", { class: "small gap" }, t("drive.more_folders"))]];
+}
+
 // The texts of the display have no full stop at the end.
 const remedy = problem => t(`problem.${problem.id}.fix`, { button: "NEXT" }) + ".";
 function problemNotice(problem, action) {
@@ -705,7 +766,7 @@ const pages = {
       !missing && h("div", { class: "heading" }, S.list ? h("h2", {}, tn("photos." + source, good.length)) : loading(t("photos.looking")), good.length > 0 && !waiting.length && !selecting && link(t("photos.select"), () => { selecting = new Set(); show(); })),
       bad > 0 && !selecting && h("div", { class: "notice mild", style: "margin-top:14px" }, h("h2", {}, tn("photos.skipped", bad)), h("a", { href: "#skipped" }, t("photos.skipped.see"))),
       !missing && good.length > 1 && h("div", { class: "filters" },
-        Object.keys(count).length > 1 && h("select", field("folder", { class: "chip", "aria-label": t("frame.folder"), "aria-pressed": folder !== null && "true", onchange: e => { folder = e.target.value ? e.target.value.slice(1) : null; most = 60; show(); } }),
+        Object.keys(count).length > 1 && h("select", field("folder", { class: "chip", "aria-label": t("drive.folder"), "aria-pressed": folder !== null && "true", onchange: e => { folder = e.target.value ? e.target.value.slice(1) : null; most = 60; show(); } }),
           [["", t("photos.folders")], ...Object.keys(count).sort().map(name => ["/" + name, `${name || t("photos.no_folder")} (${count[name]})`])].map(([value, text]) => h("option", { value, selected: value === (folder === null ? "" : "/" + folder) }, text))),
         ["portrait", "landscape"].map(one => h("button", field("side_" + one, { type: "button", class: "chip", "aria-pressed": String(side === one), onclick: () => { side = side === one ? "" : one; most = 60; show(); } }), side === one && icon("check"), t("photos.side." + one)))),
       !missing && todo.length > 0 && loading(t("photos.measuring", { n: here.length - todo.length, total: here.length }), "small"),
@@ -797,12 +858,12 @@ const pages = {
     const recommended = Object.keys(ADJUST).every(name => toStep(name, image[name]) === 0) && image.dithering === "floyd-steinberg" && image.dithering_strength === 1 && image.colors === "pure";
     const P = portrait();
     return [h("h1", {}, t("nav.frame")), h("div", { class: "rows" },
-      row("source", t("frame.source"), t("frame.source." + photos.source) + (photos.source === "card" && photos.folder ? `, ${photos.folder}` : ""),
+      row("source", t("frame.source"), [t("frame.source." + photos.source), photos.source === "card" ? photos.folder : photos.source === "drive" && S.drive?.folder].filter(Boolean).join(", "),
         h("fieldset", {}, [
-          ["card", S.card.present ? cardNote("frame.source.photos") : t("frame.source.no_card"), !S.card.present],
-          ["internal", t("direct.note")],
-          ["drive", S.drive.status === "off" ? t("frame.source.drive_off") : S.drive.account, S.drive.status === "off"],
-        ].filter(([value]) => S.features[value]).map(([value, note, disabled]) => choice("source", value, photos.source, t("frame.source." + value), note, value => save({ photos: { source: value } }), disabled))),
+          S.features.card && ["card", S.card.present ? cardNote("frame.source.photos") : t("frame.source.no_card"), !S.card.present],
+          S.features.internal && ["internal", t("direct.note")],
+          S.drive && driveSource(),
+        ].filter(Boolean).map(([value, note, disabled, elsewhere]) => choice("source", value, photos.source, t("frame.source." + value), note, value => { if (!elsewhere) return save({ photos: { source: value } }); go(elsewhere); show(); }, disabled))),
         photos.source === "card" && S.card.present && picker("folder", t("frame.folder"), [["", t("frame.folder.all")], ...new Set([...S.folders || [], photos.folder].filter(Boolean))].map(one => Array.isArray(one) ? one : [one, one]), photos.folder, folder => save({ photos: { folder } }))),
       !direct() && row("change", t("frame.change"), !change.by_itself ? t("frame.change.press") : t(change.night_pause ? "frame.change.summary_night" : "frame.change.summary", { every: every(change.every_minutes), from: clock(change.night_from), to: clock(change.night_to) }),
         toggle("by_itself", change.by_itself, t("frame.change.by_itself"), !change.by_itself && t("frame.change.press"), by_itself => save({ change: { by_itself } })),
@@ -865,30 +926,41 @@ const pages = {
 
   // --- Google Drive ---
 
-  drive() {
-    const { drive } = S, box = h("div", {});
-    const start = async () => {
-      const { code, address, until } = await api.drive_code();
-      box.replaceChildren(
-        h("ol", { class: "steps" }, h("li", {}, t("drive.step.open", { address }), h("div", { class: "buttons", style: "margin-top:10px" }, h("a", { class: "button main", href: "https://" + address, target: "_blank", rel: "noreferrer" }, t("drive.open")))),
-          h("li", {}, t("drive.step.code"), h("span", { class: "big_code" }, code)), h("li", {}, t("drive.step.confirm"))),
-        h("p", { role: "status" }, t("drive.waiting", { time: clock(until) })), button(t("cancel"), () => show()));
-      const confirmed = await api.drive_confirmed();
-      if (!box.isConnected) return;
-      if (confirmed) return show();
-      box.replaceChildren(h("p", { role: "alert", class: "error" }, t("drive.code_expired")), h("div", { class: "buttons" }, button(t("drive.new_code"), start, "main"), button(t("cancel"), () => show())));
-    };
-    if (S.wifi.own) box.append(h("h2", {}, t("drive.no_wifi")), h("div", { class: "buttons" }, h("a", { class: "button main", href: "#wifi" }, t("wifi.choose"))));
-    else if (drive.status === "off") box.append(h("p", {}, t("drive.what")), h("div", { class: "buttons" }, button(t("drive.sign_in"), start, "main")));
-    else if (drive.status === "expired") box.append(h("div", { class: "notice" }, h("h2", {}, t("problem.drive_login")), h("p", {}, t("drive.expired.what")), h("div", { class: "buttons" }, button(t("drive.sign_in"), start, "main"))));
-    else {
-      const used = S.settings.photos.source === "drive";
-      box.append(h("dl", {}, [["account", drive.account], ["folder", "Photo Frame"], ["photos", String(drive.photos)], ["checked", moment(drive.checked)]].map(([name, value]) => h("div", {}, h("dt", {}, t("drive." + name)), h("dd", {}, value)))),
-        h("div", { class: "buttons" }, used ? h("p", { style: "width:100%;margin:0" }, t("drive.in_use")) : button(t("drive.use"), () => save({ photos: { source: "drive" } }), "main"),
-          button(t("drive.sign_out"), async () => { if (await ask(t("drive.sign_out.title"), t("drive.sign_out.what"), t("drive.sign_out"))) { await api.drive_out(); show(); } })));
-    }
-    if (new URLSearchParams(location.search).has("code")) start();
-    return [h("h1", {}, "Google Drive"), box];
+  drive(argument, view) {
+    const { drive } = S, title = h("h1", {}, "Google Drive"), on = drive.state === "on";
+    if (google.back) queueMicrotask(connect);
+    if (google.back || google.connecting) return [title, loading(t("drive.connecting"))];
+    if (S.wifi.own || S.wifi.lost) return [title, h("h2", {}, t("drive.no_wifi")), h("div", { class: "buttons" }, h("a", { class: "button main", href: "#wifi" }, t(S.wifi.own ? "wifi.choose" : "nav.wifi")))];
+    if (on && argument === "folders") return folders(view);
+
+    const notice = (title, text, ...more) => h("div", { class: "notice" }, h("h2", {}, title), h("p", {}, text), more);
+    const failed = google.failed && notice(t("drive.failed"), t("drive.error." + google.failed));
+    const connected = url => h("a", { class: "button", href: url, target: "_blank", rel: "noreferrer" }, t("drive.out.link"));
+    const left = google.left && notice(t("drive.out.title"), t("drive.out.what"), h("div", { class: "buttons" }, connected("https://myaccount.google.com/connections")));
+    const out = button(t("drive.sign_out"), async () => {
+      if (!await ask(t("drive.sign_out.title"), t("drive.sign_out.what"), t("drive.sign_out"))) return;
+      google.failed = "";
+      google.left = !!await during(t("drive.signing_out"), () => api.drive_out().catch(() => "gone"));
+      show();
+    });
+    const start = h("div", { class: "buttons" }, button(t("drive.sign_in"), async e => {
+      e.target.disabled = true;
+      const { address } = await api.drive_start().catch(() => ({}));
+      if (address) return location.assign(address);
+      google.failed = "gone";
+      show();
+    }, "main wide"), drive.state === "expired" && out);
+    if (!on) return [title, failed, left,
+      drive.state === "expired" && !failed ? notice(t("problem.drive_login"), t("drive.expired.what")) : [h("p", {}, t("drive.what")), h("p", {}, t("drive.what.password"))],
+      h("ol", { class: "steps" }, ["account", "warning", "allow"].map(step => h("li", {}, t("drive.step." + step, { site: SITE.split("/")[0] })))), start,
+      h("p", { class: "small gap" }, h("a", { href: `https://${SITE}/${locale === "en" ? "" : locale + "/"}privacy/`, target: "_blank", rel: "noreferrer" }, t("drive.privacy")))];
+
+    const used = S.settings.photos.source === "drive", ready = S.features.drive && drive.folder;
+    const facts = [["account", drive.account], ["folder", drive.folder || t("drive.folder.none")], drive.photos != null && ["photos", String(drive.photos)], drive.checked && ["checked", moment(drive.checked)]].filter(Boolean);
+    return [title, failed, h("dl", {}, facts.map(([name, value]) => h("div", {}, h("dt", {}, t("drive." + name)), h("dd", {}, value)))),
+      ready && used && h("p", { class: "gap" }, t("drive.in_use")),
+      h("div", { class: "buttons" }, ready && !used && button(t("drive.use"), () => save({ photos: { source: "drive" } }), "main"),
+        h("a", { class: "button" + (drive.folder ? "" : " main"), href: "#drive/folders" }, t(drive.folder ? "drive.change" : "drive.choose")), out)];
   },
 
   // --- Information ---
@@ -1096,7 +1168,8 @@ async function prepare() {
   // Drawing the page again would close a list that is open, or a dialog.
   api.watch(newPicture => { if (newPicture && !redrawing) pending = false; if (S.mode !== "ready" || newPicture || !document.activeElement?.closest("form, select, input[type=time], dialog")) show(newPicture, true); });
   openRow = location.hash.split("/")[1] || "";
-  addEventListener("hashchange", () => { selecting = null; if (location.hash.startsWith("#frame/")) openRow = location.hash.split("/")[1]; show(); });
+  comeBack();
+  addEventListener("hashchange", () => { comeBack(); selecting = null; if (location.hash.startsWith("#frame/")) openRow = location.hash.split("/")[1]; show(); });
   show();
   await prepare();
 })();

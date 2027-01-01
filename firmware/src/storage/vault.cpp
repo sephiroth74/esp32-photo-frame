@@ -55,6 +55,32 @@ void load_sessions(Access::Sessions &sessions) {
 
 void save_sessions(const Access::Sessions &sessions) { Opened(true).putBytes("sessions", &sessions, sizeof(sessions)); }
 
+bool load_drive(DriveAccess &access) {
+  Opened memory;
+  access = {};
+  if (!memory.isKey("drive_account"))
+    return false;
+  memory.getString("drive", access.renewal, sizeof(access.renewal));
+  memory.getString("drive_account", access.account, sizeof(access.account));
+  memory.getString("drive_folder", access.folder, sizeof(access.folder));
+  memory.getString("drive_name", access.folder_name, sizeof(access.folder_name));
+  return *access.account != 0;
+}
+
+void save_drive(const DriveAccess &access) {
+  Opened memory(true);
+  memory.putString("drive", access.renewal);
+  memory.putString("drive_account", access.account);
+  memory.putString("drive_folder", access.folder);
+  memory.putString("drive_name", access.folder_name);
+}
+
+void forget_drive() {
+  Opened memory(true);
+  for (const char *name : {"drive", "drive_account", "drive_folder", "drive_name"})
+    memory.remove(name);
+}
+
 void erase() { Opened(true).clear(); }
 
 } // namespace vault

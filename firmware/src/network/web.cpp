@@ -5,6 +5,7 @@
 #include "board/rest.h"
 #include "build.h"
 #include "hardware.h"
+#include "network/drive.h"
 #include "network/radio.h"
 #include "page.h"
 #include "storage/internal.h"
@@ -127,9 +128,11 @@ struct Call {
 static esp_err_t get_status(const Call &call) {
   Buffer<char> json;
   bool written;
+  const DriveLink drive = drive::link();
   {
     std::lock_guard lock(guard);
     WebStatus status = known;
+    status.drive = drive;
     status.refreshing |= change_asked;
     if (!call.trusted)
       status.mode = WebStatus::Mode::Code;
@@ -672,6 +675,68 @@ static esp_err_t send_details(httpd_req_t *request) {
   return send(request, write_details(d, json), json);
 }
 
+// ---- Google Drive ----
+//
+// Google may take seconds to answer: the same task does this too. It leaves the photos to the others meanwhile.
+
+static esp_err_t start_drive(const Call &call) {
+  char host[64] = "";
+  httpd_req_get_hdr_value_str(call.request, "Host", host, sizeof(host));
+  if (radio::state() != Joining::Joined) // there is no internet
+    return send(call.request, "409 Conflict", "{}");
+  Buffer<char> address, json;
+  if (!drive::start(host, address))
+    return refuse(call.request);
+  return send(call.request, write_text("address", address.data(), json), json);
+}
+
+static esp_err_t tell(httpd_req_t *request, DriveAnswer answer) {
+  static constexpr const char *kProblems[] = {"", "sign_in", "permission", "missing", "refused", "unreachable"};
+  if (answer == DriveAnswer::Ok)
+    return ok(request);
+  char json[40];
+  snprintf(json, sizeof(json), "{\"problem\":\"%s\"}", kProblems[int(answer)]);
+  return send(request, "502 Bad Gateway", json);
+}
+
+static esp_err_t finish_drive(httpd_req_t *request) {
+  Buffer<uint8_t> body;
+  if (!receive(request, kMostBody, body))
+    return ESP_FAIL;
+  const char *json = reinterpret_cast<const char *>(body.data());
+  char state[sizeof(DriveSignIn::state)], code[513];
+  if (!read_text(json, body.size() - 1, "state", state, sizeof(state)) || !read_text(json, body.size() - 1, "code", code, sizeof(code)))
+    return refuse(request);
+  store::stop();
+  return tell(request, drive::finish(state, code));
+}
+
+static esp_err_t send_drive_folder(httpd_req_t *request) {
+  const Query query(request);
+  char folder[kMostDriveId];
+  query.read("in", folder, sizeof(folder));
+  store::stop();
+  Buffer<char> json;
+  const DriveAnswer answer = drive::look(*folder ? folder : "root", json);
+  return answer == DriveAnswer::Ok ? send(request, true, json) : tell(request, answer);
+}
+
+static esp_err_t choose_drive_folder(httpd_req_t *request) {
+  Buffer<uint8_t> body;
+  if (!receive(request, kMostBody, body))
+    return ESP_FAIL;
+  const char *json = reinterpret_cast<const char *>(body.data());
+  char folder[kMostDriveId], name[kMostDriveName];
+  if (!read_text(json, body.size() - 1, "id", folder, sizeof(folder)) || !read_text(json, body.size() - 1, "name", name, sizeof(name)))
+    return refuse(request);
+  return drive::choose(folder, name) ? ok(request) : refuse(request);
+}
+
+static esp_err_t leave_drive(httpd_req_t *request) {
+  store::stop();
+  return tell(request, drive::sign_out());
+}
+
 static void finish(const Job &job, esp_err_t result) {
   const int socket = httpd_req_to_sockfd(job.request);
   httpd_req_async_handler_complete(job.request);
@@ -692,8 +757,10 @@ static void serve_photos(void *) {
     }
     if (store::wanted() || ++idle > kPatience)
       store::stop();
+    drive::rest();
   }
   store::stop();
+  drive::rest(true);
   while (xQueueReceive(jobs, &job, 0))
     finish(job, ESP_FAIL);
   working = false;
@@ -851,6 +918,11 @@ static constexpr Route kRoutes[] = {
     {HTTP_GET, "photos/example", false, nullptr, send_example},
     {HTTP_POST, "photos/together", false, nullptr, join_photos},
     {HTTP_POST, "photos/sizes", false, nullptr, send_sizes},
+    {HTTP_POST, "drive/start", false, start_drive},
+    {HTTP_POST, "drive/finish", false, nullptr, finish_drive},
+    {HTTP_GET, "drive/folders", false, nullptr, send_drive_folder},
+    {HTTP_POST, "drive/folder", false, nullptr, choose_drive_folder},
+    {HTTP_POST, "drive/out", false, nullptr, leave_drive},
 };
 
 static esp_err_t serve(httpd_req_t *request) {

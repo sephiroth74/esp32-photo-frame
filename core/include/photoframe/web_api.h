@@ -1,6 +1,7 @@
 // The messages between the frame and its pages, in JSON. Described in docs/API.md.
 #pragma once
 #include "photoframe/access.h"
+#include "photoframe/drive.h"
 #include "photoframe/settings.h"
 
 namespace pf {
@@ -41,6 +42,7 @@ struct WebStatus {
   bool prepared = false;       // the photo is a .pfr1 file
   uint32_t memory_used = 0, memory_total = 0; // KB, of the internal one
   Problem problem = Problem::None;
+  DriveLink drive;
 };
 bool write_status(const WebStatus &status, const Settings &settings, Buffer<char> &json);
 

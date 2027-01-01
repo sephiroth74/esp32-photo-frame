@@ -8,6 +8,6 @@ constexpr char kVersion[] = "2.0.0";
 constexpr pf::Features kFeatures = {
     .card = HAS_CARD,
     .internal = true, // photos sent from the phone
-    .drive = false,   // not written yet
+    .drive = false,   // people can sign in, but its photos are not shown yet
     .led = HAS_LED,
 };
