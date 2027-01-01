@@ -597,7 +597,7 @@ static esp_err_t send_sizes(httpd_req_t *request) {
   const std::unique_ptr<Work> work(new (std::nothrow) Work{library_for(settings)});
   const bool read = work && read_paths(reinterpret_cast<const char *>(body.data()), body.size() - 1, work.get(), [](void *to, const char *path) {
     Work &work = *static_cast<Work *>(to);
-    if (work.count == kMostPhotos || stopping || store::wanted())
+    if (work.count == kMostPhotos || stopping || store::wanted() || (work.count && hurried > 0))
       return;
     Size &size = work.sizes[work.count++];
     if (!work.library.size_of(path, size))

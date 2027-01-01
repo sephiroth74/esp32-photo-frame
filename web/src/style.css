@@ -75,7 +75,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   --long: min(300px, 100vw - 110px, 36vh);
   --mat: 24px;
   --wood: 10px;
-  display: grid; place-items: center;
+  position: relative; display: grid; place-items: center;
   padding: 26px 0 34px;
   overflow: clip;
   border-radius: 0 0 var(--round) var(--round);
@@ -128,7 +128,7 @@ body.alone #top, body.desk #top { position: absolute; }
   display: flex; align-items: center; gap: 14px; min-height: 52px; margin: 0 12px 12px; padding: 8px 20px;
   border-radius: var(--medium); background: var(--dark); color: var(--on-dark); box-shadow: var(--lift);
 }
-#bar > div > span { flex: 1; }
+#bar > div > span:not(.wheel) { flex: 1; }
 #bar .link { --text: #b6c6ff; white-space: nowrap; }
 #bar .choices { flex-wrap: wrap; padding-block: 12px; background: var(--surface); color: var(--ink); }
 #bar .choices .link { --text: var(--primary); }
@@ -138,6 +138,19 @@ body.alone #top, body.desk #top { position: absolute; }
 .button.fab { --fill: var(--primary); --text: var(--on-primary); min-height: 60px; padding: 0 24px 0 20px; border-radius: var(--medium); font-size: 17px; box-shadow: var(--lift); }
 .button.fab:active { border-radius: 30px; }
 .button.fab:disabled { --fill: var(--high); box-shadow: none; }
+
+/* Waiting: a wheel next to the words, a line under the small frame */
+.wheel { flex: none; display: inline-block; width: 22px; height: 22px; border: 3px solid color-mix(in srgb, currentColor 25%, transparent); border-top-color: currentColor; border-radius: 50%; animation: turning .9s linear infinite; }
+@keyframes turning { to { transform: rotate(1turn); } }
+.loading { display: flex; align-items: center; gap: 12px; }
+.loading .wheel { color: var(--primary); }
+.loading.small { margin-top: 10px; }
+.loading.small .wheel { width: 18px; height: 18px; }
+.heading .loading { margin: 0; }
+#bar .doing { min-height: 56px; }
+#wall::after { content: ""; position: absolute; bottom: 9px; left: calc(50% - 60px); width: 120px; height: 5px; border-radius: 3px; opacity: 0; transition: opacity .2s; background: linear-gradient(var(--primary), var(--primary)) 0 0 / 40% 100% no-repeat rgb(255 255 255 / .6); }
+#wall:has(.working)::after { opacity: 1; animation: passing 1.3s ease-in-out infinite; }
+@keyframes passing { from { background-position: -70% 0; } to { background-position: 170% 0; } }
 
 /* Notices: something needs fixing */
 .notice { margin: 0 0 20px; padding: 16px 20px; border-radius: var(--medium); background: var(--soft-error); color: var(--on-soft-error); }
@@ -333,4 +346,4 @@ dialog .buttons { flex-direction: row-reverse; margin-top: 24px; }
   body.walled #bar { left: var(--column); }
   #bar > div { margin: 0; }
 }
-@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } #frame.working #picture { opacity: .6; } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } :not(.wheel, #wall)::after, :not(.wheel, #wall) { animation: none !important; } #frame.working #picture { opacity: .6; } }

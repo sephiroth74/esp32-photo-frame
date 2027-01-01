@@ -47,6 +47,9 @@ const ICONS = {
 };
 const icon = name => svg("0 0 24 24", `<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[name]}</g>`, 24);
 const button = (text, onclick, kind = "", props) => h("button", { type: "button", class: "button " + kind, onclick, ...props }, text);
+// Something is being done, or is arriving.
+const wheel = () => h("span", { class: "wheel", "aria-hidden": "true" });
+const loading = (text, kind = "") => h("p", { class: "loading " + kind, role: "status" }, wheel(), h("span", {}, text));
 const link = (text, onclick) => h("button", { type: "button", class: "link", onclick }, text);
 const wifiIcon = bars => svg("0 0 24 20", [1, 2, 3].map(i => `<path d="M${12 - i * 3.4} ${17 - i * 4.2}a${i * 4.8} ${i * 4.8} 0 0 1 ${i * 6.8} 0" fill="none" stroke="#23172a" stroke-width="${i <= bars ? 3 : 1}"/>`).join("") + '<circle cx="12" cy="17" r="2" fill="#23172a"/>', 28);
 
@@ -284,12 +287,29 @@ function bar(content, kind = "") {
   $("bar").replaceChildren(...[content].flat().filter(Boolean));
 }
 let usualBar = () => bar(null), barTimer = 0;
+// What was pressed takes a while: the page says it at once, and until then it does not take anything else. Nor does it ask the
+// frame for what nobody is waiting for, because the frame answers one request at a time.
+let doing = false;
+async function during(text, work) {
+  clearTimeout(barTimer);
+  barTimer = 0;
+  doing = true;
+  bar(h("div", { class: "doing" }, wheel(), h("span", {}, text)));
+  $("page").inert = $("top").inert = $("nav").inert = true;
+  try { return await work(); } finally {
+    doing = false;
+    $("page").inert = $("top").inert = $("nav").inert = false;
+    if (!barTimer) usualBar(); // otherwise it is already saying how it went
+    fetchThumbnails();
+    measure();
+  }
+}
 function say(text, action) {
   clearTimeout(barTimer);
   bar(h("div", {}, h("span", {}, text), action));
   barTimer = setTimeout(() => { barTimer = 0; usualBar(); }, action ? 9000 : 4000);
 }
-function setBar(draw, keepMessage) { usualBar = draw; if (keepMessage && barTimer) return; clearTimeout(barTimer); barTimer = 0; draw(); }
+function setBar(draw, keepMessage) { usualBar = draw; if (doing || (keepMessage && barTimer)) return; clearTimeout(barTimer); barTimer = 0; draw(); }
 
 function ask(title, text, action, kind = "danger", other = t("cancel")) {
   return new Promise(answer => {
@@ -372,6 +392,7 @@ function show(slowly, keepMessage) {
   const ready = S.mode === "ready";
   if (!ready) name = S.mode;
   else if (!(S.pages.includes(name) || name === "skipped") && !(["photo", "pair"].includes(name) && photoAt(argument))) name = S.pages[0];
+  if (!ready) $("page").inert = false; // the frame is gone while it was doing something
   document.documentElement.lang = locale;
   const view = { wall: "", photo: null, back: null, bar: () => bar(null) };
   const content = pages[name](argument, view);
@@ -451,7 +472,7 @@ function watchTiles() {
 }
 let asking = 0;
 async function fetchThumbnails() {
-  while (asking < 2) {
+  while (asking < 2 && !doing) {
     const photo = [...near].find(one => !one.thumb && !one.asked);
     if (!photo) return;
     asking++;
@@ -478,10 +499,10 @@ async function canvasOf(file, shape) {
 // Which way the photos are turned: see api.remember(). todo: those on this page that are still unknown.
 let todo = [], measuring = false;
 async function measure() {
-  if (measuring || !todo.length || !api.sizes) return;
+  if (measuring || doing || !todo.length || !api.sizes) return;
   measuring = true;
   try {
-    while (todo.length && S.mode === "ready") {
+    while (todo.length && S.mode === "ready" && !doing) {
       const some = todo.slice(0, 32);
       (await api.sizes(some)).forEach((size, i) => { some[i].wide = size && size[0] > size[1]; });
       show(false, true);
@@ -511,9 +532,14 @@ function cannotJoin(first, second) {
   const why = ready ? t("pair.prepared", { name: ready.name }) : [first, second].some(photo => photo.wide != null && !isSide(photo, other)) && t("pair.only." + other);
   return why && ask(t("pair.cannot"), why, t("ok"), "main", "").then(() => true);
 }
+let joining = null; // the photo chosen to go with the one of this page
 async function putTogether(first, second) {
   if (await cannotJoin(first, second)) return;
-  if (!await join(first, second)) return;
+  joining = second;
+  show(false, true); // it is marked at once
+  const joined = await during(t("pair.joining"), () => join(first, second));
+  joining = null;
+  if (!joined) return show(false, true);
   selecting = null;
   go("photo/" + encodeURIComponent(first.path));
   await new Promise(done => addEventListener("hashchange", done, { once: true })); // it draws the page, and would hide the message
@@ -532,7 +558,7 @@ async function fetchList() {
 
 async function erase(photos) {
   show();
-  const failed = await api.erase(photos).catch(() => photos.length);
+  const failed = await during(t("photos.deleting"), () => api.erase(photos).catch(() => photos.length));
   show();
   say(failed ? tn("photos.not_deleted", failed) : tn("photos.deleted", photos.length));
 }
@@ -609,7 +635,7 @@ async function fetchDetails() {
 }
 
 const tile = (photo, label, onclick, ...over) => h("button", {
-  type: "button", class: "tile", "aria-label": label + (photo.with ? ", " + t("pair.with", { name: nameAt(photo.with) }) : ""), "aria-pressed": selecting && String(selecting.has(photo)), "data-key": "photo" + photo.path, onclick,
+  type: "button", class: "tile", "aria-label": label + (photo.with ? ", " + t("pair.with", { name: nameAt(photo.with) }) : ""), "aria-pressed": selecting ? String(selecting.has(photo)) : joining === photo && "true", "data-key": "photo" + photo.path, onclick,
 }, square(photo), photo.with && h("span", { class: "joined" }, drawing(portrait(), portrait() ? [[6, 6, 36, 29], [6, 39, 36, 29]] : [[6, 6, 29, 36], [39, 6, 29, 36]])), over);
 const nameAt = path => S.list.find(photo => photo.path === path)?.name || path;
 const dithering = name => name === "ordered" ? t("adjust.ordered") : name.replace(/(^|-)\w/g, letter => letter.toUpperCase());
@@ -673,16 +699,16 @@ const pages = {
 
     return [
       notices,
-      !missing && h("div", { class: "on_wall" }, wallText && h("p", {}, wallText), h("div", { class: "buttons" },
+      !missing && h("div", { class: "on_wall" }, wallText && (changing() ? loading(t("wall.refreshing")) : h("p", {}, wallText)), h("div", { class: "buttons" },
         behind && button(t("done"), finish, "", { disabled: waiting.length > cut.length }), (S.list?.length > 1 || S.shown) && button(t("wall.change"), () => changePhoto(), "", { disabled: changing(), "data-key": "change" }))),
       interrupted, sending,
-      !missing && h("div", { class: "heading" }, h("h2", {}, S.list ? tn("photos." + source, good.length) : t("photos.looking")), good.length > 0 && !waiting.length && !selecting && link(t("photos.select"), () => { selecting = new Set(); show(); })),
+      !missing && h("div", { class: "heading" }, S.list ? h("h2", {}, tn("photos." + source, good.length)) : loading(t("photos.looking")), good.length > 0 && !waiting.length && !selecting && link(t("photos.select"), () => { selecting = new Set(); show(); })),
       bad > 0 && !selecting && h("div", { class: "notice mild", style: "margin-top:14px" }, h("h2", {}, tn("photos.skipped", bad)), h("a", { href: "#skipped" }, t("photos.skipped.see"))),
       !missing && good.length > 1 && h("div", { class: "filters" },
         Object.keys(count).length > 1 && h("select", field("folder", { class: "chip", "aria-label": t("frame.folder"), "aria-pressed": folder !== null && "true", onchange: e => { folder = e.target.value ? e.target.value.slice(1) : null; most = 60; show(); } }),
           [["", t("photos.folders")], ...Object.keys(count).sort().map(name => ["/" + name, `${name || t("photos.no_folder")} (${count[name]})`])].map(([value, text]) => h("option", { value, selected: value === (folder === null ? "" : "/" + folder) }, text))),
         ["portrait", "landscape"].map(one => h("button", field("side_" + one, { type: "button", class: "chip", "aria-pressed": String(side === one), onclick: () => { side = side === one ? "" : one; most = 60; show(); } }), side === one && icon("check"), t("photos.side." + one)))),
-      !missing && todo.length > 0 && h("p", { class: "small" }, t("photos.measuring", { n: here.length - todo.length, total: here.length })),
+      !missing && todo.length > 0 && loading(t("photos.measuring", { n: here.length - todo.length, total: here.length }), "small"),
       !missing && side && !todo.length && !chosen.length && h("p", {}, t("photos.side.none")),
       !missing && h("div", { class: "grid" },
         arriving,
@@ -712,10 +738,10 @@ const pages = {
           if (!await ask(tn("photos.delete", 1) + "?", t("photos.delete." + S.settings.photos.source), t("delete"))) return;
           photo.gone = true; go("photos"); await erase([photo]);
         })),
-      photo.prepared ? h("p", { class: "small gap" }, t("photo.prepared")) : photo.known && [
+      photo.prepared ? h("p", { class: "small gap" }, t("photo.prepared")) : !photo.known ? !photo.problem && loading(t("photo.loading"), "gap") : [
         sideways && other && [h("h2", { class: "gap" }, t("pair.with", { name: other.name })), h("p", { class: "small", style: "margin-top:4px" }, t("pair.with.what")),
-          h("div", { class: "buttons" }, button(t("pair.swap"), async () => { if (await join(...photo.adjust.second ? [photo, other] : [other, photo])) shown ? saved() : (show(true), say(t("saved"))); }),
-            !direct() && button(t("pair.part"), async () => { if (await join(photo)) { show(true); say(t("pair.parted")); } }), h("a", { class: "button", href: "#photo/" + encodeURIComponent(other.path) }, t("photos.open", { name: other.name })))],
+          h("div", { class: "buttons" }, button(t("pair.swap"), async () => { if (await during(t("pair.swapping"), () => join(...photo.adjust.second ? [photo, other] : [other, photo]))) shown ? saved() : (show(true), say(t("saved"))); }),
+            !direct() && button(t("pair.part"), async () => { if (await during(t("pair.parting"), () => join(photo))) { show(true); say(t("pair.parted")); } }), h("a", { class: "button", href: "#photo/" + encodeURIComponent(other.path) }, t("photos.open", { name: other.name })))],
         h("h2", { class: "gap" }, t("photo.adjust")), h("p", { class: "small", style: "margin-top:4px" }, t("photo.adjust.what")),
         sideways && !other && [picker("fit", t("photo.fit"), [["", t("photo.fit.default")], ...(direct() ? ["crop", "whole"] : ["pairs", "crop", "whole"]).map(fit => [fit, t("frame.other." + fit)])], photo.adjust.fit || "", value => { change("fit", value || null); keep(); }),
           !direct() && [(photo.adjust.fit || S.settings.photos.turned_other_way) === "pairs" && h("p", { class: "small", style: "margin:6px 0 0" }, t("pair.auto")),
@@ -738,8 +764,8 @@ const pages = {
     measure();
     return [
       h("h1", {}, t("pair.choose")), h("p", {}, t(portrait() ? "pair.below" : "pair.beside", { name: photo.name })),
-      todo.length > 0 ? h("p", { class: "small" }, t("photos.measuring", { n: others.length - todo.length, total: others.length })) : !fitting.length && h("p", {}, t("pair.none." + way)),
-      h("div", { class: "grid" }, fitting.slice(0, most).map(one => tile(one, one.name, () => putTogether(photo, one)))),
+      todo.length > 0 ? loading(t("photos.measuring", { n: others.length - todo.length, total: others.length }), "small") : !fitting.length && h("p", {}, t("pair.none." + way)),
+      h("div", { class: "grid" }, fitting.slice(0, most).map(one => tile(one, one.name, () => putTogether(photo, one), one === joining && h("span", { class: "mark" })))),
       fitting.length > most && h("div", { id: "more" }),
     ];
   },
@@ -902,7 +928,7 @@ const pages = {
     return [h("h1", {}, t("info.title")), h("div", { class: "buttons top" }, button(t("keys.open"), showKeys)),
       S.problems.length ? S.problems.map(p => h("div", { class: "notice" }, h("h2", {}, t("problem." + p.id)), h("p", {}, remedy(p)), h("p", { class: "small" }, p.since ? t("info.since", { code: p.code, time: moment(p.since) }) : p.code))) : h("p", {}, t("info.fine")),
       list(facts),
-      h("h2", { class: "gap" }, t("info.support")), d ? list(technical) : h("p", { role: "status" }, t("info.looking")),
+      h("h2", { class: "gap" }, t("info.support")), d ? list(technical) : loading(t("info.looking")),
       d && h("div", { class: "buttons" }, button(t("info.copy"), copy)),
       h("h2", { class: "gap" }, t("info.reset")), h("p", {}, t("info.reset.what"))];
   },

@@ -90,7 +90,7 @@ const Fake = (() => {
       await this.refresh();
     },
     async adjust() { return true; },
-    async together() { await wait(300); return true; },
+    async together() { await wait(this.slow || 300); return true; },
     async erase(photos) {
       await wait(500);
       for (const list of ["photos", "skipped"]) state[list] = state[list].filter(photo => !photos.includes(photo));
