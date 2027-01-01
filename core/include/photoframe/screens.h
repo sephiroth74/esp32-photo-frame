@@ -40,13 +40,14 @@ bool draw_screen(Screen screen, const ScreenContent &content, const Panel &panel
 // Icons in the bottom right corner of the photo. badges = combination of Badge. Returns the width used.
 int draw_badges(uint8_t badges, const Panel &panel, uint8_t rotation, Frame &frame);
 
-// Texts over the photo, at the bottom left. They are settings: by default there is only draw_badges().
+// Texts over the photo. They are settings: by default there is only draw_badges().
 struct PhotoOverlay {
   const char *locale = nullptr;
   bool bar = false; // status bar; it already contains the problem icons
   StatusBar status;
   bool pair = false;  // two photos: each one has its texts in its half
   PhotoLabels labels; // what is empty is not written
+  LabelPlace place = LabelPlace::BottomLeft;
   bool empty() const { return !bar && !status.badges && labels == PhotoLabels{}; }
 };
 bool draw_photo_overlay(const PhotoOverlay &overlay, const Panel &panel, uint8_t rotation, Frame &frame);

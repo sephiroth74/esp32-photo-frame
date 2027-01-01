@@ -46,7 +46,8 @@ The web interface and the apps send and receive this same JSON. These are the de
     "problem_icons": true,
     "status_bar": false,
     "date": false,
-    "name": false
+    "name": false,
+    "text_position": "bottom-left"
   }
 }
 ```
@@ -67,7 +68,8 @@ The web interface and the apps send and receive this same JSON. These are the de
 | `image.dithering` | `floyd-steinberg`, `atkinson`, `stucki`, `jarvis`, `ordered` | How the six inks are mixed |
 | `image.dithering_strength` | 0 to 1 | |
 | `image.colors` | `pure`, `real` | Colors used to choose the inks: ideal, or those measured on the panel, if known |
-| `on_photo.…` | `true`, `false` | What is drawn over the photo. `date`, `name`: [where they come from](DEVICE_UX.md#2-photo) |
+| `on_photo.problem_icons`, `status_bar`, `date`, `name` | `true`, `false` | What is drawn over the photo. Date and name: [where they come from](DEVICE_UX.md#2-photo) |
+| `on_photo.text_position` | `bottom-left`, `bottom-center`, `bottom-right`, `top-left`, `top-center`, `top-right` | Where date and name are written. In a pair, in each half |
 
 Rules, checked in [`core/tests/test_settings.cpp`](../core/tests/test_settings.cpp):
 

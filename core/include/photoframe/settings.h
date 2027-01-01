@@ -45,6 +45,7 @@ struct Settings {
 
   // Drawn over the photo
   bool icons = true, bar = false, date = false, name = false;
+  LabelPlace place = LabelPlace::BottomLeft; // of date and name
 };
 
 const char *to_string(Source source);

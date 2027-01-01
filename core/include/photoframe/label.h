@@ -19,6 +19,10 @@ struct PhotoLabels {
   bool operator==(const PhotoLabels &) const = default;
 };
 
+// Where it is written on the photo.
+enum class LabelPlace : uint8_t { BottomLeft, BottomCenter, BottomRight, TopLeft, TopCenter, TopRight };
+constexpr int kLabelPlaceCount = 6;
+
 // path: the file, also with its folders. Without a date in the photo, the one in the name of the file is used: many
 // phones write it there, and WhatsApp removes the other one.
 PhotoLabel label_for(const char *path, const Date &taken);

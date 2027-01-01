@@ -250,6 +250,7 @@ static PhotoOverlay photo_overlay(const PhotoLabels &texts) {
     overlay.status.badges = 0;
   overlay.pair = !texts.second.empty();
   overlay.labels = shown_labels(settings, texts);
+  overlay.place = settings.place;
   return overlay;
 }
 

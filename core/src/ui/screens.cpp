@@ -65,15 +65,15 @@ public:
   }
 
   // White band at the top with the status bar, over the photo.
+  int photo_bar_height() const { return mm10(15 + 55 + 12); }
   bool photo_bar() {
-    canvas_.fill({0, 0, canvas_.width(), mm10(15 + 55 + 12)}, kWhite);
+    canvas_.fill({0, 0, canvas_.width(), photo_bar_height()}, kWhite);
     status_bar(mm10(15));
     return done();
   }
 
-  // White box at the bottom left of the area: date taken and name, shortened if needed. right = space already used on the
-  // right.
-  void photo_caption(const PhotoLabel &label, const Rect &area, int right) {
+  // White box at one side of the area: date taken and name, shortened if needed.
+  void photo_caption(const PhotoLabel &label, const Rect &area, LabelPlace place) {
     const Font &font = *fonts_.small;
     char text[kTextSize] = {}, date[40] = {}, name[PhotoLabel::kMostName];
     if (label.taken.year > 0) {
@@ -86,7 +86,7 @@ public:
     std::snprintf(text, sizeof(text), "%s%s%s", date, date[0] && name[0] ? " · " : "", name);
     if (!text[0])
       return;
-    const int margin = mm10(30), pad = mm10(15), room = area.w - 2 * margin - 2 * pad - right;
+    const int margin = mm10(30), pad = mm10(15), room = area.w - 2 * margin - 2 * pad;
     if (text_width(text, font) > room) {
       const int dots = text_width("…", font);
       const char *end = text, *last = text;
@@ -96,8 +96,10 @@ public:
       }
       std::snprintf(text + (last - text), 4, "…");
     }
-    const int h = font.line_height + 2 * mm10(8), x = area.x + margin, y = area.y + area.h - margin - h;
-    canvas_.round_rect({x, y, text_width(text, font) + 2 * pad, h}, mm10(20), kWhite);
+    const int w = text_width(text, font) + 2 * pad, h = font.line_height + 2 * mm10(8), free = area.w - 2 * margin - w;
+    const int x = area.x + margin + free * (int(place) % 3) / 2; // left, center, right
+    const int y = place >= LabelPlace::TopLeft ? area.y + margin : area.y + area.h - margin - h;
+    canvas_.round_rect({x, y, w, h}, mm10(20), kWhite);
     canvas_.text(x + pad, y + mm10(8) + font.ascent, text, font, kBlack);
   }
 
@@ -542,17 +544,19 @@ bool draw_photo_overlay(const PhotoOverlay &overlay, const Panel &panel, uint8_t
   Layout layout(content, panel, rotation, frame);
   if (!layout.valid())
     return false;
-  bool ok = true;
-  int right = 0;
-  if (overlay.bar)
-    ok = layout.photo_bar();
-  else
-    right = draw_badges(overlay.status.badges, panel, rotation, frame);
   const Size view = panel.viewer(rotation);
-  if (overlay.pair)
-    layout.photo_caption(overlay.labels.first, pair_slot(view, 0, pair_gap(panel)), 0);
-  layout.photo_caption(overlay.pair ? overlay.labels.second : overlay.labels.first,
-                       overlay.pair ? pair_slot(view, 1, pair_gap(panel)) : Rect{0, 0, view.w, view.h}, right);
+  const bool at_top = overlay.place >= LabelPlace::TopLeft;
+  const int bar = overlay.bar ? layout.photo_bar_height() : 0;
+  const bool ok = !overlay.bar || layout.photo_bar();
+  const int icons = overlay.bar ? 0 : draw_badges(overlay.status.badges, panel, rotation, frame);
+  for (int i = 0; i < (overlay.pair ? 2 : 1); i++) {
+    Rect area = overlay.pair ? pair_slot(view, i, pair_gap(panel)) : Rect{0, 0, view.w, view.h};
+    if (at_top && area.y == 0)
+      area.y += bar, area.h -= bar;
+    if (!at_top && area.x + area.w == view.w && area.y + area.h == view.h)
+      area.w -= icons;
+    layout.photo_caption(i ? overlay.labels.second : overlay.labels.first, area, overlay.place);
+  }
   return ok;
 }
 

@@ -19,6 +19,8 @@ static constexpr size_t kMostJson = 16 * 1024;
 static constexpr const char *kSources[] = {"card", "internal", "drive"};
 static constexpr const char *kOrders[] = {"random", "name"};
 static constexpr const char *kOtherWays[] = {"pairs", "crop", "whole"};
+static constexpr const char *kPlaces[kLabelPlaceCount] = {"bottom-left", "bottom-center", "bottom-right",
+                                                          "top-left",    "top-center",    "top-right"};
 static constexpr const char *kOrientations[] = {"landscape", "portrait"};
 static constexpr const char *kColors[] = {"pure", "real"}; // of the inks: see Panel
 
@@ -177,6 +179,7 @@ SettingsResult read_settings(const char *text, size_t length, const Panel &panel
   on_photo.flag("status_bar", settings.bar);
   on_photo.flag("date", settings.date);
   on_photo.flag("name", settings.name);
+  on_photo.choice("text_position", kPlaces, [&](int i) { return settings.place = LabelPlace(i), true; });
   return result;
 }
 
@@ -222,6 +225,7 @@ bool write_settings(const Settings &s, Buffer<char> &json) {
   on_photo["status_bar"] = s.bar;
   on_photo["date"] = s.date;
   on_photo["name"] = s.name;
+  on_photo["text_position"] = kPlaces[int(s.place)];
 
   const size_t length = measureJsonPretty(document);
   return !document.overflowed() && json.resize(length + 1) && serializeJsonPretty(document, json.data(), json.size()) == length;

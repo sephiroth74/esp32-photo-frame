@@ -181,7 +181,8 @@ With a 4:3 photo on the 7.3" panel, cropping removes about 55% of the image, the
 | Night pause | 23:00 to 7:00 | other times, or no pause |
 | Problem icons | on | off |
 | Status bar on the photo | off | on: date and time, WiFi, battery |
-| Text on the photo | none | date taken, photo name |
+| Text on the photo | none | date taken, photo name, or both |
+| Position of the text | bottom left | bottom or top; left, center or right |
 
 With status bar and text turned on, and with text on a pair:
 
@@ -191,7 +192,7 @@ With status bar and text turned on, and with text on a pair:
 
 **Name:** the one of the file, without folder and extension. Emoji are left out. A name in an alphabet that the fonts do not have, like Greek or Chinese, is not written.
 
-In a pair each photo has its own text. Texts that are too long end with "…".
+In a pair each photo has its own text, in the same position of its half. The text never covers the status bar or the icons. Texts that are too long end with "…".
 
 The bar takes a white strip at the top and covers that part of the photo. The time is that of the last drawing, not the current one: this is why it says "Updated".
 

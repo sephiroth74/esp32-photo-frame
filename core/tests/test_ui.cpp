@@ -105,20 +105,35 @@ int main() {
               CHECK(frame.create(*panel) == Status::Ok);
               frame.fill(kBlack);
               CHECK(draw_photo_overlay(o, *panel, rotation, frame));
-              // Each text in its place: white just inside the corner of the box, black around it.
+              // Each text in its place, without covering the bar or the icons.
               const Size view = panel->viewer(rotation);
-              const int mm = panel->ppi * 10 / 254, margin = (panel->ppi * 30 + 127) / 254;
-              for (int i = 0; i <= int(pair); i++) {
-                const Rect area = pair ? pair_slot(view, i, pair_gap(*panel)) : Rect{0, 0, view.w, view.h};
-                const int x = area.x + margin + 3 * mm, y = area.y + area.h - margin;
-                const auto at = [&](int px, int py) {
-                  const Point p = to_native({px, py}, panel->native(), rotation);
-                  return frame.get(p.x, p.y);
-                };
-                CHECK_MSG(at(x, y - mm / 2) == kWhite && at(x, y + mm) == kBlack && at(area.x + mm, y - mm) == kBlack,
-                          "%s, rotation %d, bar %d, pair %d, text %d: %d %d %d", panel->id, rotation, bar, pair, i, at(x, y - mm / 2),
-                          at(x, y + mm), at(area.x + mm, y - mm));
-                CHECK(at(area.x + area.w - 1, y - mm) == kBlack);
+              const int margin = (panel->ppi * 30 + 127) / 254, bar_height = (panel->ppi * 82 + 127) / 254;
+              const auto at = [&](int px, int py) {
+                const Point p = to_native({px, py}, panel->native(), rotation);
+                return frame.get(p.x, p.y);
+              };
+              for (int place = 0; place < kLabelPlaceCount; place++) {
+                o.place = LabelPlace(place);
+                frame.fill(kBlack);
+                CHECK(draw_photo_overlay(o, *panel, rotation, frame));
+                const int badges = bar ? 0 : draw_badges(o.status.badges, *panel, rotation, frame);
+                for (int i = 0; i <= int(pair); i++) {
+                  Rect area = pair ? pair_slot(view, i, pair_gap(*panel)) : Rect{0, 0, view.w, view.h};
+                  const bool top = place >= 3, last = i == int(pair);
+                  // The row in the middle of the box border: from there, its left and right ends are found.
+                  const int y = top ? area.y + margin + (bar && area.y == 0 ? bar_height : 0) + 2 : area.y + area.h - margin - 3;
+                  const int end = area.x + area.w - (last && !top ? badges : 0);
+                  int from = area.x, to = end - 1;
+                  while (from < to && at(from, y) == kBlack)
+                    from++;
+                  while (from < to && at(to, y) == kBlack)
+                    to--;
+                  const int left = from - area.x, right = end - 1 - to, corner = panel->ppi * 20 / 254;
+                  const int column = place % 3;
+                  CHECK_MSG(from < to && left >= margin && right >= margin && (column != 0 || left <= margin + corner) &&
+                                (column != 2 || right <= margin + corner) && (column != 1 || std::abs(left - right) <= 1),
+                            "%s, rotation %d, bar %d, pair %d, text %d, place %d: %d %d", panel->id, rotation, bar, pair, i, place, left, right);
+                }
               }
             }
           }

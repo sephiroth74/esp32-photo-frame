@@ -76,7 +76,8 @@ static void test_defaults() {
     "problem_icons": true,
     "status_bar": false,
     "date": false,
-    "name": false
+    "name": false,
+    "text_position": "bottom-left"
   }
 })";
   std::string json = json_of(s);
@@ -90,14 +91,15 @@ static void test_round_trip() {
     "change":{"by_itself":false,"every_minutes":5,"night_pause":false,"night_from":"00:00","night_to":"23:59"},
     "frame":{"orientation":"landscape","upside_down":true,"led":false},
     "image":{"brightness":0.75,"contrast":1,"saturation":0,"dithering":"jarvis","dithering_strength":0.5,"colors":"real"},
-    "on_photo":{"problem_icons":false,"status_bar":true,"date":true,"name":true}})";
+    "on_photo":{"problem_icons":false,"status_bar":true,"date":true,"name":true,"text_position":"top-center"}})";
   CHECK(read(changed, s).ok());
   for (int i = 0; i < 2; i++) { // as read, and after writing and reading it again
     CHECK(s.source == Source::Drive && std::string(s.folder) == "Città/mare \"2026\"" && s.order == PhotoOrder::Name);
     CHECK(s.other_way == OtherWay::Whole && !s.timing.by_itself && s.timing.interval_s == 300 && !s.timing.night);
     CHECK(s.timing.night_start == 0 && s.timing.night_end == 23 * 60 + 59 && !s.portrait && s.upside_down && !s.led);
     CHECK(s.image.brightness == 0.75f && s.image.contrast == 1 && s.image.saturation == 0 && s.image.strength == 0.5f);
-    CHECK(s.image.dither == Dither::Jarvis && s.image.palette == kColor.measured && !s.icons && s.bar && s.date && s.name);
+    CHECK(s.image.dither == Dither::Jarvis && s.image.palette == kColor.measured && !s.icons && s.bar && s.date && s.name &&
+          s.place == LabelPlace::TopCenter);
     const std::string json = json_of(s);
     s = default_settings(kColor, kAll);
     CHECK(read(json, s).ok());
@@ -129,7 +131,7 @@ static void test_refused() {
            R"({"change":{"night_to":"07:60"}})", R"({"change":{"night_to":"07:000"}})", R"({"change":{"night_to":700}})",
            R"({"image":{"brightness":0}})", R"({"image":{"brightness":"2"}})", R"({"image":{"contrast":1e9}})",
            R"({"image":{"saturation":-1}})", R"({"image":{"dithering":"none"}})", R"({"image":{"dithering_strength":1.1}})",
-           R"({"frame":{"orientation":"square"}})", R"({"on_photo":{"date":"yes"}})",
+           R"({"frame":{"orientation":"square"}})", R"({"on_photo":{"date":"yes"}})", R"({"on_photo":{"text_position":"middle"}})",
        }) {
     Settings s = original;
     const SettingsResult result = read(json, s);
