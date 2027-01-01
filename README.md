@@ -21,7 +21,7 @@ An open-source digital photo frame with a low-power e-paper display and an ESP32
 | Image engine: crop, resize, dithering, [`.pfr1` files](docs/PFR_FORMAT.md) | Ready: same results on macOS, in WebAssembly and on the ESP32-S3 |
 | Frame screens and button behaviour | Ready, simulated on a computer ([description](docs/DEVICE_UX.md)) |
 | Command line tool | Ready, tested on macOS |
-| Firmware | Started: converts JPEG photos, progressive ones included, drives the 7.3" display and shows the photos on the SD card. [Speed on the ProS3-D](firmware/src/bench/README.md) |
+| Firmware | Started: converts JPEG photos, progressive ones included, drives the 7.3" display and shows the photos on the SD card. [Settings and hardware files](docs/SETTINGS.md), [speed on the ProS3-D](firmware/src/bench/README.md) |
 | Web interface served by the frame | Not started |
 | Google Drive | Not started |
 | Desktop app: macOS first, then Windows and Linux | Not started |

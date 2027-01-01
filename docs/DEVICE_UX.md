@@ -26,6 +26,8 @@ Describes what the display shows, what the buttons do and what happens when some
 | 10 to 20 s | blinking red | nothing happens: use it to cancel |
 | 20 s | steady red | [Erase everything?](#7-erase-everything) opens, without waiting for the release |
 
+The LED can be turned off in the settings: gestures work all the same.
+
 The LED also answers after the gesture:
 
 | LED | Meaning |
@@ -159,13 +161,15 @@ The frame keeps a copy of the current photo in its internal memory. It can there
 
 With a 4:3 photo on the 7.3" panel, cropping removes about 55% of the image, the pair about 9%.
 
-**Settings that change this screen**, all from the phone or the apps:
+**Settings that change this screen**, all from the phone or the apps. [Names and limits](SETTINGS.md):
 
 | Setting | Default | Alternatives |
 |---|---|---|
 | Photos turned the other way | in pairs; an unpaired one whole, with white borders | always cropped, always whole |
+| Source | SD card, if the frame has a slot | photos sent from the phone, Google Drive; only those the frame supports |
+| Folder | all the photos | only one folder |
 | Order | random, without repeating until all have been shown | by file name |
-| Photo change | every 4 hours | to be chosen |
+| Photo change | every 4 hours | from 5 minutes to 30 days, or only with NEXT |
 | Night pause | 23:00 to 7:00 | other times, or no pause |
 | Problem icons | on | off |
 | Status bar on the photo | off | on: date and time, WiFi, battery |
@@ -306,13 +310,14 @@ The bar takes a white strip at the top and covers that part of the photo. The ti
 
 ## Photos the board can convert
 
-Photos sent from the web page or the apps arrive already converted, so they have no limits here. JPEG files found on the SD card or on Google Drive are converted by the board, which has little memory. For every board and panel, `platformio.ini` sets:
+Photos sent from the web page or the apps arrive already converted, so they have no limits here. JPEG files found on the SD card or on Google Drive are converted by the board, which has little memory. For every board and panel, the section `jpeg` of the [hardware file](SETTINGS.md#hardware) sets the limits:
 
 | Setting | Meaning | ProS3-D with the 7.3" panel |
 |---|---|---|
-| `JPEG_ENABLED` | 0 = the board converts nothing and only shows `.pfr1` files | 1 |
-| `JPEG_MOST_BYTES` | Larger files are skipped | 20 MB |
-| `JPEG_MOST_PIXELS` | Photos with more pixels are skipped | 52 megapixels |
+| `most_megabytes` | Larger files are skipped | 20 MB |
+| `most_megapixels` | Photos with more pixels are skipped | 52 megapixels |
+
+Without that section the board converts nothing, and only shows `.pfr1` files.
 
 A photo within the limits is skipped too, if the free memory is not enough when its turn comes.
 

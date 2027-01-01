@@ -3,7 +3,6 @@
 #include <cstdio>
 #include <cstring>
 #include <dirent.h>
-#include <fcntl.h>
 #include <initializer_list>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -200,7 +199,10 @@ bool Library::scan(const PhotoPosition &after) {
   found_count_ = 0;
   photos_ = others_ = 0;
   char path[PhotoPosition::kMostPath] = "";
-  return scan_folder(after, path, 0);
+  if (!*config_.inside)
+    return scan_folder(after, path, 0);
+  // That folder may have been deleted: in that case there are no photos, as long as the card responds.
+  return append(path, sizeof(path), config_.inside) && scan_folder(after, path, 1) && (photos_ > 0 || responds());
 }
 
 bool Library::responds() const {
@@ -344,42 +346,6 @@ Status Library::open_photo(const char *path, Frame &frame) {
 
 // ---- Copies ----
 
-// Writes a whole file, or nothing: if the power goes out halfway, only a .tmp is left. The parts are written one after the other.
-struct Part {
-  const uint8_t *data;
-  size_t bytes;
-};
-
-static bool write_file(const char *temporary, const char *path, const Part *parts, int count) {
-  const int file = ::open(temporary, O_WRONLY | O_CREAT | O_TRUNC, 0666);
-  if (file < 0)
-    return false;
-  constexpr size_t kBlock = 16 * 1024;
-  Buffer<uint8_t> block; // small blocks are slow, and the card cannot take data directly from every kind of memory
-  bool ok = block.resize(kBlock);
-  size_t filled = 0;
-  for (int i = 0; ok && i < count; i++)
-    for (size_t done = 0; ok && done < parts[i].bytes;) {
-      const size_t left = parts[i].bytes - done, some = left < kBlock - filled ? left : kBlock - filled;
-      std::memcpy(block.data() + filled, parts[i].data + done, some);
-      filled += some, done += some;
-      if (filled == kBlock) {
-        ok = ::write(file, block.data(), filled) == ssize_t(filled);
-        filled = 0;
-      }
-    }
-  ok = ok && (filled == 0 || ::write(file, block.data(), filled) == ssize_t(filled));
-  ok = fsync(file) == 0 && ok;
-  ok = ::close(file) == 0 && ok;
-  if (ok) {
-    ::unlink(path); // on a FAT card a file cannot take the place of another
-    ok = ::rename(temporary, path) == 0;
-  }
-  if (!ok)
-    ::unlink(temporary);
-  return ok;
-}
-
 bool Library::save(uint64_t name, uint32_t origin, const Frame &frame) const {
   PfrHeader header = pfr_header_for(frame, config_.options.rotation);
   header.origin = origin;
@@ -388,7 +354,7 @@ bool Library::save(uint64_t name, uint32_t origin, const Frame &frame) const {
   const uint32_t crc = crc32(frame.data(), frame.bytes());
   for (int i = 0; i < 4; i++)
     end[i] = uint8_t(crc >> (8 * i));
-  const Part parts[] = {{start, sizeof(start)}, {frame.data(), frame.bytes()}, {end, sizeof(end)}};
+  const FilePart parts[] = {{start, sizeof(start)}, {frame.data(), frame.bytes()}, {end, sizeof(end)}};
   char temporary[kMostFullPath], path[kMostFullPath];
   if (!copy_path(name, ".tmp", temporary) || !copy_path(name, ".pfr1", path))
     return false;
@@ -399,7 +365,7 @@ bool Library::save_failure(uint64_t name, uint32_t origin, Status status) const 
   uint8_t content[5];
   std::memcpy(content, &origin, 4);
   content[4] = uint8_t(status);
-  const Part part = {content, sizeof(content)};
+  const FilePart part = {content, sizeof(content)};
   char temporary[kMostFullPath], path[kMostFullPath];
   if (!copy_path(name, ".tmp", temporary) || !copy_path(name, ".bad", path))
     return false;
@@ -431,10 +397,10 @@ template <typename Use> static void for_each_copy(char *folder, Use use) {
 }
 
 void Library::list_copies(unsigned group) {
-  copy_count_ = 0;
+  copy_count_ = 0; // with config_.inside, the other photos are not seen: nothing can be said about their copies
   char inside[32], folder[kMostFullPath];
   std::snprintf(inside, sizeof(inside), "%s/%x", kCopies, group);
-  if (!config_.keep_copies || !full_path(inside, folder) || !copies_.resize(kMostCopies))
+  if (!config_.keep_copies || *config_.inside || !full_path(inside, folder) || !copies_.resize(kMostCopies))
     return;
   for_each_copy(folder, [&](const char *, uint64_t name) {
     if (copy_count_ < kMostCopies)

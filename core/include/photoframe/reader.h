@@ -1,4 +1,4 @@
-// A file to read, wherever it is.
+// Files: to read, wherever they are, and to write.
 #pragma once
 #include "photoframe/base.h"
 
@@ -52,5 +52,12 @@ private:
   size_t start_ = 0, filled_ = 0, at_ = 0; // position of the block in the file, its bytes, position inside it
   bool failed_ = false;
 };
+
+struct FilePart {
+  const uint8_t *data;
+  size_t bytes;
+};
+// Writes the parts one after the other: the whole file, or nothing. If the power goes out halfway, only the temporary one is left.
+bool write_file(const char *temporary, const char *path, const FilePart *parts, int count);
 
 } // namespace pf

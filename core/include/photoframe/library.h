@@ -37,6 +37,7 @@ public:
 
   struct Config {
     const char *folder = "";
+    const char *inside = ""; // only the photos in this folder inside the other one; empty = all
     const Panel *panel = nullptr;
     RenderOptions options;
     PhotoOrder order = PhotoOrder::Random;

@@ -63,6 +63,6 @@ Photos found on the card, measured with [the card test](../card_test/main.cpp) o
 
 - **Convert each photo once** and keep the `.pfr1` file.
 - **Decode the JPEG at half size** when the photo is at least twice as large as the area to fill. A 12 MP photo qualifies on the 7.3" panel, not on the 7.09" one.
-- **Skip photos beyond the limits of the board**, set in `platformio.ini` (see [`src/jpeg.h`](../jpeg.h)). Where memory is too small, `JPEG_ENABLED=0` leaves the decoders out of the firmware.
+- **Skip photos beyond the limits of the board**, set in the [hardware file](../../../docs/SETTINGS.md#hardware). Where memory is too small, leaving out its section `jpeg` also leaves the decoders out of the firmware.
 - **Read the SD card over SDMMC**, and fall back to SPI if the card does not answer, for example after using another firmware.
 - **Put blocks up to 64 KB in internal memory.** This is more than twice as fast as using only PSRAM on the 7.3" panel. It takes up to 187 KB of internal memory, so convert with the WiFi off.

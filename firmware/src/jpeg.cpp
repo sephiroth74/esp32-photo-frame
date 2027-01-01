@@ -1,6 +1,6 @@
 #include "jpeg.h"
 
-#if JPEG_ENABLED
+#if HAS_JPEG
 #include "photoframe/progressive.h"
 #include <JPEGDEC.h>
 #include <algorithm>

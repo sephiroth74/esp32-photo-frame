@@ -1,0 +1,75 @@
+// What people choose from the phone or the apps. It is kept in a JSON file in the memory of the frame, and the web
+// interface and the apps send and receive the same JSON. Described in docs/SETTINGS.md.
+//
+// WiFi passwords and the Google sign-in are not here, so this file can be copied and shared.
+#pragma once
+#include "photoframe/flow.h"
+#include "photoframe/library.h"
+
+namespace pf {
+
+enum class Source : uint8_t { Card, Internal, Drive };
+constexpr int kSourceCount = 3;
+
+// What this frame has. It limits what can be chosen.
+struct Features {
+  bool card = false;     // SD slot
+  bool internal = false; // photos sent from the phone, kept in the memory of the frame
+  bool drive = false;
+  bool led = false;
+
+  bool has(Source source) const { return source == Source::Card ? card : (source == Source::Internal ? internal : drive); }
+};
+
+// Photos turned the other way from the frame.
+enum class OtherWay : uint8_t { Pairs, Crop, Whole };
+
+struct Settings {
+  static constexpr size_t kMostFolder = 128;
+
+  // Where the photos come from, and in which order
+  Source source = Source::Card;
+  char folder[kMostFolder] = ""; // only the photos in this folder; empty = all
+  PhotoOrder order = PhotoOrder::Random;
+  OtherWay other_way = OtherWay::Pairs;
+
+  // When they change. NEXT always works
+  FlowConfig timing;
+
+  // How the frame hangs
+  bool portrait = true, upside_down = false;
+  bool led = true;
+
+  // Starting point for every photo. Only the tones, the dithering and the palette are used: see render_options()
+  RenderOptions image;
+
+  // Drawn over the photo
+  bool icons = true, bar = false, date = false, name = false;
+};
+
+const char *to_string(Source source);
+
+Settings default_settings(const Panel &panel, const Features &features);
+
+struct SettingsResult {
+  bool readable = true;   // false = it is not JSON, and nothing has changed
+  int refused = 0;        // values that do not make sense, or that this frame cannot use
+  char first[40] = "";    // the first one, for example "photos.source"
+  bool ok() const { return readable && refused == 0; }
+};
+
+// Changes only the values written in the JSON, so it is used both for the whole file and for a single change. Values that
+// are refused stay as they were. Unknown names are ignored: they may come from a newer version.
+SettingsResult read_settings(const char *json, size_t length, const Panel &panel, const Features &features, Settings &settings);
+// false if memory runs out. The text ends with a zero, included in json.size().
+bool write_settings(const Settings &settings, Buffer<char> &json);
+
+enum class SettingsFile : uint8_t { Ok, Missing, Damaged };
+// Starts from the defaults, which remain if the file is missing or damaged.
+SettingsFile load_settings(const char *path, const Panel &panel, const Features &features, Settings &settings);
+// If the power goes out halfway, the previous file remains.
+bool save_settings(const char *path, const Settings &settings);
+
+RenderOptions render_options(const Settings &settings, const Panel &panel);
+
+} // namespace pf

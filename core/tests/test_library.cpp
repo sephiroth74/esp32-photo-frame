@@ -334,6 +334,32 @@ static void test_ready_files() {
   CHECK(Library(c).next(position, frame) == Result::NoneReadable);
 }
 
+// Only the photos in one of the folders.
+static void test_inside() {
+  Folder folder;
+  for (const char *name : {"a.jpg", "sea/b.jpg", "sea/2026/c.jpg", "seaside/d.jpg"})
+    folder.write(name, photo());
+  PhotoPosition position;
+  Frame frame;
+  Library::Config c = config(folder);
+  for (int i = 0; i < 4; i++)
+    CHECK(Library(c).next(position, frame) == Result::Shown);
+  c.inside = "sea";
+  g_converted = 0;
+  std::set<std::string> shown;
+  for (int i = 0; i < 40; i++) {
+    Library library(c);
+    CHECK(library.next(position, frame) == Result::Shown && library.photos() == 2);
+    shown.insert(position.path);
+  }
+  CHECK((shown == std::set<std::string>{"sea/b.jpg", "sea/2026/c.jpg"}));
+  CHECK(g_converted == 0 && folder.copies(".pfr1").size() == 4); // the copies of the other photos are still there
+  c.inside = "deleted";
+  CHECK(Library(c).next(position, frame) == Result::NoPhotos);
+  c.folder = "/tmp/photoframe-test-missing";
+  CHECK(Library(c).next(position, frame) == Result::Failed);
+}
+
 static void test_long_paths() {
   Folder folder;
   std::string deep;
@@ -389,6 +415,7 @@ int main() {
   test_unused_copies();
   test_unreadable();
   test_ready_files();
+  test_inside();
   test_long_paths();
   return test_result();
 }

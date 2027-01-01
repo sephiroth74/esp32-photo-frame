@@ -1,17 +1,22 @@
-// Tries the SD card: finds the photos, converts them, and keeps the copies in the folder .photoframe of the card.
+// Tries the SD card and the settings: finds the photos, converts them, and keeps the copies in the folder .photoframe of
+// the card.
 // The photos themselves are only read. The NEXT button loads the next photo and shows it. Lines sent over the serial port:
 //
 //   card            what card it is, and how fast it reads
 //   next [COUNT]    loads the next photos, without showing them
 //   again           loads the last photo again
 //   show            sends the last photo loaded to the display
-//   order random|name
-//   go PATH         the next photos are those after this path, by name. Example: go holidays/
+//   settings        what is written in settings.json
+//   set JSON        changes some settings and saves them. Example: set {"photos":{"order":"name","folder":"holidays"}}
+//   defaults        goes back to the default settings
+//   go PATH         the next photo is the one after this path
 //   clear           deletes the copies, to measure the conversion again
 #include "../display/display.h"
+#include "../features.h"
 #include "../jpeg.h"
 #include "../storage/card.h"
-#include "photoframe/library.h"
+#include "../storage/internal.h"
+#include "photoframe/settings.h"
 #include <Arduino.h>
 #include <dirent.h>
 #include <esp_heap_caps.h>
@@ -26,7 +31,7 @@ constexpr size_t kInternalLimit = 64 * 1024;
 static const Panel &panel = *find_panel(PF_PANEL);
 static Frame frame;
 static PhotoPosition position;
-static Library::Config config;
+static Settings settings;
 
 static void *test_alloc(size_t bytes) {
   void *block = bytes <= kInternalLimit ? heap_caps_malloc(bytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) : nullptr;
@@ -76,6 +81,13 @@ static bool load(bool next) {
   static const char *const results[] = {"shown", "no photos", "no photo can be opened", "the card does not respond"};
   if (!start_card())
     return false;
+  Library::Config config;
+  config.folder = card::kFolder;
+  config.inside = settings.folder;
+  config.panel = &panel;
+  config.options = render_options(settings, panel);
+  config.order = settings.order;
+  config.convert = kJpegEnabled ? render_jpeg : nullptr;
   Library library(config);
   memory_reset_peak();
   const uint32_t from = millis();
@@ -123,6 +135,37 @@ static void clear_copies() {
   card::stop();
 }
 
+static void load_all_settings() {
+  static const char *const files[] = {"read", "missing: using the defaults", "damaged: using the defaults"};
+  const uint32_t from = millis();
+  const bool started = internal::start();
+  const uint32_t mounted = millis();
+  const SettingsFile file = load_settings(internal::kSettings, panel, kFeatures, settings);
+  Serial.printf("internal memory %s, %u ms; settings %s, %u ms\n", started ? "ready" : "FAULTY", unsigned(mounted - from),
+                files[int(file)], unsigned(millis() - mounted));
+}
+
+static void print_settings() {
+  Buffer<char> json;
+  if (write_settings(settings, json))
+    Serial.println(json.data());
+  const uint32_t wait = seconds_to_next_photo(settings.timing, -1);
+  Serial.printf("the photo changes %s", wait == kNever ? "only with NEXT\n" : "");
+  if (wait != kNever)
+    Serial.printf("every %u minutes\n", unsigned(wait / 60));
+}
+
+static void change_settings(const char *json) {
+  const SettingsResult result = read_settings(json, strlen(json), panel, kFeatures, settings);
+  if (!result.readable)
+    return Serial.println("this is not JSON: nothing changed"), void();
+  if (result.refused)
+    Serial.printf("%d refused, the first is %s\n", result.refused, result.first);
+  const uint32_t from = millis();
+  const bool saved = save_settings(internal::kSettings, settings);
+  Serial.printf("%s, %u ms\n", saved ? "saved" : "NOT saved", unsigned(millis() - from));
+}
+
 static void run(char *line) {
   if (!strcmp(line, "card")) {
     describe_card();
@@ -133,15 +176,19 @@ static void run(char *line) {
     load(false);
   } else if (!strcmp(line, "show")) {
     show();
-  } else if (!strncmp(line, "order ", 6)) {
-    config.order = strcmp(line + 6, "name") ? PhotoOrder::Random : PhotoOrder::Name;
+  } else if (!strcmp(line, "settings")) {
+    print_settings();
+  } else if (!strncmp(line, "set ", 4)) {
+    change_settings(line + 4);
+  } else if (!strcmp(line, "defaults")) {
+    settings = default_settings(panel, kFeatures);
+    Serial.println(save_settings(internal::kSettings, settings) ? "saved" : "NOT saved");
   } else if (!strncmp(line, "go ", 3)) {
     strlcpy(position.path, line + 3, sizeof(position.path));
-    config.order = PhotoOrder::Name;
   } else if (!strcmp(line, "clear")) {
     clear_copies();
   } else {
-    Serial.println("commands: card, next [COUNT], again, show, order random|name, go PATH, clear");
+    Serial.println("commands: card, next [COUNT], again, show, settings, set JSON, defaults, go PATH, clear");
   }
   Serial.println("done");
 }
@@ -151,17 +198,13 @@ void setup() {
   Serial.begin(115200);
   delay(1000);
   set_allocator(test_alloc, heap_caps_free);
-  config.folder = card::kFolder;
-  config.panel = &panel;
-  config.options = suggested_options(panel);
-  config.options.rotation = rotation_for(panel, true);
-  config.convert = kJpegEnabled ? render_jpeg : nullptr;
+  load_all_settings();
   position.round = esp_random();
   Serial.printf("== card test: %s, ready ==\n", panel.name);
 }
 
 void loop() {
-  static char line[300];
+  static char line[600];
   static size_t length = 0;
   delay(20);
   while (Serial.available()) {

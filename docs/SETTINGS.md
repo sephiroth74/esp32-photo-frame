@@ -1,0 +1,97 @@
+# Settings
+
+There are two files, both in JSON:
+
+| File | Contains | Who changes it | Where it is |
+|---|---|---|---|
+| **Settings** | photos, times, image, LED | whoever uses the frame, from the phone or the apps | `settings.json`, in the memory of the frame |
+| **Hardware** | pins, display, SD slot, limits | whoever builds the firmware | `firmware/boards/`, compiled into the firmware |
+
+The hardware file cannot be changed on the frame: a wrong pin could block it. Some choices, such as the type of memory, are fixed when compiling anyway.
+
+## Settings
+
+The web interface and the apps send and receive this same JSON. These are the default values for the 7.3" panel:
+
+```json
+{
+  "version": 1,
+  "photos": {
+    "source": "card",
+    "folder": "",
+    "order": "random",
+    "turned_other_way": "pairs"
+  },
+  "change": {
+    "by_itself": true,
+    "every_minutes": 240,
+    "night_pause": true,
+    "night_from": "23:00",
+    "night_to": "07:00"
+  },
+  "frame": {
+    "orientation": "portrait",
+    "upside_down": false,
+    "led": true
+  },
+  "image": {
+    "brightness": 2.2,
+    "contrast": 1.6,
+    "saturation": 1.2,
+    "dithering": "floyd-steinberg",
+    "dithering_strength": 1,
+    "colors": "pure"
+  },
+  "on_photo": {
+    "problem_icons": true,
+    "status_bar": false,
+    "date": false,
+    "name": false
+  }
+}
+```
+
+| Setting | Values | Meaning |
+|---|---|---|
+| `photos.source` | `card`, `internal`, `drive` | Where the photos come from. Only the sources that the frame has are accepted |
+| `photos.folder` | for example `holidays/sea` | Only the photos in this folder and in those inside it. Empty = all |
+| `photos.order` | `random`, `name` | Random does not repeat a photo until all have been shown |
+| `photos.turned_other_way` | `pairs`, `crop`, `whole` | What to do with a landscape photo on a portrait frame, and the other way round |
+| `change.by_itself` | `true`, `false` | `false` = the photo changes only with NEXT. The frame then sleeps until it is pressed, so the low battery icon only appears at that moment |
+| `change.every_minutes` | 5 to 43200 | Time between two photos |
+| `change.night_pause`, `night_from`, `night_to` | `HH:MM` | The photo does not change by itself at night |
+| `frame.orientation` | `portrait`, `landscape` | How the frame hangs. `upside_down` turns it by half a turn |
+| `frame.led` | `true`, `false` | `false` = always off. Gestures work all the same |
+| `image.brightness`, `contrast` | 0.2 to 5, 1 = unchanged | Starting point for the photos that the frame converts |
+| `image.saturation` | 0 to 3, 1 = unchanged | As above |
+| `image.dithering` | `floyd-steinberg`, `atkinson`, `stucki`, `jarvis`, `ordered` | How the six inks are mixed |
+| `image.dithering_strength` | 0 to 1 | |
+| `image.colors` | `pure`, `real` | Colors used to choose the inks: ideal, or those measured on the panel, if known |
+| `on_photo.…` | `true`, `false` | What is drawn over the photo |
+
+Rules, checked in [`core/tests/test_settings.cpp`](../core/tests/test_settings.cpp):
+
+- **A single value can be sent**, for example `{"frame": {"led": false}}`: the others stay as they are.
+- **A value that makes no sense is refused**, together with its name, and the current one stays. The good values next to it are used.
+- **Unknown names are ignored:** they may come from a newer version.
+- **If the power goes out while saving**, the previous settings remain.
+- **Missing or damaged file:** the frame starts from the default values.
+- **WiFi passwords and the Google sign-in are not in this file**, so it can be copied and shared.
+
+Not all of them have an effect yet: the firmware is being written.
+
+## Hardware
+
+One file for each combination of board and panel. `custom_hardware` in `firmware/platformio.ini` chooses it. This is [`pros3d-gdep073e01.json`](../firmware/boards/pros3d-gdep073e01.json):
+
+| Section | Required | Values |
+|---|---|---|
+| `name` | yes | Description |
+| `button` | yes | `pin`: NEXT, to ground. From 0 to 21, because it has to wake the board up |
+| `display` | yes | `panel`: id from `core/src/panel.cpp`. `power`: switches on the regulator of the display. `busy`, `reset`, `dc`, `cs`, `sck`, `mosi` |
+| `card` | no | SD slot: `clk`, `cmd`, `d0`, `d3`. On cards used over SPI they are SCK, MOSI, MISO and CS |
+| `jpeg` | no | Limits of the photos converted by the board: `most_megabytes`, `most_megapixels`. Without this section the frame only shows `.pfr1` files |
+
+A section that is missing means that the frame does not have that part: without `card`, the SD card cannot be chosen as a source.
+
+The build stops if a pin does not exist, is used twice, or is taken by the flash, the memory or the USB port.

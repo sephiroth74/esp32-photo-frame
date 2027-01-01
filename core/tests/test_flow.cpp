@@ -153,6 +153,8 @@ static void test_schedule() {
   CHECK(seconds_to_next_photo(c, 22 * 60) == 8 * 3600);
   c.night = false;
   CHECK(seconds_to_next_photo(c, 22 * 60) == 4 * 3600);
+  c.by_itself = false;
+  CHECK(seconds_to_next_photo(c, 22 * 60) == kNever && seconds_to_next_photo(c, -1) == kNever);
   for (int m = 0; m < 1440; m++) {
     FlowConfig d;
     const uint32_t landing = (m + seconds_to_next_photo(d, m) / 60) % 1440;
@@ -348,6 +350,18 @@ static void test_battery() {
   u.boot(Boot::PowerOn, BatteryLevel::Empty);
   CHECK(u.shown() == S::Battery);
   EXPECT(u.boot(Boot::Timer, BatteryLevel::Ok), "Hotspot Welcome"); // not set up yet
+}
+
+// The photo changes only when the button is pressed.
+static void test_button_only() {
+  FlowConfig config;
+  config.by_itself = false;
+  Frame_ f(at(S::Photo), config);
+  EXPECT(f.wake(Gesture::Short), "Next Sleep");
+  CHECK(f.flow.sleep_seconds() == 0);
+  EXPECT(f.wake(Gesture::None, BatteryLevel::Ok, true), "JoinHome"); // on USB power it stays awake, but the photo stays too
+  EXPECT(f.wait(30 * 24 * 3600), "");
+  EXPECT(f.gesture(Gesture::Short), "Next");
 }
 
 static void test_usb() {
@@ -560,6 +574,7 @@ int main() {
   test_problem();
   test_source_unreachable();
   test_battery();
+  test_button_only();
   test_usb();
   test_queue_and_upload();
   test_card_removed();

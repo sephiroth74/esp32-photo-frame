@@ -1,4 +1,4 @@
-// The e-paper display. There is one .cpp file per panel, and custom_panel chooses it.
+// The e-paper display. There is one .cpp file per panel, and the file in boards/ chooses it.
 #pragma once
 #include "photoframe/frame.h"
 

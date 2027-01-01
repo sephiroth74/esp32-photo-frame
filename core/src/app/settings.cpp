@@ -1,0 +1,228 @@
+#include "photoframe/settings.h"
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+
+// Only what is needed here: it also keeps the code small.
+#define ARDUINOJSON_ENABLE_ARDUINO_STRING 0
+#define ARDUINOJSON_ENABLE_ARDUINO_STREAM 0
+#define ARDUINOJSON_ENABLE_ARDUINO_PRINT 0
+#define ARDUINOJSON_ENABLE_STD_STREAM 0
+#define ARDUINOJSON_ENABLE_STD_STRING 0
+#include "arduinojson/ArduinoJson.h"
+
+namespace pf {
+
+static constexpr size_t kMostJson = 16 * 1024;
+
+// In the order of each enum.
+static constexpr const char *kSources[] = {"card", "internal", "drive"};
+static constexpr const char *kOrders[] = {"random", "name"};
+static constexpr const char *kOtherWays[] = {"pairs", "crop", "whole"};
+static constexpr const char *kOrientations[] = {"landscape", "portrait"};
+static constexpr const char *kColors[] = {"pure", "real"}; // of the inks: see Panel
+
+const char *to_string(Source source) { return kSources[int(source)]; }
+
+Settings default_settings(const Panel &panel, const Features &features) {
+  Settings s;
+  s.image = suggested_options(panel);
+  for (int i = kSourceCount - 1; i >= 0; i--)
+    if (features.has(Source(i)))
+      s.source = Source(i);
+  return s;
+}
+
+RenderOptions render_options(const Settings &settings, const Panel &panel) {
+  RenderOptions options = settings.image;
+  options.rotation = rotation_for(panel, settings.portrait, settings.upside_down);
+  return options;
+}
+
+// ---- Reading ----
+
+// Reads the values of a section, when they are there.
+struct Section {
+  JsonVariantConst json;
+  const char *title;
+  SettingsResult &result;
+
+  void refuse(const char *name) const {
+    if (result.refused++ == 0)
+      std::snprintf(result.first, sizeof(result.first), "%s.%s", title, name);
+  }
+
+  // use() returns false if it does not like the value.
+  template <typename T, typename Use> void value(const char *name, Use use) const {
+    const JsonVariantConst found = json[name];
+    if (!found.isUnbound() && !(found.is<T>() && use(found.as<T>())))
+      refuse(name);
+  }
+  void flag(const char *name, bool &to) const {
+    value<bool>(name, [&](bool v) { return to = v, true; });
+  }
+  void number(const char *name, float &to, float least, float most) const {
+    value<float>(name, [&](float v) { return v >= least && v <= most ? (to = v, true) : false; });
+  }
+  template <size_t N, typename Use> void choice(const char *name, const char *const (&names)[N], Use use) const {
+    value<const char *>(name, [&](const char *v) {
+      for (size_t i = 0; i < N; i++)
+        if (std::strcmp(v, names[i]) == 0)
+          return use(int(i));
+      return false;
+    });
+  }
+  // "23:00"
+  void time(const char *name, uint16_t &to) const {
+    value<const char *>(name, [&](const char *v) {
+      const auto digit = [&](int i) { return v[i] >= '0' && v[i] <= '9'; };
+      if (std::strlen(v) != 5 || !digit(0) || !digit(1) || v[2] != ':' || !digit(3) || !digit(4))
+        return false;
+      const int hour = (v[0] - '0') * 10 + v[1] - '0', minute = (v[3] - '0') * 10 + v[4] - '0';
+      if (hour > 23 || minute > 59)
+        return false;
+      to = uint16_t(hour * 60 + minute);
+      return true;
+    });
+  }
+};
+
+// Inside the card, without hidden folders: "holidays/sea".
+static bool valid_folder(const char *path) {
+  if (*path == '/')
+    return false;
+  for (const char *p = path; *p; p++)
+    if (uint8_t(*p) < 32 || *p == '\\' || ((p == path || p[-1] == '/') && (*p == '.' || *p == '/')))
+      return false;
+  return true;
+}
+
+SettingsResult read_settings(const char *text, size_t length, const Panel &panel, const Features &features, Settings &settings) {
+  SettingsResult result;
+  JsonDocument document;
+  if (length > kMostJson || deserializeJson(document, text, length) || !document.is<JsonObjectConst>()) {
+    result.readable = false;
+    return result;
+  }
+  const auto section = [&](const char *title) { return Section{document[title], title, result}; };
+
+  const Section photos = section("photos");
+  photos.choice("source", kSources, [&](int i) { return features.has(Source(i)) ? (settings.source = Source(i), true) : false; });
+  photos.value<JsonString>("folder", [&](JsonString v) {
+    size_t size = v.size();
+    size -= size > 0 && v.c_str()[size - 1] == '/';
+    if (size >= sizeof(settings.folder) || std::strlen(v.c_str()) != v.size() || !valid_folder(v.c_str()))
+      return false;
+    std::memcpy(settings.folder, v.c_str(), size);
+    settings.folder[size] = 0;
+    return true;
+  });
+  photos.choice("order", kOrders, [&](int i) { return settings.order = PhotoOrder(i), true; });
+  photos.choice("turned_other_way", kOtherWays, [&](int i) { return settings.other_way = OtherWay(i), true; });
+
+  const Section change = section("change");
+  change.flag("by_itself", settings.timing.by_itself);
+  change.value<int>("every_minutes", [&](int v) { // the panels want some minutes between two refreshes
+    return v >= 5 && v <= 30 * 24 * 60 ? (settings.timing.interval_s = uint32_t(v) * 60, true) : false;
+  });
+  change.flag("night_pause", settings.timing.night);
+  change.time("night_from", settings.timing.night_start);
+  change.time("night_to", settings.timing.night_end);
+
+  const Section frame = section("frame");
+  frame.choice("orientation", kOrientations, [&](int i) { return settings.portrait = i == 1, true; });
+  frame.flag("upside_down", settings.upside_down);
+  frame.flag("led", settings.led);
+
+  const Section image = section("image");
+  image.number("brightness", settings.image.brightness, 0.2f, 5);
+  image.number("contrast", settings.image.contrast, 0.2f, 5);
+  image.number("saturation", settings.image.saturation, 0, 3);
+  image.value<const char *>("dithering", [&](const char *v) { return parse_dither(v, settings.image.dither); });
+  image.number("dithering_strength", settings.image.strength, 0, 1);
+  image.choice("colors", kColors, [&](int i) {
+    if (i && !panel.measured)
+      return false;
+    settings.image.palette = i ? panel.measured : nullptr;
+    return true;
+  });
+
+  const Section on_photo = section("on_photo");
+  on_photo.flag("problem_icons", settings.icons);
+  on_photo.flag("status_bar", settings.bar);
+  on_photo.flag("date", settings.date);
+  on_photo.flag("name", settings.name);
+  return result;
+}
+
+// ---- Writing ----
+
+bool write_settings(const Settings &s, Buffer<char> &json) {
+  const auto rounded = [](float v) { return std::round(double(v) * 1000) / 1000; }; // 2.2, not 2.2000000477
+  JsonDocument document;
+  document["version"] = 1;
+
+  const JsonObject photos = document["photos"].to<JsonObject>();
+  photos["source"] = kSources[int(s.source)];
+  photos["folder"] = s.folder;
+  photos["order"] = kOrders[int(s.order)];
+  photos["turned_other_way"] = kOtherWays[int(s.other_way)];
+
+  const JsonObject change = document["change"].to<JsonObject>();
+  change["by_itself"] = s.timing.by_itself;
+  change["every_minutes"] = s.timing.interval_s / 60;
+  change["night_pause"] = s.timing.night;
+  for (const bool from : {true, false}) {
+    const unsigned minutes = (from ? s.timing.night_start : s.timing.night_end) % (24 * 60);
+    char text[8];
+    std::snprintf(text, sizeof(text), "%02u:%02u", minutes / 60, minutes % 60);
+    change[from ? "night_from" : "night_to"] = text;
+  }
+
+  const JsonObject frame = document["frame"].to<JsonObject>();
+  frame["orientation"] = kOrientations[s.portrait];
+  frame["upside_down"] = s.upside_down;
+  frame["led"] = s.led;
+
+  const JsonObject image = document["image"].to<JsonObject>();
+  image["brightness"] = rounded(s.image.brightness);
+  image["contrast"] = rounded(s.image.contrast);
+  image["saturation"] = rounded(s.image.saturation);
+  image["dithering"] = to_string(s.image.dither);
+  image["dithering_strength"] = rounded(s.image.strength);
+  image["colors"] = kColors[s.image.palette != nullptr];
+
+  const JsonObject on_photo = document["on_photo"].to<JsonObject>();
+  on_photo["problem_icons"] = s.icons;
+  on_photo["status_bar"] = s.bar;
+  on_photo["date"] = s.date;
+  on_photo["name"] = s.name;
+
+  const size_t length = measureJsonPretty(document);
+  return !document.overflowed() && json.resize(length + 1) && serializeJsonPretty(document, json.data(), json.size()) == length;
+}
+
+// ---- File ----
+
+SettingsFile load_settings(const char *path, const Panel &panel, const Features &features, Settings &settings) {
+  settings = default_settings(panel, features);
+  FileReader file;
+  if (file.open(path) != Status::Ok)
+    return SettingsFile::Missing;
+  Buffer<char> text;
+  if (file.size() == 0 || file.size() > kMostJson || !text.resize(file.size()) ||
+      file.read(reinterpret_cast<uint8_t *>(text.data()), text.size()) != text.size())
+    return SettingsFile::Damaged;
+  return read_settings(text.data(), text.size(), panel, features, settings).readable ? SettingsFile::Ok : SettingsFile::Damaged;
+}
+
+bool save_settings(const char *path, const Settings &settings) {
+  Buffer<char> text;
+  char temporary[300];
+  if (size_t(std::snprintf(temporary, sizeof(temporary), "%s.tmp", path)) >= sizeof(temporary) || !write_settings(settings, text))
+    return false;
+  const FilePart part = {reinterpret_cast<const uint8_t *>(text.data()), text.size() - 1};
+  return write_file(temporary, path, &part, 1);
+}
+
+} // namespace pf

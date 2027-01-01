@@ -1,4 +1,5 @@
 #include "photoframe/reader.h"
+#include <cstdio>
 #include <cstring>
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -85,6 +86,34 @@ bool FileReader::seek(size_t position) {
     left -= some;
   }
   return true;
+}
+
+bool write_file(const char *temporary, const char *path, const FilePart *parts, int count) {
+  const int file = ::open(temporary, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+  if (file < 0)
+    return false;
+  constexpr size_t kBlock = 16 * 1024;
+  Buffer<uint8_t> block; // small blocks are slow, and the card cannot take data directly from every kind of memory
+  bool ok = block.resize(kBlock);
+  size_t filled = 0;
+  for (int i = 0; ok && i < count; i++)
+    for (size_t done = 0; ok && done < parts[i].bytes;) {
+      const size_t left = parts[i].bytes - done, some = left < kBlock - filled ? left : kBlock - filled;
+      std::memcpy(block.data() + filled, parts[i].data + done, some);
+      filled += some, done += some;
+      if (filled == kBlock) {
+        ok = ::write(file, block.data(), filled) == ssize_t(filled);
+        filled = 0;
+      }
+    }
+  ok = ok && (filled == 0 || ::write(file, block.data(), filled) == ssize_t(filled));
+  ok = fsync(file) == 0 && ok;
+  ok = ::close(file) == 0 && ok;
+  // On a FAT card a file cannot take the place of another. In the internal memory it can, in a single step.
+  ok = ok && (::rename(temporary, path) == 0 || (::unlink(path) == 0 && ::rename(temporary, path) == 0));
+  if (!ok)
+    ::unlink(temporary);
+  return ok;
 }
 
 } // namespace pf

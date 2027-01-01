@@ -63,6 +63,8 @@ static bool in_night(const FlowConfig &c, int minute) {
 
 uint32_t seconds_to_next_photo(const FlowConfig &config, int minute_of_day) {
   constexpr uint32_t kDay = 24 * 60;
+  if (!config.by_itself)
+    return kNever;
   if (minute_of_day < 0)
     return config.interval_s;
   const uint32_t landing = (minute_of_day + config.interval_s / 60) % kDay;
@@ -453,7 +455,7 @@ void Flow::tick(uint32_t now_s) {
     }
     session_ = false;
   }
-  if (usb_ && now_s - photo_since_ >= photo_wait_) {
+  if (usb_ && photo_wait_ != kNever && now_s - photo_since_ >= photo_wait_) {
     asked_ = false;
     if (state_.shown == Screen::Photo || state_.shown == Screen::Problem || state_.shown == Screen::NoPhotos) {
       change_photo();
@@ -533,7 +535,7 @@ void Flow::settle(uint32_t now_s) {
 }
 
 void Flow::sleep(uint32_t seconds) {
-  sleep_seconds_ = seconds;
+  sleep_seconds_ = seconds == kNever ? 0 : seconds;
   asleep_ = true;
   push(Command::Sleep);
 }

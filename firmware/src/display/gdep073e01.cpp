@@ -1,6 +1,7 @@
 // 7.3" 800x480, six colors. Commands and values are those of the Good Display library used by the previous firmware.
 #if PANEL_GDEP073E01
 #include "display.h"
+#include "hardware.h"
 #include <Arduino.h>
 #include <SPI.h>
 

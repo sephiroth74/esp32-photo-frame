@@ -37,7 +37,8 @@ add_custom_command(
 file(GLOB PF_SOURCES CONFIGURE_DEPENDS src/*.cpp src/ui/*.cpp src/app/*.cpp)
 add_library(photoframe_core STATIC ${PF_SOURCES} third_party/qrcodegen/qrcodegen.c ${PF_GENERATED}/pf_strings.cpp
             ${PF_GENERATED}/pf_fonts.cpp)
-target_include_directories(photoframe_core PUBLIC include ${PF_GENERATED} PRIVATE third_party src)
+target_include_directories(photoframe_core PUBLIC include ${PF_GENERATED} PRIVATE src)
+target_include_directories(photoframe_core SYSTEM PRIVATE third_party)
 
 if(PROJECT_IS_TOP_LEVEL OR PF_TESTS)
   enable_testing()

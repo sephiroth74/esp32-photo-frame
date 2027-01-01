@@ -13,6 +13,7 @@
 //   frame                sends the image shown, as raw data
 #include "../display/display.h"
 #include "../jpeg.h"
+#include "hardware.h"
 #include "photoframe/canvas.h"
 #include "photoframe/pfr.h"
 #include "photoframe/screens.h"

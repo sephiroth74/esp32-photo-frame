@@ -1,6 +1,7 @@
 // Benchmark for the ProS3-D: how long a photo takes to convert on the board, how much memory it needs, and whether the
 // result is the same as on a computer. It does not touch the display, and it only reads from the SD card.
 #include "../../../core/tests/golden.h"
+#include "hardware.h"
 #include "photoframe/screens.h"
 #include "photos.h"
 #include <Arduino.h>

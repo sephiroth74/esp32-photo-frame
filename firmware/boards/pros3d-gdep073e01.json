@@ -1,0 +1,16 @@
+{
+  "name": "ProS3-D with the 7.3\" display",
+  "button": { "pin": 1 },
+  "display": {
+    "panel": "GDEP073E01",
+    "power": 17,
+    "busy": 6,
+    "reset": 4,
+    "dc": 16,
+    "cs": 38,
+    "sck": 36,
+    "mosi": 35
+  },
+  "card": { "clk": 12, "cmd": 14, "d0": 13, "d3": 15 },
+  "jpeg": { "most_megabytes": 20, "most_megapixels": 52 }
+}

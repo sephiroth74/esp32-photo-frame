@@ -56,12 +56,14 @@ enum class Boot : uint8_t { PowerOn, Timer, Button, Crash }; // PowerOn also aft
 enum class Link : uint8_t { Home, Hotspot, HotspotHomeLost };
 
 struct FlowConfig {
+  bool by_itself = true; // false = the photo changes only when the button is pressed
   uint32_t interval_s = 4 * 3600;
   bool night = true;
   uint16_t night_start = 23 * 60, night_end = 7 * 60; // minutes since midnight
 };
 
-// Seconds to the next photo change; at night it waits for the morning. minute_of_day < 0 = unknown time.
+constexpr uint32_t kNever = UINT32_MAX;
+// Seconds to the next photo change, or kNever; at night it waits for the morning. minute_of_day < 0 = unknown time.
 uint32_t seconds_to_next_photo(const FlowConfig &config, int minute_of_day);
 
 // What the frame must do. The firmware runs the commands in order and answers with events.

@@ -1,4 +1,7 @@
 #include "card.h"
+#include "hardware.h"
+
+#if HAS_CARD
 #include <Arduino.h>
 #include <driver/sdmmc_host.h>
 #include <driver/sdspi_host.h>
@@ -80,3 +83,13 @@ Info info() {
 }
 
 } // namespace card
+
+#else
+
+namespace card {
+State start() { return State::Missing; }
+void stop() {}
+Info info() { return {}; }
+} // namespace card
+
+#endif
