@@ -61,6 +61,12 @@ PhotoLabels shown_labels(const Settings &settings, PhotoLabels labels) {
   return labels;
 }
 
+FlowConfig timing_of(const Settings &settings) {
+  FlowConfig timing = settings.timing;
+  timing.by_itself = timing.by_itself && settings.source != Source::Internal;
+  return timing;
+}
+
 Library::Config library_config(const Settings &settings, const Panel &panel, const char *folder, Library::Convert convert,
                                const PhotoLimits &limits) {
   Library::Config config;
@@ -72,6 +78,11 @@ Library::Config library_config(const Settings &settings, const Panel &panel, con
   config.pairs = settings.other_way == OtherWay::Pairs;
   config.convert = convert;
   config.limits = limits;
+  if (settings.source == Source::Internal) {
+    config.inside = config.new_photos = ""; // only what the phone sends, without folders
+    config.keep_copies = false;             // there is already one of the photo on the display
+    config.longest_name = 50;               // this file system accepts 64, with the number and the extension
+  }
   return config;
 }
 

@@ -36,7 +36,7 @@ It opens from [Welcome](DEVICE_UX.md#1-welcome), with the phone on the network o
 | The network is too far away | The error, with the advice to move the frame |
 | The network is missing | "The frame only uses 2.4 GHz networks", Search again, or Other network to type a hidden one |
 | There is no home Wi-Fi | "Use without home Wi-Fi". Google Drive cannot be chosen |
-| There is no SD card | It cannot be chosen, and the page says why. Insert it and press Try again |
+| There is no SD card | It cannot be chosen, and the page says why. Insert it and press Try again. Meanwhile "Your phone" is already chosen |
 
 ## Enter the code
 
@@ -60,7 +60,7 @@ It only appears to those who type the address: the QR code already contains the 
 - **Orientation:** the frame has to open the photos to know it. The first time it takes about 20 seconds for 800 photos, and the page says how many are left. Then the phone remembers it.
 - **Adding:** choose the photos and they leave. The phone makes them smaller first: the shortest side becomes as long as the longest one of the display, so the photo is still good when you turn the frame. It also converts formats that the board cannot read, if the phone can open them. The date stays in the photo; where it was taken does not leave the phone. They go into the folder chosen on the Frame page, or into `Photo Frame`.
 - **One photo:** how it will look, Show on the frame, Delete, and its own brightness, contrast, saturation, dithering and way of filling the screen. It shows its thumbnail at once, and a better copy when it arrives: from 3 seconds to 10 for the largest photos. Photos already prepared (`.pfr1`) stay as they are, and a date that is already on them is not written again.
-- **Two together:** two photos turned the other way from the frame can share the screen every time. Select them in the list and press Put together, or open one and press Choose the other photo. The first one chosen goes above, or on the left. The list marks them, and Separate undoes it. Photos already prepared cannot be put together, and the page says so.
+- **Two together:** two photos turned the other way from the frame can share the screen every time. Select them in the list and press Put together, or open one and press Choose the other photo. The first one chosen goes above, or on the left, and Swap them turns them round. The list marks them, and Separate undoes it. Photos already prepared cannot be put together, and the page says so.
 - **Select:** to delete several photos together, or to put two of them together.
 
 | If this happens | What you see |
@@ -68,18 +68,32 @@ It only appears to those who type the address: the QR code already contains the 
 | There are no photos | How to add them |
 | The upload is interrupted | How many are missing, and Try again. Those that arrived stay |
 | The phone cannot open a file | Its name. The other photos go on |
-| They don't all fit | Before starting: how many fit, and "Add the first" ones |
-| The memory is full | Add photos is off, and the page says to delete some |
-| The SD card is full | The same, and the photos that arrived stay |
+| The SD card is full | To delete some. The photos that arrived stay |
 | The SD card is missing | The same words as the display, Try again, or another source |
 | Some photos can't be shown | How many, and a list with the reason and the remedy for each one |
 | Low battery | To plug in the cable |
+
+### Without the SD card and without Google Drive
+
+<img src="images/web/direct-empty.png" width="180"> <img src="images/web/direct.png" width="180">
+
+With "Your phone" as the source, the frame keeps only what it shows: one photo, or two that share the screen. There is no list, and nothing changes by itself.
+
+- **Sending:** choose one photo, or two turned the other way from the frame. They go straight to the display and stay there until others take their place. The ones before are deleted only when the new ones are on the display, so if something goes wrong the frame does not remain empty.
+- **Adjust this photo** opens the same page as for the photos of the card, without Delete and without choosing another photo to go with it.
+- **The Frame page** does not show how often the photos change, nor their order.
+
+| If this happens | What you see |
+|---|---|
+| You choose more than two photos | One or two at a time |
+| The two photos cannot share the screen | Why: one of them is turned like the frame, or is already prepared (`.pfr1`). Nothing is sent |
+| The upload is interrupted | Try again. The frame still shows the photo it had |
 
 ## Frame
 
 <img src="images/web/frame.png" width="180"> <img src="images/web/frame-other.png" width="180"> <img src="images/web/frame-texts.png" width="180">
 
-All the [settings](SETTINGS.md), in seven rows. Each row shows its current value without being opened. The small frame stays at the top while you scroll. Opening "Photos turned the other way" shows one of those photos as an example.
+All the [settings](SETTINGS.md), in seven rows. Changing the source does not change the display by itself: "Update now" shows a photo of the new one. Each row shows its current value without being opened. The small frame stays at the top while you scroll. Opening "Photos turned the other way" shows one of those photos as an example.
 
 For brightness, contrast and saturation, 0 is the value recommended for the panel.
 

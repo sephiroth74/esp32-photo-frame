@@ -48,6 +48,15 @@ static void test_defaults() {
   written.first.drawn = kDateDrawn | kNameDrawn;
   CHECK(shown_labels(turned, written) == PhotoLabels{});
   CHECK(library_config(s, kColor, "/sd", nullptr).pairs && !library_config(turned, kColor, "/sd", nullptr).pairs);
+  // The internal memory has no folders, and no room for copies.
+  Settings own = s;
+  std::strcpy(own.folder, "2025");
+  CHECK(!std::strcmp(library_config(own, kColor, "/sd", nullptr).inside, "2025") && library_config(own, kColor, "/sd", nullptr).keep_copies);
+  CHECK(timing_of(own) == own.timing);
+  own.source = Source::Internal;
+  CHECK(own.timing.by_itself && !timing_of(own).by_itself); // the photo stays until another one is sent
+  const Library::Config inside = library_config(own, kColor, "/internal/photos", nullptr);
+  CHECK(!*inside.inside && !*inside.new_photos && !inside.keep_copies && inside.longest_name + std::strlen(" 999.pfr1") <= 64);
 
   const std::string expected = R"({
   "version": 1,

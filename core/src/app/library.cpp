@@ -1,4 +1,5 @@
 #include "photoframe/library.h"
+#include <algorithm>
 #include <cerrno>
 #include <cstdio>
 #include <cstring>
@@ -17,7 +18,6 @@ static constexpr int kMostDepth = 8;             // folders inside folders
 // Raise it when more photos can be opened: those skipped until then are tried again.
 static constexpr uint8_t kReadingVersion = 2;
 static constexpr size_t kMostFullPath = PhotoPosition::kMostPath + 64;
-static constexpr char kNewPhotos[] = "Photo Frame"; // the folder of those that arrive from a phone
 
 // ---- Names ----
 
@@ -915,14 +915,29 @@ bool Library::erase(const char *path) const {
   return true;
 }
 
+void Library::erase_others(const PhotoPaths &kept) {
+  struct Search {
+    const PhotoPaths &kept;
+    char path[PhotoPosition::kMostPath];
+  } other = {kept, ""};
+  do { // one at a time: the folder must not change while it is being read
+    *other.path = 0;
+    list(&other, [](void *to, const ListedPhoto &photo) {
+      Search &other = *static_cast<Search *>(to);
+      if (!*other.path && std::strcmp(photo.path, other.kept.first) && std::strcmp(photo.path, other.kept.second))
+        std::strcpy(other.path, photo.path);
+    });
+  } while (*other.path && erase(other.path));
+}
+
 // Without the extension, and without what a card does not accept in a name.
-static void tidy_name(const char *name, char (&out)[104]) {
+static void tidy_name(const char *name, size_t longest, char (&out)[Library::kLongestName + 1]) {
   const char *slash = std::strrchr(name, '/'), *from = slash ? slash + 1 : name, *dot = std::strrchr(from, '.');
   while (*from == '.' || *from == ' ')
     from++;
   size_t length = dot && dot > from ? size_t(dot - from) : std::strlen(from);
-  if (length >= sizeof(out))
-    for (length = sizeof(out) - 1; (from[length] & 0xC0) == 0x80;) // not in the middle of a letter
+  if (length > longest)
+    for (length = longest; (from[length] & 0xC0) == 0x80;) // not in the middle of a letter
       length--;
   while (length > 0 && (from[length - 1] == '.' || from[length - 1] == ' '))
     length--;
@@ -954,9 +969,9 @@ Status Library::add(const char *name, const uint8_t *data, size_t bytes, char (&
     extension = ".png";
   }
 
-  char tidy[104], full[kMostFullPath], temporary[kMostFullPath];
-  tidy_name(name, tidy);
-  const char *folder = *config_.inside ? config_.inside : kNewPhotos;
+  char tidy[kLongestName + 1], full[kMostFullPath], temporary[kMostFullPath];
+  tidy_name(name, std::min(config_.longest_name, kLongestName), tidy);
+  const char *folder = *config_.inside ? config_.inside : config_.new_photos;
   for (int n = 1;; n++) {
     char last[128];
     std::snprintf(last, sizeof(last), n > 1 ? "%s %d%s" : "%s%.0d%s", tidy, n > 1 ? n : 0, extension);

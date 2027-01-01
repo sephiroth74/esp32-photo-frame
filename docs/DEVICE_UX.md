@@ -336,6 +336,10 @@ A photo within the limits is skipped too, if the free memory is not enough when 
 
 The transparent parts of a PNG become white. Interlaced PNG files, which are rare, are skipped. A PNG takes more than twice as long as a JPEG with the same number of pixels.
 
+## Photos sent from the phone
+
+Without the SD card and without Google Drive the photos come [straight from the phone](WEB_UX.md#without-the-sd-card-and-without-google-drive): one, or two that share the screen. The frame keeps them in its internal memory, and they stay on the display until others take their place. NEXT draws the same photo again, and nothing changes by itself.
+
 ## Photos on the SD card
 
 - **Where:** anywhere on the card, also inside folders, up to eight levels deep. Hidden files and folders are ignored.

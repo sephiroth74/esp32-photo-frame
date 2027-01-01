@@ -8,13 +8,14 @@
 
 namespace pf {
 
+// Internal: one photo sent from the phone, or two that share the screen. They stay until others take their place.
 enum class Source : uint8_t { Card, Internal, Drive };
 constexpr int kSourceCount = 3;
 
 // What this frame has. It limits what can be chosen.
 struct Features {
   bool card = false;     // SD slot
-  bool internal = false; // photos sent from the phone, kept in the memory of the frame
+  bool internal = false; // memory for the photos sent from the phone
   bool drive = false;
   bool led = false;
 
@@ -77,9 +78,12 @@ bool save_settings(const char *path, const Settings &settings);
 RenderOptions render_options(const Settings &settings, const Panel &panel);
 // A number that changes with the settings that change how a photo is converted. Never 0.
 uint32_t look_of(const Settings &settings, const Panel &panel);
+// When the photos change. Those sent from the phone stay.
+FlowConfig timing_of(const Settings &settings);
 // Only the parts that people want to see over the photo.
 PhotoLabels shown_labels(const Settings &settings, PhotoLabels labels);
-// The photos chosen, among those in folder. settings must stay where it is as long as the library is used.
+// The photos chosen, among those in folder, which is where settings.source keeps them. settings must stay where it is as long
+// as the library is used.
 Library::Config library_config(const Settings &settings, const Panel &panel, const char *folder, Library::Convert convert,
                                const PhotoLimits &limits = {});
 

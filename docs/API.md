@@ -75,6 +75,8 @@ While it tries, the frame may not answer for a few seconds: the radio changes ch
 
 **Adding.** Send one file for each request, at most 4 MB: a JPEG, a PNG or a [`.pfr1`](PFR_FORMAT.md). The page sends JPEG files with the shortest side as long as the longest side of the display, and an EXIF block with only the date and a thumbnail of 160 pixels. The name is changed if the card does not accept it or if another photo already has it. Sending the same photo twice leaves only one.
 
+**Without a card.** When `photos.source` is `internal`, these requests are about the photos sent from the phone. The frame keeps only those on the display, so there is an order to follow: send one photo, or two and then `photos/together`, and at the end `photo/show` with the first one. The new photos appear only then, and the others are deleted as soon as they are on the display.
+
 ## One photo
 
 With `?path=2025/sea.jpg`, percent-encoded, in all these requests.
@@ -104,7 +106,7 @@ Sizes are in bytes. `build` is the commit of the sources, with `+` if they had c
 
 ## Photos for the preview
 
-To show the effect of a setting the page needs a photo that has not been converted yet. `GET photos/example?turned=0&n=0&rough=1` gives one of the card, as a JPEG:
+To show the effect of a setting the page needs a photo that has not been converted yet. `GET photos/example?turned=0&n=0&rough=1` gives one, as a JPEG:
 
 | Parameter | Meaning |
 |---|---|
@@ -130,7 +132,7 @@ The whole photo is never sent: over WiFi the board manages about 100 KB a second
   "version": "2.0.0",
   "next_change": "15:58",
   "panel": { "id": "GDEP073E01", "width": 800, "height": 480, "ppi": 128, "inches": 7.3, "colors": 6 },
-  "features": { "card": true, "internal": false, "drive": false, "led": true },
+  "features": { "card": true, "internal": true, "drive": false, "led": true },
   "battery": { "percent": 93 },
   "cable": true,
   "clock": true,

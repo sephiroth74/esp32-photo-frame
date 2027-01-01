@@ -73,7 +73,7 @@ static void change_settings(const char *json, Flow &flow, Settings &settings, ui
     Serial.printf("refused: %s\n", result.readable ? result.first : "this is not JSON");
   Serial.println(save_settings(internal::kSettings, settings) ? "saved" : "NOT saved");
   controls::use_light(settings.led);
-  flow.configure(settings.timing, now_s);
+  flow.configure(timing_of(settings), now_s);
 }
 
 void run(Flow &flow, Settings &settings, uint32_t now_s) {
@@ -91,7 +91,7 @@ void run(Flow &flow, Settings &settings, uint32_t now_s) {
     } else if (!strncmp(line, "every ", 6)) {
       every = atoi(line + 6);
       apply_every(settings);
-      flow.configure(settings.timing, now_s);
+      flow.configure(timing_of(settings), now_s);
     } else if (!strncmp(line, "usb ", 4)) {
       forced_usb = !strcmp(line + 4, "on") ? 1 : (!strcmp(line + 4, "off") ? 0 : -1);
     } else if (!strncmp(line, "battery ", 8)) {

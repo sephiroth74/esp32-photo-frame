@@ -327,7 +327,7 @@ function saved(text = t("saved.done")) {
 
 async function save(patch, visible) {
   if (await api.save(patch).catch(() => false) === false) { show(); return say(t("saved.not")); }
-  if (patch.photos?.folder != null && api.example) Object.assign(S, { photos: [], looked: {}, list: null }); // they were those of the other folder
+  if ((patch.photos?.folder ?? patch.photos?.source) != null && api.example) Object.assign(S, { photos: [], looked: {}, list: null }); // they were the other ones
   if (visible) return saved();
   show();
   say(t("saved"));
@@ -475,10 +475,13 @@ async function join(first, second) {
   if (api.example) Object.assign(S, { photos: [], looked: {} });
   return true;
 }
-async function putTogether(first, second) {
+function cannotJoin(first, second) {
   const ready = [first, second].find(photo => photo.prepared), other = portrait() ? "landscape" : "portrait";
   const why = ready ? t("pair.prepared", { name: ready.name }) : [first, second].some(photo => photo.wide != null && !isSide(photo, other)) && t("pair.only." + other);
-  if (why) return ask(t("pair.cannot"), why, t("ok"), "main", "");
+  return why && ask(t("pair.cannot"), why, t("ok"), "main", "").then(() => true);
+}
+async function putTogether(first, second) {
+  if (await cannotJoin(first, second)) return;
   if (!await join(first, second)) return;
   selecting = null;
   go("photo/" + encodeURIComponent(first.path));
@@ -505,13 +508,26 @@ async function erase(photos) {
 
 // The photos are prepared and sent one at a time. Those that have not arrived stay in the queue, to try again.
 async function addFiles(files) {
-  const room = S.settings.photos.source === "internal" ? S.memory.room : Infinity;
-  if (files.length > room) {
-    if (!room || !await ask(t("photos.full.title"), t("photos.full.what", { n: files.length, room }), t("photos.full.first", { room }), "main")) return;
-    files = files.slice(0, room);
-  }
+  if (direct() && files.length > 2) return ask(t("direct.too_many"), t("direct.too_many.what"), t("ok"), "main", "");
   queue = files.map(file => ({ file, progress: 0 }));
+  if (direct() && files.length === 2) {
+    show();
+    try {
+      const both = [];
+      for (const item of queue) both.push(item.photo = await Files.open(item.file, S.panel));
+      if (await cannotJoin(...both.map(({ source, name, prepared }) => ({ name, prepared, wide: source.width > source.height })))) { queue = []; return show(); }
+    } catch {} // sendQueue() says which one cannot be opened
+  }
   await sendQueue();
+}
+// Without the SD card and without Drive, the frame only has the photo that the phone sent last, or the two that share the
+// screen. They go straight to the display and stay there until others take their place: there is no list.
+const direct = () => S.settings.photos.source === "internal";
+async function showSent(first, second) {
+  if (second && !await join(first, second)) return show();
+  await changePhoto(first);
+  S.list = null; // those before are gone
+  show(true);
 }
 async function sendQueue() {
   const waiting = queue.filter(item => !item.done);
@@ -536,12 +552,14 @@ async function sendQueue() {
     }
     if (error) { await skip(t("photos.skipped.one", { n: 1 }), `${item.file.name}: ${t("skipped.damaged")}`, t("continue"), ""); continue; }
     item.done = true;
+    item.added = S.list[0];
     if (api.example) item.photo = null; // the list has its thumbnail
   }
-  const added = queue.filter(item => item.done).length;
+  const added = queue.filter(item => item.done);
   queue = [];
+  if (direct() && added.length) return showSent(...added.map(item => item.added));
   show(true);
-  if (added) say(tn("photos.added", added));
+  if (added.length) say(tn("photos.added", added.length));
 }
 
 // The texts of the display have no full stop at the end.
@@ -571,9 +589,8 @@ const pages = {
     view.wall = "big";
     const source = S.settings.photos.source;
     const input = h("input", { type: "file", multiple: true, accept: "image/*,.pfr1", hidden: true, onchange: e => addFiles([...e.target.files]) });
-    const problem = S.problems.find(p => ({ card_missing: "card", drive_login: "drive", network: "drive" })[p.id] === source);
+    const problem = S.problems.find(p => ({ card_missing: "card", internal: "internal", drive_login: "drive", network: "drive" })[p.id] === source);
     const missing = problem?.id === "card_missing";
-    const full = source === "internal" && S.memory.room === 0;
     const notices = [
       batteryLow() && h("div", { class: "notice" }, h("h2", {}, t("battery.low", { n: S.battery.percent }))),
       problem && problemNotice(problem, missing ? [button(t("retry"), async () => { await api.retry(); show(); }), h("a", { class: "button", href: "#frame/source", onclick: () => { openRow = "source"; } }, t("photos.source"))] : problem.id === "drive_login" && h("a", { class: "button", href: "#drive" }, t("drive.sign_in"))),
@@ -584,6 +601,23 @@ const pages = {
     const wallText = behind ? t("wall.connect") : changing() ? t("wall.refreshing") : !S.settings.change.by_itself ? t("wall.press") : S.next_change && t("wall.at", { time: clock(S.next_change) });
     view.waiting = redrawing && behind;
     if (!S.list && !missing) fetchList();
+    const arriving = waiting.slice(0, 30).map(item => h("div", { class: "tile waiting" }, item.photo && square(item.photo), item.progress !== null && h("div", { class: "progress" }, h("i", { style: `width:${item.progress * 100}%` }))));
+    const interrupted = cut.length > 0 && h("div", { class: "notice" }, h("h2", {}, tn("photos.cut", cut.length)), h("div", { class: "buttons" }, button(t("retry"), sendQueue, "main"), button(t("cancel"), () => { queue = []; show(); })));
+    const sending = waiting.length > 0 && !cut.length && h("p", {}, h("b", {}, t("photos.sending", { n: queue.length - waiting.length + 1, total: queue.length })));
+
+    if (direct()) {
+      const mine = S.photo.map(one => photoAt(encodeURIComponent(one.path))).filter(Boolean);
+      view.bar = () => bar(!waiting.length && button(t("direct.choose"), () => input.click(), "main wide", { disabled: changing() }), "add");
+      return [
+        notices, interrupted, sending,
+        waiting.length > 0 ? h("div", { class: "grid" }, arriving)
+          : S.photo.length ? [h("h1", {}, t("photos.on_frame")), h("p", {}, changing() ? t("wall.refreshing") : t(behind ? "wall.connect" : "direct.stays"))]
+          : [h("h1", {}, t("direct.title")), h("p", {}, t("direct.what")), h("p", {}, t("direct.two." + (portrait() ? "landscape" : "portrait")))],
+        h("div", { class: "buttons" }, behind && S.photo.length > 0 && button(t("done"), finish, "", { disabled: waiting.length > cut.length || redrawing }),
+          !waiting.length && mine.some(photo => !photo.prepared) && h("a", { class: "button", href: "#photo/" + encodeURIComponent(mine[0].path) }, t("photo.adjust"))),
+        input,
+      ];
+    }
     const good = (S.list || []).filter(photo => !photo.problem), bad = (S.list || []).length - good.length;
     const place = photo => photo.path.slice(0, Math.max(0, photo.path.lastIndexOf("/")));
     const count = {};
@@ -604,16 +638,14 @@ const pages = {
           selecting = null;
           await erase(photos);
         }, "danger"))))
-      : bar(!missing && !waiting.length && button(t("photos.add"), () => input.click(), "main wide", { disabled: full }), "add");
+      : bar(!missing && !waiting.length && button(t("photos.add"), () => input.click(), "main wide"), "add");
 
     return [
       notices,
       !missing && h("div", { class: "on_wall" }, wallText && h("p", {}, wallText), h("div", { class: "buttons" },
         behind && button(t("done"), finish, "", { disabled: waiting.length > cut.length }), (S.list?.length > 1 || S.shown) && button(t("wall.change"), () => changePhoto(), "", { disabled: changing(), "data-key": "change" }))),
-      cut.length > 0 && h("div", { class: "notice" }, h("h2", {}, tn("photos.cut", cut.length)), h("div", { class: "buttons" }, button(t("retry"), sendQueue, "main"), button(t("cancel"), () => { queue = []; show(); }))),
-      waiting.length > 0 && !cut.length && h("p", {}, h("b", {}, t("photos.sending", { n: queue.length - waiting.length + 1, total: queue.length }))),
+      interrupted, sending,
       !missing && h("div", { class: "heading" }, h("h2", {}, S.list ? tn("photos." + source, good.length) : t("photos.looking")), good.length > 0 && !waiting.length && !selecting && link(t("photos.select"), () => { selecting = new Set(); show(); })),
-      !missing && source === "internal" && h("small", {}, full ? t("photos.room.none") : tn("photos.room", S.memory.room)),
       bad > 0 && !selecting && h("div", { class: "notice mild", style: "margin-top:14px" }, h("h2", {}, tn("photos.skipped", bad)), h("a", { href: "#skipped" }, t("photos.skipped.see"))),
       !missing && good.length > 1 && h("div", { class: "filters" }, Object.keys(count).length > 1 && picker("folder", t("frame.folder"), [["", `${t("photos.side.all")} (${good.length})`], ...Object.keys(count).sort().map(name => ["/" + name, `${name || t("photos.no_folder")} (${count[name]})`])],
         folder === null ? "" : "/" + folder, value => { folder = value ? value.slice(1) : null; most = 60; show(); }),
@@ -621,7 +653,7 @@ const pages = {
       !missing && todo.length > 0 && h("p", { class: "small" }, t("photos.measuring", { n: here.length - todo.length, total: here.length })),
       !missing && side && !todo.length && !chosen.length && h("p", {}, t("photos.side.none")),
       !missing && h("div", { class: "grid" },
-        waiting.slice(0, 30).map(item => h("div", { class: "tile waiting" }, item.photo && square(item.photo), item.progress !== null && h("div", { class: "progress" }, h("i", { style: `width:${item.progress * 100}%` })))),
+        arriving,
         chosen.slice(0, most).map(photo => tile(photo, selecting ? photo.name : t("photos.open", { name: photo.name }),
           () => { if (!selecting) return go("photo/" + encodeURIComponent(photo.path)); selecting.has(photo) ? selecting.delete(photo) : selecting.add(photo); show(); },
           selecting ? h("span", { class: "mark" }) : isShown(photo) && h("span", { class: "tag" }, t("photos.on_frame"))))),
@@ -642,7 +674,7 @@ const pages = {
     return [
       h("h1", {}, photo.name), photo.taken && h("p", {}, day(photo.taken)),
       photo.problem && h("p", { class: "error" }, t("skipped.damaged")),
-      h("div", { class: "buttons" },
+      !direct() && h("div", { class: "buttons" },
         !photo.problem && button(t("photo.show"), async () => { go("photos"); await changePhoto(photo); if (S.display === "connect") say(t("photo.shown.done")); }, "main", { disabled: changing() }),
         button(t("delete"), async () => {
           if (!await ask(tn("photos.delete", 1) + "?", t("photos.delete." + S.settings.photos.source), t("delete"))) return;
@@ -650,11 +682,12 @@ const pages = {
         })),
       photo.prepared ? h("p", { class: "small gap" }, t("photo.prepared")) : photo.known && [
         sideways && other && [h("h2", { class: "gap" }, t("pair.with", { name: other.name })), h("p", { class: "small", style: "margin-top:4px" }, t("pair.with.what")),
-          h("div", { class: "buttons" }, button(t("pair.part"), async () => { if (await join(photo)) { show(true); say(t("pair.parted")); } }), h("a", { class: "button", href: "#photo/" + encodeURIComponent(other.path) }, t("photos.open", { name: other.name })))],
+          h("div", { class: "buttons" }, button(t("pair.swap"), async () => { if (await join(...photo.adjust.second ? [photo, other] : [other, photo])) shown ? saved() : (show(true), say(t("saved"))); }),
+            !direct() && button(t("pair.part"), async () => { if (await join(photo)) { show(true); say(t("pair.parted")); } }), h("a", { class: "button", href: "#photo/" + encodeURIComponent(other.path) }, t("photos.open", { name: other.name })))],
         h("h2", { class: "gap" }, t("photo.adjust")), h("p", { class: "small", style: "margin-top:4px" }, t("photo.adjust.what")),
-        sideways && !other && [picker("fit", t("photo.fit"), [["", t("photo.fit.default")], ...["pairs", "crop", "whole"].map(fit => [fit, t("frame.other." + fit)])], photo.adjust.fit || "", value => { change("fit", value || null); keep(); }),
-          (photo.adjust.fit || S.settings.photos.turned_other_way) === "pairs" && h("p", { class: "small", style: "margin:6px 0 0" }, t("pair.auto")),
-          h("div", { class: "buttons" }, h("a", { class: "button", href: "#pair/" + argument }, t("pair.choose")))],
+        sideways && !other && [picker("fit", t("photo.fit"), [["", t("photo.fit.default")], ...(direct() ? ["crop", "whole"] : ["pairs", "crop", "whole"]).map(fit => [fit, t("frame.other." + fit)])], photo.adjust.fit || "", value => { change("fit", value || null); keep(); }),
+          !direct() && [(photo.adjust.fit || S.settings.photos.turned_other_way) === "pairs" && h("p", { class: "small", style: "margin:6px 0 0" }, t("pair.auto")),
+            h("div", { class: "buttons" }, h("a", { class: "button", href: "#pair/" + argument }, t("pair.choose")))]],
         sliders(image, (name, value, final) => { change(name, value); final ? keep() : paint(photo); }),
         picker("dithering", t("adjust.dithering"), [["", `${t("photo.fit.default")} (${dithering(S.settings.image.dithering)})`], ...Engine.dithering.map(name => [name, dithering(name)])], photo.adjust.dithering || "", value => { change("dithering", value || null); keep(); }),
         strengthSlider(image.dithering_strength, (value, final) => { change("dithering_strength", value); final ? keep() : paint(photo); }),
@@ -709,11 +742,11 @@ const pages = {
       row("source", t("frame.source"), t("frame.source." + photos.source) + (photos.source === "card" && photos.folder ? `, ${photos.folder}` : ""),
         h("fieldset", {}, [
           ["card", S.card.present ? cardNote("frame.source.photos") : t("frame.source.no_card"), !S.card.present],
-          ["internal", S.memory.room != null && tn("photos.room", S.memory.room)],
+          ["internal", t("direct.note")],
           ["drive", S.drive.status === "off" ? t("frame.source.drive_off") : S.drive.account, S.drive.status === "off"],
         ].filter(([value]) => S.features[value]).map(([value, note, disabled]) => choice("source", value, photos.source, t("frame.source." + value), note, value => save({ photos: { source: value } }), disabled))),
         photos.source === "card" && S.card.present && picker("folder", t("frame.folder"), [["", t("frame.folder.all")], ...new Set([...S.folders || [], photos.folder].filter(Boolean))].map(one => Array.isArray(one) ? one : [one, one]), photos.folder, folder => save({ photos: { folder } }))),
-      row("change", t("frame.change"), !change.by_itself ? t("frame.change.press") : t(change.night_pause ? "frame.change.summary_night" : "frame.change.summary", { every: every(change.every_minutes), from: clock(change.night_from), to: clock(change.night_to) }),
+      !direct() && row("change", t("frame.change"), !change.by_itself ? t("frame.change.press") : t(change.night_pause ? "frame.change.summary_night" : "frame.change.summary", { every: every(change.every_minutes), from: clock(change.night_from), to: clock(change.night_to) }),
         toggle("by_itself", change.by_itself, t("frame.change.by_itself"), !change.by_itself && t("frame.change.press"), by_itself => save({ change: { by_itself } })),
         change.by_itself && [
           picker("every", t("frame.change.every"), [15, 30, 60, 120, 240, 480, 720, 1440, 10080].map(n => [n, every(n)]), change.every_minutes, n => save({ change: { every_minutes: +n } })),
@@ -808,7 +841,7 @@ const pages = {
     const used = of => t("info.used", { used: bytes(of.used), total: bytes(of.total) });
     const facts = [
       level && [t("info.battery"), level], [t("nav.wifi"), S.wifi.own ? t("wifi.own") : S.wifi.lost ? t("wifi.lost", { name: S.wifi.network }) : S.wifi.network],
-      S.features.card && [t("frame.source.card"), !card.present ? t("frame.source.no_card") : card.total ? used(card) : t("frame.source.card_in")], [t("frame.source.internal"), used(memory)],
+      S.features.card && [t("frame.source.card"), !card.present ? t("frame.source.no_card") : card.total ? used(card) : t("frame.source.card_in")], [t("info.own_memory"), used(memory)],
       [t("info.display"), t("info.display.colors", { inches: panel.inches.toLocaleString(locale), n: panel.colors })], [t("info.version"), S.version], [t("info.address"), S.address],
     ].filter(Boolean);
     fetchDetails();
@@ -875,12 +908,15 @@ const pages = {
     if (setup.step === 2)
       return [head(t("setup.hang")), pictures("orientation", [["portrait", t("frame.hang.portrait"), drawing(true, [[9, 11, 30, 52]])], ["landscape", t("frame.hang.landscape"), drawing(false, [[11, 9, 52, 30]])]], S.settings.frame.orientation, orientation => { S.settings.frame.orientation = orientation; show(); }),
         h("p", { class: "small", style: "margin-top:14px" }, t("setup.change_later")), next()];
-    if (setup.step === 3)
-      return [head(t("setup.source")), h("fieldset", {}, [
-        ["card", S.card.present ? cardNote("setup.card.found") : t("frame.source.no_card"), !S.card.present], ["internal", t("setup.internal")], ["drive", setup.home ? t("setup.drive") : t("setup.drive.no_wifi"), !setup.home],
-      ].filter(([value]) => S.features[value]).map(([value, note, disabled]) => choice("source", value, S.settings.photos.source, t("frame.source." + value), note, source => { S.settings.photos.source = source; show(); }, disabled))),
+    if (setup.step === 3) {
+      const sources = [
+        ["card", S.card.present ? cardNote("setup.card.found") : t("frame.source.no_card"), !S.card.present], ["internal", t("direct.note")], ["drive", setup.home ? t("setup.drive") : t("setup.drive.no_wifi"), !setup.home],
+      ].filter(([value]) => S.features[value]), { photos } = S.settings, possible = sources.filter(([, , disabled]) => !disabled);
+      if (possible.length && !possible.some(([value]) => value === photos.source)) photos.source = possible[0][0]; // without a card it starts from the next one
+      return [head(t("setup.source")), h("fieldset", {}, sources.map(([value, note, disabled]) => choice("source", value, photos.source, t("frame.source." + value), note, source => { photos.source = source; show(); }, disabled))),
       S.features.card && !S.card.present && button(t("retry"), async () => { await api.retry(); show(); }),
-      h("p", { class: "small", style: "margin-top:14px" }, t("setup.change_later")), next(t("setup.finish"), () => api.setup(!!setup.home, { photos: { source: S.settings.photos.source }, frame: { orientation: S.settings.frame.orientation, time_zone: timeZone() } }))];
+      h("p", { class: "small", style: "margin-top:14px" }, t("setup.change_later")), next(t("setup.finish"), () => api.setup(!!setup.home, { photos: { source: photos.source }, frame: { orientation: S.settings.frame.orientation, time_zone: timeZone() } }))];
+    }
     return [h("h1", {}, t("setup.ready")), setup.home
       ? h("ol", { class: "steps" }, h("li", {}, t("setup.ready.display")), h("li", {}, t("setup.ready.phone", { home: setup.home })), h("li", {}, t("setup.ready.scan")))
       : h("p", {}, t("setup.ready.own"))];

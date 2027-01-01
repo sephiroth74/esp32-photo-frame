@@ -658,6 +658,31 @@ static void test_managing() {
   Library missing(c);
   CHECK(list(missing, ok).empty() && ok);
 
+  // In the memory of the frame: without folders, and with shorter names. Only the photos on the display stay there.
+  Folder memory;
+  Library::Config small = config(memory);
+  small.new_photos = "";
+  small.longest_name = 50;
+  Library sent(small);
+  const std::string name(49, 'x');
+  const std::vector<std::string> names = {name + ".jpg", name + " 2.jpg", name + " 3.jpg", name + " 4.jpg"};
+  for (size_t i = 0; i < names.size(); i++) {
+    std::vector<uint8_t> data = header(800, 600, 1);
+    data.resize(data.size() + i); // another photo, not the same one again
+    CHECK_MSG(sent.add((name + "è.jpg").c_str(), data.data(), data.size(), path) == Status::Ok && path == names[i], "%s", path);
+  }
+  PhotoOwn bright;
+  bright.brightness = 2;
+  CHECK(sent.set_own(names[0].c_str(), bright) && sent.set_own(names[3].c_str(), bright) && memory.copies(".own").size() == 2);
+  PhotoPaths kept;
+  std::strcpy(kept.first, names[3].c_str());
+  std::strcpy(kept.second, names[1].c_str());
+  sent.erase_others(kept);
+  all = list(sent, ok);
+  CHECK(all.size() == 2 && all.count(names[1]) && all.count(names[3]) && memory.copies(".own").size() == 1);
+  sent.erase_others({});
+  CHECK(list(sent, ok).empty() && ok && memory.copies(".own").empty());
+
   // Only photos can be deleted, and nothing outside the folder.
   CHECK(!library.erase("sea/notes.txt") && !library.erase("../x.jpg") && !library.erase("/etc/x.jpg") && !library.erase("sea/../x.jpg"));
   CHECK(!library.erase("sea//x.jpg") && !library.erase(".photoframe/x.jpg") && !library.erase("") && !library.erase("a\\b.jpg"));

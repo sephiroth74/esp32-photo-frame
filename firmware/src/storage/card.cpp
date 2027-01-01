@@ -1,15 +1,14 @@
 #include "storage/card.h"
 #include "hardware.h"
 #include "storage/sectors.h"
+#include "storage/turn.h"
 
 #if HAS_CARD
 #include <Arduino.h>
-#include <atomic>
 #include <driver/sdmmc_host.h>
 #include <driver/sdspi_host.h>
 #include <esp_vfs_fat.h>
 #include <diskio_sdmmc.h> // after the other one, which it needs
-#include <mutex>
 #include <sdmmc_cmd.h>
 
 namespace card {
@@ -17,9 +16,7 @@ namespace card {
 static constexpr spi_host_device_t kSpi = SPI3_HOST; // the display uses the other one
 static sdmmc_card_t *mounted = nullptr;
 static bool over_sdmmc = false;
-static std::timed_mutex turn;
-static std::atomic<TaskHandle_t> user{nullptr};
-static std::atomic<int> waiting{0};
+static Turn turn;
 
 static esp_vfs_fat_mount_config_t mount_options() {
   esp_vfs_fat_mount_config_t options = {};
@@ -75,35 +72,28 @@ static State mount() {
 }
 
 State start(uint32_t longest_ms) {
-  const TaskHandle_t self = xTaskGetCurrentTaskHandle();
-  if (user == self)
+  if (turn.mine())
     return State::Ready;
-  waiting++;
-  const bool mine = longest_ms == UINT32_MAX ? (turn.lock(), true) : turn.try_lock_for(std::chrono::milliseconds(longest_ms));
-  waiting--;
-  if (!mine)
+  if (!turn.take(longest_ms))
     return State::Busy;
   const State state = mount();
-  if (state == State::Ready)
-    user = self;
-  else
-    turn.unlock();
+  if (state != State::Ready)
+    turn.leave();
   return state;
 }
 
 void stop() {
-  if (user != xTaskGetCurrentTaskHandle())
+  if (!turn.mine())
     return;
   esp_vfs_fat_sdcard_unmount(kFolder, mounted);
   sectors::detach();
   mounted = nullptr;
   if (!over_sdmmc)
     spi_bus_free(kSpi);
-  user = nullptr;
-  turn.unlock();
+  turn.leave();
 }
 
-bool wanted() { return waiting > 0; }
+bool wanted() { return turn.wanted(); }
 
 static FATFS *file_system(DWORD *clusters) {
   const char drive[] = {char('0' + ff_diskio_get_pdrv_card(mounted)), ':', 0};

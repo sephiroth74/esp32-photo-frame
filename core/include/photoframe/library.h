@@ -71,6 +71,7 @@ class Library {
 public:
   static constexpr int kMostTries = 10; // photos that cannot be opened, before giving up until the next time
   static constexpr int kWindow = 32;    // photos after the current one, where its partner is looked for
+  static constexpr size_t kLongestName = 103; // bytes, without the extension
 
   enum class Result : uint8_t {
     Shown,
@@ -94,6 +95,9 @@ public:
     // photo left alone is drawn as options say. .pfr1 files never make pairs.
     bool pairs = false;
     bool keep_copies = true;
+    // For add(): the folder where new photos go, unless inside says another one, and how long their names can be.
+    const char *new_photos = "Photo Frame";
+    size_t longest_name = kLongestName;
   };
 
   // How the last photo tried went.
@@ -129,6 +133,7 @@ public:
   Status add(const char *name, const uint8_t *data, size_t bytes, char (&path)[PhotoPosition::kMostPath]) const;
   // Also its copies. true if it is no longer there.
   bool erase(const char *path) const;
+  void erase_others(const PhotoPaths &kept);
   PhotoOwn own(const char *path) const;
   bool set_own(const char *path, const PhotoOwn &own) const;
   // From now on these two share the screen, first above or on the left, when it is the turn of first. It lasts as long as both

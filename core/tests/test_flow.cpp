@@ -318,6 +318,13 @@ static void test_no_photos() {
   g.no_photos = true;
   g.same_address = false;
   EXPECT(g.wake(Gesture::Short), "Next JoinHome NoPhotos");
+  Frame_ sent(at(S::NoPhotos)); // the phone says which photo to show
+  sent.no_photos = true;
+  EXPECT(sent.wake(Gesture::Long), "Next JoinHome Ok");
+  sent.no_photos = false;
+  sent.flow.photo_chosen(sent.now);
+  EXPECT(sent.run(), "Same");
+  CHECK(sent.shown() == S::Photo);
   Frame_ h(at(S::NoPhotos));
   h.no_photos = true;
   h.home = false;

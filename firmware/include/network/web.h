@@ -17,7 +17,7 @@ enum class Request : uint8_t {
   Redraw, // the current photo, with the settings as they are now
   Show,   // chosen_photo()
   Next,
-  Added,   // there are new photos on the card
+  Added,   // there are new photos
   Changed, // some were deleted, or the one on the display was adjusted
   Done,
 };

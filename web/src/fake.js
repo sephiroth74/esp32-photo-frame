@@ -11,7 +11,7 @@ const Fake = (() => {
     now: "2027-01-01T14:30", version: "2.0.0", next_change: "15:00", battery: { measured: true, percent: 78, cable: false },
     wifi: { network: "Rossi", bars: 3, lost: false, own: false },
     card: { present: true, photos: Scenes.length, used: 3.2e9, total: 32e9 },
-    memory: { used: 2.1e6, total: 9.9e6, room: 38 },
+    memory: { used: 2.1e6, total: 9.9e6 },
     drive: { status: "off", account: "", photos: Scenes.length - 3, checked: "2027-01-01T13:45" },
     folders: ["2024", "2025", "2026"], photos: Scenes, current: 1, problems: [], skipped: [],
     get list() { return [...this.photos, ...this.skipped]; },
@@ -26,7 +26,7 @@ const Fake = (() => {
   };
   const queued = (...items) => { state.queue = items.map(([id, progress]) => ({ photo: { ...Scenes[id] }, progress, done: progress === 1 })); };
   const cable = () => { state.display = "photo"; state.battery.cable = true; };
-  const internal = () => { state.settings.photos.source = "internal"; state.photos = Scenes.slice(0, 7); };
+  const direct = photos => { state.settings.photos.source = "internal"; state.card.present = false; state.photos = photos; };
   const drive = () => { Object.assign(state.drive, { status: "on", account: "mario.rossi@example.com" }); };
   const problem = (id, code) => state.problems.push({ id, code, since: "2026-12-31T18:20" });
   const scenes = {
@@ -35,9 +35,10 @@ const Fake = (() => {
     code() { state.mode = "code"; },
     cable,
     empty() { state.photos = []; },
-    sending() { queued([4, 1], [6, .6], [9, 0]); internal(); },
-    interrupted() { queued([4, 1], [6, null], [9, null]); internal(); },
-    memory_full() { internal(); state.memory.room = 2; state.memory.used = 9.5e6; },
+    sending() { queued([4, 1], [6, .6], [9, 0]); },
+    interrupted() { queued([4, 1], [6, null], [9, null]); },
+    direct() { direct([Scenes[1]]); },
+    direct_empty() { direct([]); },
     skipped() { state.skipped = [["IMG_4410.HEIC", "format"], ["2024/Panorama.jpg", "large", 48e6], ["2024/DSC_0099.jpg", "damaged"], ["2025/Lake.pfr1", "panel"]].map(([path, problem, bytes]) => ({ path, problem, bytes })); },
     no_card() { state.card.present = false; problem("card_missing", "SD-01"); },
     low_battery() { state.battery.percent = 12; },
@@ -83,7 +84,11 @@ const Fake = (() => {
       const { photo: shown, photos } = state, index = photos.indexOf(currentPhoto());
       await this.show([...photos.slice(index + 1), ...photos].find(photo => !shown.includes(photo)) || shown[0]);
     },
-    async show(photo) { state.current = photo.id; await this.refresh(); },
+    async show(photo) {
+      state.current = photo.id;
+      if (state.settings.photos.source === "internal") state.photos = state.photo;
+      await this.refresh();
+    },
     async adjust() { return true; },
     async together() { await wait(300); return true; },
     async erase(photos) {
@@ -97,7 +102,6 @@ const Fake = (() => {
       if (Fake.gone) throw "gone";
       Object.assign(photo, { id: Math.max(0, ...Scenes.map(s => s.id), ...state.photos.map(s => s.id)) + 1, path: "Photo Frame/" + photo.file, pixels: null, wide: photo.source.width > photo.source.height });
       state.photos = [photo, ...state.photos];
-      state.memory.room--;
       return "";
     },
     async scan() { await wait(1400); return this.networks; },
