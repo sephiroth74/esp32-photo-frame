@@ -91,4 +91,40 @@ ExifInfo read_exif(const uint8_t *data, size_t len) {
   return {};
 }
 
+bool read_shape(Reader &file, PhotoShape &shape) {
+  constexpr size_t kMostExif = 16 * 1024; // the orientation is at the start, before the thumbnail
+  constexpr int kMostFilling = 64;         // bytes, in a good file there are none or very few
+  int filling = 0;
+  shape = {};
+  uint8_t head[9];
+  if (!file.seek(0) || file.read(head, 2) != 2 || head[0] != 0xFF || head[1] != 0xD8)
+    return false;
+  for (size_t at = 2;;) {
+    if (!file.seek(at) || file.read(head, 4) != 4 || head[0] != 0xFF)
+      return false;
+    const uint8_t marker = head[1];
+    if (marker == 0xFF) {
+      if (++filling > kMostFilling)
+        return false;
+      at++;
+      continue;
+    }
+    const size_t size = size_t(head[2]) << 8 | head[3];
+    if (marker == 0xDA || marker == 0xD9 || size < 2) // the pixels start here, and the size was not there
+      return false;
+    if (marker >= 0xC0 && marker <= 0xCF && marker != 0xC4 && marker != 0xC8 && marker != 0xCC) {
+      if (size < 7 || file.read(head, 5) != 5)
+        return false;
+      shape.stored = {head[3] << 8 | head[4], head[1] << 8 | head[2]};
+      return shape.stored.w > 0 && shape.stored.h > 0;
+    }
+    if (marker == 0xE1 && size > 8 && file.read(head, 6) == 6 && std::memcmp(head, "Exif\0\0", 6) == 0) {
+      Buffer<uint8_t> data;
+      if (data.resize(size - 8 < kMostExif ? size - 8 : kMostExif))
+        shape.orientation = read_tiff(data.data(), file.read(data.data(), data.size())).orientation;
+    }
+    at += 2 + size;
+  }
+}
+
 } // namespace pf

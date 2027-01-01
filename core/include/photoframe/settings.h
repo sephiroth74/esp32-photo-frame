@@ -71,5 +71,7 @@ SettingsFile load_settings(const char *path, const Panel &panel, const Features 
 bool save_settings(const char *path, const Settings &settings);
 
 RenderOptions render_options(const Settings &settings, const Panel &panel);
+// The photos chosen, among those in folder. settings must stay where it is as long as the library is used.
+Library::Config library_config(const Settings &settings, const Panel &panel, const char *folder, Library::Convert convert);
 
 } // namespace pf

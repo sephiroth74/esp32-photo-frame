@@ -26,7 +26,7 @@ using namespace pf;
 SET_LOOP_TASK_STACK_SIZE(16 * 1024);
 
 constexpr size_t kInternalLimit = 64 * 1024; // larger blocks go to PSRAM
-constexpr uint32_t kHungMs = 10 * 60 * 1000; // a command never takes so long: ten slow photos take five minutes
+constexpr uint32_t kHungMs = 10 * 60 * 1000; // no photo takes so long
 constexpr uint32_t kAttempt = 0x50484F54;
 
 static const Panel &panel = *find_panel(PF_PANEL);
@@ -186,17 +186,15 @@ static void show_screen(Screen screen) {
 
 // ---- Photos ----
 
+static Status convert(Reader &file, const Panel &panel, const RenderOptions &options, Frame &frame) {
+  feedLoopWDT(); // ten minutes for each photo
+  return render_jpeg(file, panel, options, frame);
+}
+
 // Loads a photo from the card into the frame, and moves reached there.
 static Problem open_photo(bool next, PhotoPosition &reached) {
   constexpr int kMostFaults = 3;
-  Library::Config config;
-  config.folder = card::kFolder;
-  config.inside = settings.folder;
-  config.panel = &panel;
-  config.options = render_options(settings, panel);
-  config.order = settings.order;
-  config.convert = kJpegEnabled ? test::convert(render_jpeg) : nullptr;
-  Library library(config);
+  Library library(library_config(settings, panel, card::kFolder, kJpegEnabled ? test::convert(convert) : nullptr));
   attempt.position = reached;
   for (int faults = 0; faults < kMostFaults; faults++) {
     feedLoopWDT();
@@ -213,7 +211,8 @@ static Problem open_photo(bool next, PhotoPosition &reached) {
     const Library::Outcome &outcome = library.outcome();
     if (outcome.converted)
       card_full = !outcome.saved;
-    Serial.printf("photo \"%s\": result %d, %s%s%s, %u ms\n", attempt.position.path, int(result), to_string(outcome.status),
+    Serial.printf("photo \"%s\"%s: result %d, %s%s%s, %u ms\n", attempt.position.path, outcome.pair ? " in a pair" : "",
+                  int(result), to_string(outcome.status),
                   outcome.known ? ", known" : "", outcome.converted ? (outcome.saved ? ", converted" : ", converted, NOT saved") : "",
                   unsigned(millis() - from));
     if (result != Library::Result::Failed) {

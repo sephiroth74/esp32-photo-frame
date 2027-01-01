@@ -165,7 +165,9 @@ The frame keeps a copy of the current photo in its internal memory, without icon
 
 <img src="images/frame/2-photo-other-way.png" width="600">
 
-With a 4:3 photo on the 7.3" panel, cropping removes about 55% of the image, the pair about 9%. Square photos are always cropped. The choice applies to the photos that the board converts: `.pfr1` files are shown as they are. The board does not make pairs yet: until then those photos are shown whole.
+With a 4:3 photo on the 7.3" panel, cropping removes about 55% of the image, the pair about 9%. Square photos are always cropped. The choice applies to the photos that the board converts: `.pfr1` files are shown as they are, and never make pairs.
+
+**How pairs are made:** when it is the turn of a photo turned the other way, the next one like it, in the same order, comes with it: the first above and the other below, or on the left and on the right if the frame is landscape. When the turn of the other one comes, it is skipped, because it has already been shown. The photo stays alone, and whole, if there is no other among the 32 that follow, or if the three tried cannot be opened.
 
 **Settings that change this screen**, all from the phone or the apps. [Names and limits](SETTINGS.md):
 
@@ -332,7 +334,7 @@ A photo within the limits is skipped too, if the free memory is not enough when 
 - **Where:** anywhere on the card, also inside folders, up to eight levels deep. Hidden files and folders are ignored.
 - **Which:** JPEG and `.pfr1` files. If there are only other pictures, for example HEIC, NEXT shows `IMG-01`.
 - **Converted only once:** the frame keeps a copy of every converted photo in the hidden folder `.photoframe` of the card. From then on the photo is ready in less than a second, plus the refresh. A copy takes 192 KB for the 7.3" panel and 960 KB for the 7.09" one.
-- **The next photo is prepared in advance:** it is converted while the display refreshes, so the next change does not have to wait. If you change the settings or the photos in the meantime, the right photo is converted when its turn comes. On battery the frame sleeps only when it has finished: with very large photos it takes up to 20 seconds longer. With the battery at 20% or less nothing is prepared.
+- **The next photo is prepared in advance:** it is converted while the display refreshes, so the next change does not have to wait. If you change the settings or the photos in the meantime, the right photo is converted when its turn comes. On battery the frame sleeps only when it has finished: with a very large photo it takes up to 20 seconds longer, with two of them in a pair up to about 45. With the battery at 20% or less nothing is prepared.
 - **Always up to date:** if you replace a photo, or change how photos are converted, the copy is made again. Copies of deleted photos are deleted a few at a time.
 - **Card full or write-protected:** the photos are shown all the same, but converted every time, and none is prepared in advance.
 - **Your photos are never changed or deleted.** The folder `.photoframe` can be deleted at any time.

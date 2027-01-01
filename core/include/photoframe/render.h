@@ -69,5 +69,6 @@ private:
 bool wants_pair(Size viewer, Size upright);
 // Half number index (0 or 1) of the screen, with gap pixels in between.
 Rect pair_slot(Size viewer, int index, int gap);
+int pair_gap(const Panel &panel); // 2 mm
 
 } // namespace pf

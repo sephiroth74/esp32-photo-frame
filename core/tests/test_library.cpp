@@ -1,4 +1,5 @@
 // The photos of a folder, on the disk of the computer.
+#include "photoframe/exif.h"
 #include "photoframe/library.h"
 #include "photoframe/progressive.h"
 #include "test_util.h"
@@ -248,6 +249,230 @@ static void test_copies() {
   CHECK(blocked.next(position, frame) == Result::Shown && !blocked.outcome().saved && !blocked.outcome().known);
 }
 
+// A file with only the header of a JPEG, which is enough to choose the pairs. The ink replaces the picture.
+static std::vector<uint8_t> header(int w, int h, uint8_t ink, uint8_t orientation = 1) {
+  return {0xFF, 0xD8, 0xFF, 0xE1, 0, 34, 'E', 'x', 'i', 'f', 0, 0, 'I', 'I', '*', 0, 8, 0, 0, 0, 1, 0, 0x12, 0x01, 3, 0, 1, 0, 0, 0,
+          orientation, 0, 0, 0, 0, 0, 0, 0, 0xFF, 0xC0, 0, 17, 8, uint8_t(h >> 8), uint8_t(h), uint8_t(w >> 8), uint8_t(w), 3, ink};
+}
+
+static std::string g_log; // ink and area of every conversion
+static Status fill(Reader &file, const Panel &panel, const RenderOptions &options, Frame &frame) {
+  g_converted++;
+  PhotoShape shape;
+  CHECK(read_shape(file, shape) && file.seek(file.size() - 1));
+  uint8_t ink = 0;
+  CHECK(file.read(&ink, 1) == 1);
+  if (ink > kGreen)
+    return Status::BadPhoto;
+  RenderOptions upright = options;
+  upright.exif = shape.orientation;
+  const Rect area = photo_area(panel, shape.stored, upright);
+  for (int y = area.y; y < area.y + area.h; y++)
+    for (int x = area.x; x < area.x + area.w; x++) {
+      const Point p = to_native({x, y}, panel.native(), options.rotation);
+      frame.set(p.x, p.y, ink);
+    }
+  char line[60];
+  std::snprintf(line, sizeof(line), "%d:%d,%d,%d,%d ", ink, area.x, area.y, area.w, area.h);
+  g_log += line;
+  return Status::Ok;
+}
+
+static Library::Config pairs_config(const Folder &folder, bool portrait = true) {
+  Library::Config c = config(folder);
+  c.options.rotation = rotation_for(*c.panel, portrait);
+  c.options.whole_if_turned = true;
+  c.pairs = true;
+  c.order = PhotoOrder::Name;
+  c.convert = fill;
+  return c;
+}
+
+static uint8_t ink_at(const Frame &frame, const Library::Config &c, int x, int y) {
+  const Point p = to_native({x, y}, c.panel->native(), c.options.rotation);
+  return frame.get(p.x, p.y);
+}
+
+static void test_pairs() {
+  Folder folder;
+  folder.write("1 wide.jpg", header(400, 300, kRed));
+  folder.write("2 tall.jpg", header(300, 400, kBlack));
+  folder.write("3 ready.pfr1", {1, 2, 3}); // never in a pair, and here it cannot even be opened
+  folder.write("4 square.jpg", header(300, 300, kBlack));
+  folder.write("5 wide because turned.jpg", header(300, 400, kBlue, 6));
+  folder.write("6 tall because turned.jpg", header(400, 300, kBlack, 8));
+  folder.write("7 wide.jpg", header(500, 300, kGreen));
+  Library::Config c = pairs_config(folder);
+  PhotoPosition position;
+  Frame frame;
+  std::string shown;
+  const auto next = [&] {
+    Library library(c);
+    CHECK(library.next(position, frame) == Result::Shown);
+    shown += std::string(1, position.path[0]) + (library.outcome().pair ? "+" : "") + (library.outcome().known ? "k " : " ");
+  };
+  g_log.clear();
+  next();
+  // The first above, the other below, and 2 mm of white between them.
+  CHECK(g_log == "5:0,405,480,395 3:0,0,480,395 ");
+  CHECK(ink_at(frame, c, 240, 200) == kRed && ink_at(frame, c, 240, 600) == kBlue && ink_at(frame, c, 240, 400) == kWhite);
+  CHECK(position.partner == Library::fingerprint("5 wide because turned.jpg"));
+  PhotoPosition pair = position;
+  for (int i = 0; i < 9; i++)
+    next();
+  // 5 is skipped because it was with 1, and 7 is left alone. From the second round everything is ready.
+  CHECK_MSG(shown == "1+ 2 4 6 7 1+k 2k 4k 6k 7k ", "%s", shown.c_str());
+  CHECK(ink_at(frame, c, 240, 400) == kGreen && ink_at(frame, c, 240, 20) == kWhite); // whole
+
+  // Shown again, for example after RST: the same two.
+  Library again(c);
+  CHECK(again.load(pair, frame) == Status::Ok && again.outcome().pair && again.outcome().known);
+  CHECK(ink_at(frame, c, 240, 600) == kBlue);
+
+  // The other photo changes, or disappears: the copy is no longer good.
+  folder.write("5 wide because turned.jpg", header(300, 400, kYellow, 6), 1700000050);
+  CHECK(again.load(pair, frame) == Status::Ok && again.outcome().converted && ink_at(frame, c, 240, 600) == kYellow);
+  CHECK(pair.partner == Library::fingerprint("5 wide because turned.jpg"));
+
+  // A new photo between the two: 5 is already waiting to be skipped, so this one is alone.
+  position = pair;
+  folder.write("3 new.jpg", header(400, 300, kBlack));
+  CHECK(again.load(position, frame) == Status::Ok && position == pair && again.outcome().known);
+  shown.clear();
+  for (int i = 0; i < 5; i++)
+    next();
+  CHECK_MSG(shown == "2k 3 4k 6k 7k ", "%s", shown.c_str());
+  unlink(folder.path("3 new.jpg").c_str());
+
+  unlink(folder.path("5 wide because turned.jpg").c_str());
+  CHECK(again.load(pair, frame) == Status::Ok && again.outcome().pair && ink_at(frame, c, 240, 600) == kGreen);
+  CHECK(pair.partner == Library::fingerprint("7 wide.jpg"));
+  position = {};
+  CHECK(again.next(position, frame) == Result::Shown && again.outcome().pair && ink_at(frame, c, 240, 600) == kGreen);
+
+  // Without pairs the same photo is whole, and the one that was skipped is no longer skipped.
+  c.pairs = false;
+  position = {}, shown.clear();
+  for (int i = 0; i < 5; i++)
+    next();
+  CHECK_MSG(shown == "1 2k 4k 6k 7k ", "%s", shown.c_str());
+
+  // On a landscape frame the pairs are made by the other photos, side by side.
+  c = pairs_config(folder, false);
+  position = {}, shown.clear(), g_log.clear();
+  for (int i = 0; i < 4; i++)
+    next();
+  CHECK_MSG(shown == "1 2+ 4 7 ", "%s", shown.c_str());
+  CHECK(g_log.find("0:405,0,395,480 0:0,0,395,480 ") != std::string::npos);
+}
+
+// With real photos: each one fills its half, as if the other were not there.
+static void test_real_pair() {
+  Folder folder;
+  folder.write("a.jpg", photo());
+  folder.write("b.jpg", read_file(TEST_DATA "/jpeg/rgb.jpg"));
+  Library::Config c = pairs_config(folder);
+  c.convert = convert;
+  PhotoPosition position;
+  Frame both, expected, copy;
+  CHECK(Library(c).next(position, both) == Result::Shown && position.partner == Library::fingerprint("b.jpg"));
+  CHECK(expected.create(*c.panel) == Status::Ok);
+  const std::vector<uint8_t> files[] = {photo(), read_file(TEST_DATA "/jpeg/rgb.jpg")};
+  for (int i = 1; i >= 0; i--) {
+    RenderOptions half = c.options;
+    half.dest = pair_slot(c.panel->viewer(half.rotation), i, pair_gap(*c.panel));
+    MemoryReader source(files[i].data(), files[i].size());
+    CHECK(render_progressive(source, *c.panel, half, expected) == Status::Ok);
+  }
+  CHECK(both.bytes() == expected.bytes() && !std::memcmp(both.data(), expected.data(), both.bytes()));
+  Library library(c);
+  CHECK(library.load(position, copy) == Status::Ok && library.outcome().known);
+  CHECK(both.bytes() == copy.bytes() && !std::memcmp(both.data(), copy.data(), both.bytes()));
+}
+
+// Photos that cannot be opened: as the first of the pair, as the other one, and all the others.
+static void test_damaged_pairs() {
+  Folder folder;
+  const uint8_t kDamaged = 99;
+  folder.write("1.jpg", header(400, 300, kDamaged));
+  folder.write("2.jpg", header(400, 300, kRed));
+  folder.write("3.jpg", header(400, 300, kDamaged));
+  folder.write("4.jpg", header(400, 300, kBlue));
+  folder.write("5.jpg", header(400, 300, kGreen));
+  for (char name = '6'; name <= '9'; name++)
+    folder.write(std::string(1, name) + ".jpg", header(400, 300, kDamaged));
+  const Library::Config c = pairs_config(folder);
+  PhotoPosition position;
+  Frame frame;
+  Library library(c);
+  g_converted = 0, g_log.clear();
+  CHECK(library.next(position, frame) == Result::Shown && !std::strcmp(position.path, "2.jpg") && library.outcome().pair);
+  CHECK(g_log.substr(0, 2) == "3:" || g_log.find("5:0,403") != std::string::npos);
+  CHECK(ink_at(frame, c, 240, 200) == kRed && ink_at(frame, c, 240, 600) == kBlue);
+  CHECK_MSG(g_converted == 5, "%d conversions", g_converted); // 2 and 1, damaged; 3, damaged; 4 and 2
+  CHECK(folder.copies(".bad").size() == 2);
+  // 5 is the last good one. After three attempts it stays alone, and the damaged ones are not tried again.
+  CHECK(library.next(position, frame) == Result::Shown && !std::strcmp(position.path, "5.jpg") && !library.outcome().pair);
+  CHECK(ink_at(frame, c, 240, 400) == kGreen && ink_at(frame, c, 240, 20) == kWhite);
+  const int converted = g_converted;
+  position = {};
+  CHECK(library.next(position, frame) == Result::Shown && !std::strcmp(position.path, "2.jpg") && library.outcome().known);
+  CHECK(library.next(position, frame) == Result::Shown && !std::strcmp(position.path, "5.jpg"));
+  CHECK_MSG(g_converted <= converted + 1, "%d more conversions", g_converted - converted);
+}
+
+// Many rounds in both orders: every photo once, alone or in a pair.
+static void test_pair_rounds() {
+  for (const PhotoOrder order : {PhotoOrder::Random, PhotoOrder::Name})
+    for (const int wide : {0, 1, 2, 5, 8}) {
+      Folder folder;
+      std::map<uint64_t, std::string> names;
+      for (int i = 0; i < 12; i++) {
+        const std::string name = "photo " + std::to_string(i) + ".jpg";
+        folder.write(name, i % 12 < wide ? header(400, 300, kRed) : header(300, 400, kBlue));
+        names[Library::fingerprint(name.c_str())] = name;
+      }
+      Library::Config c = pairs_config(folder);
+      c.order = order;
+      PhotoPosition position;
+      Frame frame;
+      std::map<uint32_t, std::multiset<std::string>> rounds;
+      std::map<uint32_t, int> pairs;
+      std::set<std::string> screen; // the photos on it
+      for (int i = 0; i < 80; i++) {
+        Library prepared(c), library(c);
+        PhotoPosition before = position;
+        CHECK(prepared.next(before, frame) == Result::Shown);
+        CHECK(library.next(position, frame) == Result::Shown && library.outcome().known && position == before);
+        // RST shows the same photos, and does not change what comes next.
+        const uint32_t crc = crc32(frame.data(), frame.bytes());
+        CHECK(library.load(before, frame) == Status::Ok && position == before && crc32(frame.data(), frame.bytes()) == crc);
+        if (rounds.count(position.round) == 0)
+          CHECK(screen.count(position.path) == 0); // a new round does not start from what was there
+        screen = {position.path};
+        rounds[position.round].insert(position.path);
+        if (library.outcome().pair) {
+          screen.insert(names[position.partner]);
+          CHECK(names.count(position.partner) == 1 && names[position.partner] != position.path);
+          rounds[position.round].insert(names[position.partner]);
+          pairs[position.round]++;
+        }
+      }
+      CHECK(rounds.size() > 5);
+      for (const auto &[round, shown] : rounds) {
+        int turned = 0;
+        for (const std::string &name : shown) {
+          CHECK_MSG(shown.count(name) == 1, "%s twice in round %u", name.c_str(), unsigned(round));
+          turned += std::stoi(name.substr(6)) < wide;
+        }
+        // At most the photos of the last screen are missing. The others turned all make pairs, except for one if they are odd.
+        if (round != position.round)
+          CHECK_MSG(shown.size() >= (order == PhotoOrder::Name ? 12 : 10) && pairs[round] == turned / 2,
+                    "round %u: %d photos, %d turned, %d pairs", unsigned(round), int(shown.size()), turned, pairs[round]);
+      }
+    }
+}
+
 // While the display refreshes, the frame converts the photo that comes after the one being shown.
 static void test_in_advance() {
   for (const PhotoOrder order : {PhotoOrder::Random, PhotoOrder::Name}) {
@@ -445,6 +670,10 @@ int main() {
   test_names();
   test_copies();
   test_in_advance();
+  test_pairs();
+  test_real_pair();
+  test_damaged_pairs();
+  test_pair_rounds();
   test_unused_copies();
   test_unreadable();
   test_ready_files();

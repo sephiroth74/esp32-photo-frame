@@ -19,12 +19,15 @@ struct PhotoPosition {
   static constexpr size_t kMostPath = 512;
   uint32_t round = 0;         // changes the random order every time all the photos have been shown. Start from any number
   char path[kMostPath] = ""; // inside the folder
+  uint64_t partner = 0;      // a photo after this one, already shown in a pair: it is skipped when its turn comes.
+                             // It is Library::fingerprint(path)
   bool operator==(const PhotoPosition &) const = default;
 };
 
 class Library {
 public:
   static constexpr int kMostTries = 10; // photos that cannot be opened, before giving up until the next time
+  static constexpr int kWindow = 32;    // photos after the current one, where its partner is looked for
 
   enum class Result : uint8_t {
     Shown,
@@ -43,6 +46,9 @@ public:
     RenderOptions options;
     PhotoOrder order = PhotoOrder::Random;
     Convert convert = nullptr; // nullptr = only .pfr1 files
+    // Two photos turned the other way from the frame share the screen: one of them and the next one in the same order. A
+    // photo left alone is drawn as options say. .pfr1 files never make pairs.
+    bool pairs = false;
     bool keep_copies = true;
   };
 
@@ -52,14 +58,16 @@ public:
     bool known = false;     // from a copy already converted, or already known as unreadable
     bool converted = false; // now, from the photo
     bool saved = false;     // a new copy was written
+    bool pair = false;      // there are two photos
   };
 
   explicit Library(const Config &config) : config_(config) {}
+  static uint64_t fingerprint(const char *path);
 
   // Loads the first photo after position that can be opened, and moves position there.
   Result next(PhotoPosition &position, Frame &frame);
-  // Loads the photo at position again.
-  Status load(const PhotoPosition &position, Frame &frame);
+  // Loads the photo at position again, with the same partner if it is still there.
+  Status load(PhotoPosition &position, Frame &frame);
 
   const Outcome &outcome() const { return outcome_; }
   size_t photos() const { return photos_; } // found by next()
@@ -81,13 +89,23 @@ private:
   uint64_t key_for(uint32_t round, const char *path) const;
   bool responds() const;
 
-  Status open_photo(const char *path, Frame &frame);
+  // The photos in found_ that can go with the one being opened.
+  struct Others {
+    int from = 0, to = 0;
+  };
+  int find(uint64_t name, int from) const;
+  Status open(PhotoPosition &position, Others others, Frame &frame);
+  bool open_pair(FileReader &file, uint64_t name, uint32_t origin, Others others, Frame &frame, uint64_t &partner, Status &status);
+  bool turned(FileReader &file) const;
+  bool known_failure(uint64_t name, uint32_t origin, Status &status) const;
+  bool read_copy(uint64_t name, uint32_t origin, Frame &frame) const;
   uint32_t origin_of(const FileReader &file) const;
   bool full_path(const char *path, char *out) const;
   bool copy_path(uint64_t name, const char *extension, char *out) const;
   bool make_folders(uint64_t name) const;
   bool save(uint64_t name, uint32_t origin, const Frame &frame) const;
   bool save_failure(uint64_t name, uint32_t origin, Status status) const;
+  void note_failure(uint64_t name, uint32_t origin, Status status) const;
   void list_copies(unsigned group);
   void delete_unused(unsigned group) const;
 

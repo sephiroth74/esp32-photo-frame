@@ -40,6 +40,18 @@ RenderOptions render_options(const Settings &settings, const Panel &panel) {
   return options;
 }
 
+Library::Config library_config(const Settings &settings, const Panel &panel, const char *folder, Library::Convert convert) {
+  Library::Config config;
+  config.folder = folder;
+  config.inside = settings.folder;
+  config.panel = &panel;
+  config.options = render_options(settings, panel);
+  config.order = settings.order;
+  config.pairs = settings.other_way == OtherWay::Pairs;
+  config.convert = convert;
+  return config;
+}
+
 // ---- Reading ----
 
 // Reads the values of a section, when they are there.

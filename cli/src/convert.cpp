@@ -185,7 +185,7 @@ std::string run_job(const Settings &s, const Job &job) {
     options.exif = photo.exif;
     options.focus = photo.faces;
     if (job.photos.size() == 2)
-      options.dest = pair_slot(s.view, int(i), s.panel->ppi * 20 / 254);
+      options.dest = pair_slot(s.view, int(i), pair_gap(*s.panel));
     else
       options.whole_if_turned = s.opposite != Fit::Crop;
     Renderer renderer;

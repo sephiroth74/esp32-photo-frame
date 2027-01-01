@@ -25,6 +25,7 @@ static SavedState example() {
   s.flow.shown_link = Link::HotspotHomeLost;
   s.flow.crashes = 2;
   s.position.round = 0xFEDCBA98;
+  s.position.partner = 0x0123456789ABCDEF;
   std::strcpy(s.position.path, "vacanze/città/foto 1.jpg");
   return s;
 }

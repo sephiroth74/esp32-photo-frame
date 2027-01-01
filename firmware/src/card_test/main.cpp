@@ -91,14 +91,7 @@ static bool load(bool next) {
     controls::signal(Signal::Failure);
     return false;
   }
-  Library::Config config;
-  config.folder = card::kFolder;
-  config.inside = settings.folder;
-  config.panel = &panel;
-  config.options = render_options(settings, panel);
-  config.order = settings.order;
-  config.convert = kJpegEnabled ? render_jpeg : nullptr;
-  Library library(config);
+  Library library(library_config(settings, panel, card::kFolder, kJpegEnabled ? render_jpeg : nullptr));
   memory_reset_peak();
   const uint32_t from = millis();
   Library::Result result = Library::Result::Shown;
@@ -108,7 +101,7 @@ static bool load(bool next) {
     result = Library::Result::NoneReadable;
   const uint32_t took = millis() - from;
   const Library::Outcome &outcome = library.outcome();
-  Serial.printf("%s: %s, %s%s%s, %u ms, %u KB, CRC 0x%08X, %u photos, round %u\n", position.path, results[int(result)],
+  Serial.printf("%s%s: %s, %s%s%s, %u ms, %u KB, CRC 0x%08X, %u photos, round %u\n", position.path, outcome.pair ? " in a pair" : "", results[int(result)],
                 to_string(outcome.status), outcome.known ? ", known" : "", outcome.saved ? ", copy saved" : "", unsigned(took),
                 unsigned(memory_peak() / 1024), unsigned(crc32(frame.data(), frame.bytes())), unsigned(library.photos()),
                 unsigned(position.round));

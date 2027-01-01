@@ -170,6 +170,8 @@ bool wants_pair(Size viewer, Size upright) {
   return viewer.w > viewer.h ? upright.h > upright.w : upright.w > upright.h;
 }
 
+int pair_gap(const Panel &panel) { return panel.ppi * 20 / 254; }
+
 Rect pair_slot(Size viewer, int index, int gap) {
   // The divider is taken from both halves: the original code only cut the second photo.
   if (viewer.w > viewer.h) {

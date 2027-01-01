@@ -56,7 +56,7 @@ The web interface and the apps send and receive this same JSON. These are the de
 | `photos.source` | `card`, `internal`, `drive` | Where the photos come from. Only the sources that the frame has are accepted |
 | `photos.folder` | for example `holidays/sea` | Only the photos in this folder and in those inside it. Empty = all |
 | `photos.order` | `random`, `name` | Random does not repeat a photo until all have been shown |
-| `photos.turned_other_way` | `pairs`, `crop`, `whole` | What to do with a landscape photo on a portrait frame, and the other way round. `whole` leaves white borders, `crop` cuts the sides. The board does not make `pairs` yet: for now they are the same as `whole` |
+| `photos.turned_other_way` | `pairs`, `crop`, `whole` | What to do with a landscape photo on a portrait frame, and the other way round. `whole` leaves white borders, `crop` cuts the sides. `pairs` shows two of them together, and a photo without another one as `whole` does. See [how pairs are made](DEVICE_UX.md#2-photo) |
 | `change.by_itself` | `true`, `false` | `false` = the photo changes only with NEXT. The frame then sleeps until it is pressed, so the low battery icon only appears at that moment |
 | `change.every_minutes` | 5 to 43200 | Time between two photos |
 | `change.night_pause`, `night_from`, `night_to` | `HH:MM` | The photo does not change by itself at night |

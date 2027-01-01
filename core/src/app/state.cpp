@@ -5,9 +5,9 @@
 
 namespace pf {
 
-// Version, 10 bytes of FlowState and SavedState, round, path up to the end of the file, CRC32 of everything before it.
-static constexpr uint8_t kVersion = 1;
-static constexpr size_t kFixed = 15, kCrc = 4, kMost = kFixed + PhotoPosition::kMostPath + kCrc;
+// Version, 10 bytes of FlowState and SavedState, round, partner, path up to the end of the file, CRC32 of everything before it.
+static constexpr uint8_t kVersion = 2;
+static constexpr size_t kFixed = 23, kCrc = 4, kMost = kFixed + PhotoPosition::kMostPath + kCrc;
 
 static void put32(uint8_t *to, uint32_t value) {
   for (int i = 0; i < 4; i++)
@@ -22,9 +22,11 @@ bool save_state(const char *path, const SavedState &state) {
   const FlowState &f = state.flow;
   const uint8_t fixed[] = {kVersion,           uint8_t(f.shown), uint8_t(f.problem), f.configured,          f.home_wifi, f.failures,
                            uint8_t(f.failing), f.has_photo,      f.crashes,          uint8_t(f.shown_link), state.working};
-  static_assert(sizeof(fixed) + 4 == kFixed);
+  static_assert(sizeof(fixed) + 12 == kFixed);
   std::memcpy(data, fixed, sizeof(fixed));
   put32(data + sizeof(fixed), state.position.round);
+  put32(data + sizeof(fixed) + 4, uint32_t(state.position.partner));
+  put32(data + sizeof(fixed) + 8, uint32_t(state.position.partner >> 32));
   const size_t length = strnlen(state.position.path, PhotoPosition::kMostPath - 1), bytes = kFixed + length;
   std::memcpy(data + kFixed, state.position.path, length);
   put32(data + bytes, crc32(data, bytes));
@@ -58,6 +60,7 @@ bool load_state(const char *path, SavedState &state) {
   read.flow.shown_link = Link(data[9]);
   read.working = data[10] != 0;
   read.position.round = get32(data + 11);
+  read.position.partner = get32(data + 15) | uint64_t(get32(data + 19)) << 32;
   std::memcpy(read.position.path, data + kFixed, bytes - kFixed);
   state = read;
   return true;

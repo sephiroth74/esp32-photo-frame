@@ -36,6 +36,7 @@ static void test_defaults() {
   CHECK(render_options(turned, kColor).whole_if_turned);
   turned.other_way = OtherWay::Crop;
   CHECK(!render_options(turned, kColor).whole_if_turned);
+  CHECK(library_config(s, kColor, "/sd", nullptr).pairs && !library_config(turned, kColor, "/sd", nullptr).pairs);
 
   const std::string expected = R"({
   "version": 1,

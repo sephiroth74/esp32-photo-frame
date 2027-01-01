@@ -1,4 +1,5 @@
 #include "photoframe/library.h"
+#include "photoframe/exif.h"
 #include <cerrno>
 #include <cstdio>
 #include <cstring>
@@ -83,6 +84,8 @@ static uint64_t hash_path(const char *path) {
   return mix(hash);
 }
 
+uint64_t Library::fingerprint(const char *path) { return hash_path(path); }
+
 static unsigned group_of(uint64_t name) { return unsigned(name >> 60); }
 
 static bool parse_copy_name(const char *name, uint64_t &value) {
@@ -130,7 +133,7 @@ bool Library::before(uint64_t key_a, const char *a, uint64_t key_b, const char *
   return key_a != key_b ? key_a < key_b : compare_names(a, b) < 0;
 }
 
-// Keeps the first kMostTries photos after the position, in order.
+// Keeps the first kWindow photos after the position, in order.
 void Library::consider(const PhotoPosition &after, const char *path) {
   const uint64_t key = key_for(after.round, path);
   if (*after.path && !before(key_for(after.round, after.path), after.path, key, path))
@@ -138,9 +141,9 @@ void Library::consider(const PhotoPosition &after, const char *path) {
   int at = found_count_;
   while (at > 0 && before(key, path, found_[at - 1].key, found_[at - 1].path))
     at--;
-  if (at == kMostTries)
+  if (at == kWindow)
     return;
-  found_count_ += found_count_ < kMostTries;
+  found_count_ += found_count_ < kWindow;
   for (int i = found_count_ - 1; i > at; i--)
     found_[i] = found_[i - 1];
   found_[at].key = key;
@@ -215,14 +218,22 @@ bool Library::responds() const {
   return ok;
 }
 
+// The position in found_, or -1.
+int Library::find(uint64_t name, int from) const {
+  for (int i = from; i < found_count_; i++)
+    if (hash_path(found_[i].path) == name)
+      return i;
+  return -1;
+}
+
 Library::Result Library::next(PhotoPosition &position, Frame &frame) {
   outcome_ = {};
-  if (!found_.resize(kMostTries)) {
+  if (!found_.resize(kWindow)) {
     outcome_.status = Status::OutOfMemory;
     return Result::NoneReadable;
   }
   // Every time, one of the groups of copies is checked: those of deleted photos are deleted too.
-  const uint64_t last = hash_path(position.path);
+  const uint64_t last = hash_path(position.path), last_partner = position.partner;
   const unsigned group = unsigned(mix(last + position.round) & 15);
   list_copies(group);
   bool new_round = false;
@@ -242,15 +253,24 @@ Library::Result Library::next(PhotoPosition &position, Frame &frame) {
       new_round = true;
       position.round++;
       position.path[0] = 0;
+      position.partner = 0;
       continue;
     }
-    // A new round must not start from the photo that ended the previous one, unless no other can be opened.
-    for (int i = 0; new_round && !position.path[0] && i + 1 < found_count_; i++)
-      if (hash_path(found_[i].path) == last)
-        std::swap(found_[i], found_[i + 1]);
-    for (int i = 0; i < found_count_ && tries < kMostTries; i++) {
+    // A new round must not start from the photos that ended the previous one, unless no other can be opened: they come last.
+    const bool first = new_round && !position.path[0];
+    for (int step = 0; step < (first ? 2 : 1) * found_count_ && tries < kMostTries; step++) {
+      const int i = step % found_count_;
+      const uint64_t name = hash_path(found_[i].path);
+      if (first && (name == last || name == last_partner) != (step >= found_count_))
+        continue;
       std::strcpy(position.path, found_[i].path);
-      const Status status = load(position, frame);
+      if (position.partner && position.partner == name) {
+        position.partner = 0;
+        continue;
+      }
+      // Until the partner of a previous photo has been skipped there are no other pairs: only one can be remembered.
+      const bool waiting = position.partner && find(position.partner, i + 1) >= 0;
+      const Status status = open(position, {i + 1, waiting ? 0 : found_count_}, frame);
       if (status == Status::Ok)
         return Result::Shown;
       if (status == Status::ReadFailed && !responds())
@@ -263,9 +283,12 @@ Library::Result Library::next(PhotoPosition &position, Frame &frame) {
 
 // ---- One photo ----
 
-Status Library::load(const PhotoPosition &position, Frame &frame) {
-  outcome_ = {};
-  return outcome_.status = open_photo(position.path, frame);
+Status Library::load(PhotoPosition &position, Frame &frame) {
+  found_count_ = 0;
+  if (config_.pairs && *position.path && found_.resize(kWindow))
+    scan(position);
+  const int partner = position.partner ? find(position.partner, 0) : -1;
+  return open(position, partner >= 0 ? Others{partner, partner + 1} : Others{0, found_count_}, frame);
 }
 
 // Changes when the photo, the panel or the way to convert it change. 0 is for photos of unknown origin.
@@ -283,37 +306,34 @@ uint32_t Library::origin_of(const FileReader &file) const {
   return crc ? crc : 1;
 }
 
-Status Library::open_photo(const char *path, Frame &frame) {
+// Opens the photo at position. If it makes a pair, the partner is written there.
+Status Library::open(PhotoPosition &position, Others others, Frame &frame) {
+  const char *path = position.path;
   char full[kMostFullPath];
   FileReader file;
+  outcome_ = {};
   if (!*path || !full_path(path, full))
-    return Status::BadArgument;
-  Status status = file.open(full);
+    return outcome_.status = Status::BadArgument;
+  Status &status = outcome_.status;
+  status = file.open(full);
   if (status != Status::Ok)
     return status;
   const uint64_t name = hash_path(path);
   const uint32_t origin = origin_of(file);
-
-  // What happened the last time.
-  FileReader copy;
-  uint8_t failure[5];
-  if (copy_path(name, ".bad", full) && copy.open(full) == Status::Ok && copy.read(failure, sizeof(failure)) == sizeof(failure) &&
-      std::memcmp(failure, &origin, 4) == 0 && failure[4] != uint8_t(Status::Ok)) {
+  if (known_failure(name, origin, status)) {
     outcome_.known = true;
-    return Status(failure[4]);
+    return status;
   }
   if (is_pfr(path)) {
     status = pfr_load(file, *config_.panel, 0, frame);
   } else if (!config_.convert) {
-    return Status::UnsupportedPhoto;
-  } else {
-    if (copy_path(name, ".pfr1", full) && copy.open(full) == Status::Ok &&
-        pfr_load(copy, *config_.panel, origin, frame) == Status::Ok) {
+    return status = Status::UnsupportedPhoto;
+  } else if (!(config_.pairs && turned(file) && open_pair(file, name, origin, others, frame, position.partner, status))) {
+    if (read_copy(name, origin, frame)) {
       outcome_.known = true;
-      return Status::Ok;
+      return status = Status::Ok;
     }
-    copy.close();
-    status = frame.create(*config_.panel);
+    status = file.seek(0) ? frame.create(*config_.panel) : Status::ReadFailed;
     if (status == Status::Ok)
       status = config_.convert(file, *config_.panel, config_.options, frame);
     outcome_.converted = status == Status::Ok;
@@ -321,11 +341,67 @@ Status Library::open_photo(const char *path, Frame &frame) {
       outcome_.saved = save(name, origin, frame);
   }
   if (file.failed())
-    return Status::ReadFailed;
-  // Memory may be enough the next time, the other problems do not solve themselves.
-  if (status != Status::Ok && status != Status::OutOfMemory && status != Status::ReadFailed && config_.keep_copies)
-    save_failure(name, origin, status);
+    return status = Status::ReadFailed;
+  note_failure(name, origin, status);
   return status;
+}
+
+// Looks for the other photo and draws both. The copy has the name of the first one, and is good only for these two together.
+// false if there is no other photo: the first one is shown alone. Otherwise status tells how the first one went.
+bool Library::open_pair(FileReader &file, uint64_t name, uint32_t origin, Others others, Frame &frame, uint64_t &partner,
+                        Status &status) {
+  constexpr int kMostFailures = 3;
+  const Panel &panel = *config_.panel;
+  const Size viewer = panel.viewer(config_.options.rotation);
+  RenderOptions halves[2] = {config_.options, config_.options};
+  for (int i = 0; i < 2; i++)
+    halves[i].dest = pair_slot(viewer, i, pair_gap(panel));
+  char full[kMostFullPath];
+  FileReader other;
+  int failures = 0;
+  for (int i = others.from; i < others.to && failures < kMostFailures; i++) {
+    const char *path = found_[i].path;
+    if (!is_jpeg(path) || !full_path(path, full) || other.open(full) != Status::Ok)
+      continue;
+    const uint64_t other_name = hash_path(path);
+    const uint32_t other_origin = origin_of(other);
+    Status other_status;
+    if (known_failure(other_name, other_origin, other_status) || !turned(other))
+      continue;
+    const uint32_t parts[] = {origin, other_origin, uint32_t(other_name >> 32), uint32_t(other_name)};
+    const uint32_t crc = crc32(reinterpret_cast<const uint8_t *>(parts), sizeof(parts)), both = crc ? crc : 1;
+    if (read_copy(name, both, frame)) {
+      outcome_.known = outcome_.pair = true;
+      partner = other_name;
+      status = Status::Ok;
+      return true;
+    }
+    // The other one goes first: if it cannot be opened, no time has been spent on this one yet.
+    status = frame.create(panel);
+    if (status == Status::Ok)
+      other_status = other.seek(0) ? config_.convert(other, panel, halves[1], frame) : Status::ReadFailed;
+    if (status == Status::Ok && other_status == Status::Ok) {
+      status = file.seek(0) ? config_.convert(file, panel, halves[0], frame) : Status::ReadFailed;
+      if (status == Status::Ok) {
+        outcome_.converted = outcome_.pair = true;
+        outcome_.saved = config_.keep_copies && save(name, both, frame);
+        partner = other_name;
+        return true;
+      }
+    }
+    if (status != Status::Ok)
+      return true;
+    if (!other.failed())
+      note_failure(other_name, other_origin, other_status);
+    failures++;
+  }
+  return false;
+}
+
+bool Library::turned(FileReader &file) const {
+  PhotoShape shape;
+  return read_shape(file, shape) &&
+         wants_pair(config_.panel->viewer(config_.options.rotation), upright_size(shape.stored, shape.orientation));
 }
 
 // ---- Copies ----
@@ -337,6 +413,30 @@ bool Library::save(uint64_t name, uint32_t origin, const Frame &frame) const {
   if (!copy_path(name, ".tmp", temporary) || !copy_path(name, ".pfr1", path))
     return false;
   return pfr_save(temporary, path, frame, header) || (make_folders(name) && pfr_save(temporary, path, frame, header));
+}
+
+bool Library::read_copy(uint64_t name, uint32_t origin, Frame &frame) const {
+  char full[kMostFullPath];
+  FileReader copy;
+  return copy_path(name, ".pfr1", full) && copy.open(full) == Status::Ok && pfr_load(copy, *config_.panel, origin, frame) == Status::Ok;
+}
+
+// How it went the last time, if the photo could not be opened and has not changed since.
+bool Library::known_failure(uint64_t name, uint32_t origin, Status &status) const {
+  char full[kMostFullPath];
+  FileReader file;
+  uint8_t failure[5];
+  if (!copy_path(name, ".bad", full) || file.open(full) != Status::Ok || file.read(failure, sizeof(failure)) != sizeof(failure) ||
+      std::memcmp(failure, &origin, 4) != 0 || failure[4] == uint8_t(Status::Ok))
+    return false;
+  status = Status(failure[4]);
+  return true;
+}
+
+void Library::note_failure(uint64_t name, uint32_t origin, Status status) const {
+  // Memory may be enough the next time, the other problems do not solve themselves.
+  if (status != Status::Ok && status != Status::OutOfMemory && status != Status::ReadFailed && config_.keep_copies)
+    save_failure(name, origin, status);
 }
 
 bool Library::save_failure(uint64_t name, uint32_t origin, Status status) const {

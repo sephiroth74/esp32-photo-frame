@@ -90,7 +90,7 @@ void sample_other_way(const Panel &panel, uint8_t rotation, Fit fit, Frame &fram
     options.dest = contain_rect(view, photo);
   for (int i = 0; i < (fit == Fit::Pair ? 2 : 1); i++) {
     if (fit == Fit::Pair)
-      options.dest = pair_slot(view, i, panel.ppi * 20 / 254);
+      options.dest = pair_slot(view, i, pair_gap(panel));
     draw_scene(panel, options, photo, i, frame);
   }
 }
