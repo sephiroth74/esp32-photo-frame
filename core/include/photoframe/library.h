@@ -49,8 +49,9 @@ public:
   // How the last photo tried went.
   struct Outcome {
     Status status = Status::Ok;
-    bool known = false; // from a copy already converted, or already known as unreadable
-    bool saved = false; // a new copy was written
+    bool known = false;     // from a copy already converted, or already known as unreadable
+    bool converted = false; // now, from the photo
+    bool saved = false;     // a new copy was written
   };
 
   explicit Library(const Config &config) : config_(config) {}

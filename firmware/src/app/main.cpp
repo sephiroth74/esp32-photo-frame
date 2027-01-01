@@ -35,10 +35,10 @@ static Frame frame;
 static PhotoPosition position; // of the photo on the display
 static SavedState saved;       // as it is in the internal memory
 static bool usb = false;
-static bool asked = false;   // someone pressed the button and is waiting for an answer
-static bool pulsing = false; // the LED says that the frame is working
+static bool pulsing = false; // someone pressed the button: the LED says that the frame is working
 static bool changed = false; // since the board woke up
 static bool skip = false;    // the photo at position crashed the board
+RTC_DATA_ATTR static bool card_full = false; // or write-protected: the last copy could not be saved
 
 // The photo being opened, in memory that survives a crash: a photo that the decoder cannot stand must not stop the others.
 struct Attempt {
@@ -92,7 +92,7 @@ static void receive(Gesture gesture) {
     controls::signal(Signal::Failure); // there is nothing to connect to
     gesture = Gesture::None;
   }
-  asked = asked || gesture != Gesture::None;
+  pulsing = pulsing || gesture == Gesture::Short || gesture == Gesture::Reset;
   flow.gesture(gesture, now());
 }
 
@@ -166,8 +166,12 @@ static Problem open_photo(bool next, PhotoPosition &reached) {
       result = library.next(attempt.position, frame);
     attempt.mark = 0;
     card::stop();
-    Serial.printf("photo \"%s\": result %d, %s%s, %u ms\n", attempt.position.path, int(result),
-                  to_string(library.outcome().status), library.outcome().known ? ", known" : "", unsigned(millis() - from));
+    const Library::Outcome &outcome = library.outcome();
+    if (outcome.converted)
+      card_full = !outcome.saved;
+    Serial.printf("photo \"%s\": result %d, %s%s%s, %u ms\n", attempt.position.path, int(result), to_string(outcome.status),
+                  outcome.known ? ", known" : "", outcome.converted ? (outcome.saved ? ", converted" : ", converted, NOT saved") : "",
+                  unsigned(millis() - from));
     if (result != Library::Result::Failed) {
       reached = attempt.position;
       // Without photos there should be a screen that explains how to send them from the phone: it comes with the WiFi.
@@ -178,6 +182,16 @@ static Problem open_photo(bool next, PhotoPosition &reached) {
     next = faults > 0 || (next && attempt.position == reached);
   }
   return Problem::CardUnreadable;
+}
+
+// While the display refreshes: if the next photo has to be converted, it is done now, and its copy on the card will be ready.
+// Only the copy remains: if the settings or the photos change in the meantime, it is not used.
+static void prepare_next() {
+  if (!kJpegEnabled || card_full)
+    return;
+  Serial.println("preparing the next one");
+  PhotoPosition next = position;
+  open_photo(true, next); // if it fails, people will know when it is its turn
 }
 
 static void show_photo(bool next) {
@@ -203,8 +217,11 @@ static void show_photo(bool next) {
   }
   if (!start_refresh())
     return;
-  if (from_card && !badges)
-    keep(reached);
+  if (from_card) {
+    if (!badges)
+      keep(reached);
+    prepare_next();
+  }
   finish_refresh();
 }
 
@@ -242,10 +259,6 @@ static void run(Command command) {
   default: break;
   }
   changed = true;
-  if (std::exchange(asked, false)) {
-    controls::signal(Signal::Working);
-    pulsing = true;
-  }
   switch (command) {
   case Command::ShowNextPhoto: return show_photo(true);
   case Command::ShowSamePhoto: return show_photo(false);
@@ -266,7 +279,6 @@ static void run_commands() {
     run(command);
     remember();
   }
-  asked = false;
   if (std::exchange(pulsing, false))
     controls::signal(Signal::None);
 }

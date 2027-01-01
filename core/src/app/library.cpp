@@ -316,6 +316,7 @@ Status Library::open_photo(const char *path, Frame &frame) {
     status = frame.create(*config_.panel);
     if (status == Status::Ok)
       status = config_.convert(file, *config_.panel, config_.options, frame);
+    outcome_.converted = status == Status::Ok;
     if (status == Status::Ok && config_.keep_copies)
       outcome_.saved = save(name, origin, frame);
   }

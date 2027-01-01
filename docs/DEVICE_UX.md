@@ -157,7 +157,7 @@ Empty battery and NEXT for 20 seconds apply to every screen.
 | WiFi or Drive do not respond, and you pressed NEXT | Three red flashes | Could not load a new one |
 | The Drive sign-in expired or was revoked | The photo stays, with the cloud | Does not wait for 3 attempts: it does not solve itself |
 | The download is interrupted | Nothing | Discards the incomplete file and tries again at the next change |
-| You press NEXT during the refresh | The change starts as soon as it ends | Remembers a single press, the last one |
+| You press NEXT during the refresh, or while the next photo is being prepared | Pulsing blue. The change starts as soon as both have ended | Remembers a single press, the last one |
 | The time is not available | Nothing | Changes photo at regular intervals, without the night pause, until it gets the time back |
 
 The frame keeps a copy of the current photo in its internal memory, without icons. It can therefore redraw it after Connect or after RST even if SD and network are gone.
@@ -333,8 +333,9 @@ A photo within the limits is skipped too, if the free memory is not enough when 
 - **Where:** anywhere on the card, also inside folders, up to eight levels deep. Hidden files and folders are ignored.
 - **Which:** JPEG and `.pfr1` files. If there are only other pictures, for example HEIC, NEXT shows `IMG-01`.
 - **Converted only once:** the frame keeps a copy of every converted photo in the hidden folder `.photoframe` of the card. From then on the photo is ready in less than a second, plus the refresh. A copy takes 192 KB for the 7.3" panel and 960 KB for the 7.09" one.
+- **The next photo is prepared in advance:** it is converted while the display refreshes, so the next change does not have to wait. If you change the settings or the photos in the meantime, the right photo is converted when its turn comes. On battery the frame sleeps only when it has finished: with very large photos it takes up to 20 seconds longer.
 - **Always up to date:** if you replace a photo, or change how photos are converted, the copy is made again. Copies of deleted photos are deleted a few at a time.
-- **Card full or write-protected:** the photos are shown all the same, but converted every time.
+- **Card full or write-protected:** the photos are shown all the same, but converted every time, and none is prepared in advance.
 - **Your photos are never changed or deleted.** The folder `.photoframe` can be deleted at any time.
 - **Order:** adding or deleting photos does not start the round again. New photos may appear in this round or in the next one.
 

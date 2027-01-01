@@ -245,6 +245,35 @@ static void test_copies() {
   CHECK(blocked.next(position, frame) == Result::Shown && !blocked.outcome().saved && !blocked.outcome().known);
 }
 
+// While the display refreshes, the frame converts the photo that comes after the one being shown.
+static void test_in_advance() {
+  for (const PhotoOrder order : {PhotoOrder::Random, PhotoOrder::Name}) {
+    Folder folder;
+    for (int i = 0; i < 6; i++)
+      folder.write("photo " + std::to_string(i) + ".jpg", i == 3 ? std::vector<uint8_t>(900, 7) : photo()); // one is not a photo
+    Library::Config config = ::config(folder);
+    config.order = order;
+    PhotoPosition position, prepared;
+    Frame frame;
+    CHECK(Library(config).next(position, frame) == Result::Shown);
+    for (int i = 0; i < 30; i++) { // also from one round to the next
+      prepared = position;
+      Library before(config), after(config);
+      CHECK(before.next(prepared, frame) == Result::Shown && before.outcome().converted != before.outcome().known);
+      const int converted = g_converted;
+      CHECK(after.next(position, frame) == Result::Shown && position == prepared);
+      CHECK(after.outcome().known && !after.outcome().converted && g_converted == converted);
+    }
+    // The settings change in the meantime: what was prepared is not used.
+    prepared = position;
+    CHECK(Library(config).next(prepared, frame) == Result::Shown);
+    config.options.brightness += 0.5f;
+    Library changed(config);
+    CHECK(changed.next(position, frame) == Result::Shown && position == prepared);
+    CHECK(changed.outcome().converted && changed.outcome().saved && !changed.outcome().known);
+  }
+}
+
 static void test_unused_copies() {
   Folder folder;
   for (int i = 0; i < 40; i++)
@@ -412,6 +441,7 @@ int main() {
   test_rounds();
   test_names();
   test_copies();
+  test_in_advance();
   test_unused_copies();
   test_unreadable();
   test_ready_files();

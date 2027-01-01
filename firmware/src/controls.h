@@ -14,6 +14,8 @@ enum class Held : uint8_t {
 void start(bool light, Held held = Held::No);
 void use_light(bool light);
 
+// After a short press, and after the request of a full reset, the LED starts with Signal::Working by itself: whoever reads
+// the gesture has to send the next signal.
 void signal(pf::Signal signal);
 
 // The next gesture, if there is one. Gesture::None means that the button was released without a gesture: too short, or cancelled.

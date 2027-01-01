@@ -10,9 +10,10 @@ struct Times {
 
 // Powers the display on, sends a frame made for the panel and starts the refresh, which takes half a minute. Meanwhile the
 // frame can be used for something else: the panel has its own copy. False if the display does not respond.
+// At the end the display powers itself off, whatever the board is doing in the meantime: the image stays.
 bool begin(const pf::Frame &frame);
-bool refreshing();
-// Waits for the end of the refresh and powers the display off: the image stays. False if nothing was drawn.
+bool refreshing(); // until it is off
+// Waits for the end. False if nothing was drawn.
 bool finish();
 
 // Everything in one go.

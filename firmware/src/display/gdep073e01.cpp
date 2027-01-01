@@ -5,10 +5,11 @@
 #include "hardware.h"
 #include <Arduino.h>
 #include <SPI.h>
+#include <atomic>
 
 namespace display {
 
-constexpr uint32_t kSpiHz = 10000000;
+static const SPISettings kSpi(10000000, MSBFIRST, SPI_MODE0);
 constexpr uint32_t kPowerTimeout = 5000, kRefreshTimeout = 60000; // milliseconds
 constexpr uint32_t kShortestRefresh = 1000;                       // anything faster means that nothing was drawn
 
@@ -80,7 +81,7 @@ static bool start() {
   digitalWrite(PIN_EPD_CS, HIGH);
   digitalWrite(PIN_EPD_RST, HIGH);
   SPI.begin(PIN_EPD_SCK, -1, PIN_EPD_MOSI, -1);
-  SPI.beginTransaction(SPISettings(kSpiHz, MSBFIRST, SPI_MODE0));
+  SPI.beginTransaction(kSpi);
   delay(500); // the voltage settles
   digitalWrite(PIN_EPD_RST, LOW);
   delay(10);
@@ -106,7 +107,8 @@ static void stop() {
 
 static Times measured;
 static uint32_t lap_from = 0;
-static bool working = false; // refresh in progress
+static std::atomic<bool> working{false}; // refresh in progress
+static bool drawn = false;
 
 static uint32_t lap() {
   const uint32_t now = millis(), elapsed = now - lap_from;
@@ -114,11 +116,27 @@ static uint32_t lap() {
   return elapsed;
 }
 
+static void end() {
+  const bool ok = wait(kRefreshTimeout);
+  measured.refresh = lap();
+  SPI.beginTransaction(kSpi);
+  stop();
+  measured.stop = lap();
+  drawn = ok && measured.refresh >= kShortestRefresh;
+  working = false;
+}
+
+static void watch(void *) {
+  end();
+  vTaskDelete(nullptr);
+}
+
 bool begin(const pf::Frame &frame) {
   constexpr size_t kBytes = 800 * 480 / 2;
   if (frame.bytes() != kBytes || frame.format() != pf::PixelFormat::Color4)
     return false;
   measured = {};
+  drawn = false;
   lap_from = millis();
   const bool ok = start();
   measured.start = lap();
@@ -131,20 +149,20 @@ bool begin(const pf::Frame &frame) {
   const uint8_t none = 0;
   send(kRefresh, &none, 1);
   delay(1); // the panel needs at least 200 us before BUSY means something
-  return working = true;
+  SPI.endTransaction(); // the other task starts its own
+  working = true;
+  if (xTaskCreatePinnedToCore(watch, "display", 4096, nullptr, 4, nullptr, 0) == pdPASS)
+    return true;
+  end();
+  return drawn;
 }
 
-bool refreshing() { return working && digitalRead(PIN_EPD_BUSY) == LOW && millis() - lap_from < kRefreshTimeout; }
+bool refreshing() { return working; }
 
 bool finish() {
-  if (!working)
-    return false;
-  const bool ok = wait(kRefreshTimeout);
-  working = false;
-  measured.refresh = lap();
-  stop();
-  measured.stop = lap();
-  return ok && measured.refresh >= kShortestRefresh;
+  while (working)
+    delay(10);
+  return drawn;
 }
 
 bool show(const pf::Frame &frame, Times *times) {
