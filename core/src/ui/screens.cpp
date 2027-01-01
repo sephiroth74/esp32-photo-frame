@@ -1,5 +1,6 @@
 #include "photoframe/screens.h"
 #include "pf_strings.h"
+#include "photoframe/render.h"
 #include <cstdio>
 #include <cstring>
 
@@ -70,16 +71,22 @@ public:
     return done();
   }
 
-  // White label at the bottom left: date taken and name, shortened if needed. right = space already used on the right.
-  bool photo_caption(const PhotoOverlay &overlay, int right) {
-    char text[kTextSize] = {}, date[kTextSize] = {};
-    if (overlay.taken.year > 0) {
-      date_ = overlay.taken;
-      expand(texts_[int(Text::photo_date)], date);
-    }
-    std::snprintf(text, sizeof(text), "%.40s%s%.150s", date, date[0] && overlay.name[0] ? " · " : "", overlay.name);
+  // White box at the bottom left of the area: date taken and name, shortened if needed. right = space already used on the
+  // right.
+  void photo_caption(const PhotoLabel &label, const Rect &area, int right) {
     const Font &font = *fonts_.small;
-    const int margin = mm10(30), pad = mm10(15), room = canvas_.width() - 2 * margin - 2 * pad - right;
+    char text[kTextSize] = {}, date[40] = {}, name[PhotoLabel::kMostName];
+    if (label.taken.year > 0) {
+      char whole[kTextSize] = {};
+      date_ = label.taken;
+      expand(texts_[int(Text::photo_date)], whole);
+      std::snprintf(date, sizeof(date), "%s", whole);
+    }
+    writable(label.name, font, name);
+    std::snprintf(text, sizeof(text), "%s%s%s", date, date[0] && name[0] ? " · " : "", name);
+    if (!text[0])
+      return;
+    const int margin = mm10(30), pad = mm10(15), room = area.w - 2 * margin - 2 * pad - right;
     if (text_width(text, font) > room) {
       const int dots = text_width("…", font);
       const char *end = text, *last = text;
@@ -89,10 +96,9 @@ public:
       }
       std::snprintf(text + (last - text), 4, "…");
     }
-    const int h = font.line_height + 2 * mm10(8), y = canvas_.height() - margin - h;
-    canvas_.round_rect({margin, y, text_width(text, font) + 2 * pad, h}, mm10(20), kWhite);
-    canvas_.text(margin + pad, y + mm10(8) + font.ascent, text, font, kBlack);
-    return done();
+    const int h = font.line_height + 2 * mm10(8), x = area.x + margin, y = area.y + area.h - margin - h;
+    canvas_.round_rect({x, y, text_width(text, font) + 2 * pad, h}, mm10(20), kWhite);
+    canvas_.text(x + pad, y + mm10(8) + font.ascent, text, font, kBlack);
   }
 
 private:
@@ -111,6 +117,33 @@ private:
       std::snprintf(out, size, "%d:%02d %s", h % 12 ? h % 12 : 12, m, h < 12 ? "AM" : "PM");
     else
       std::snprintf(out, size, "%d:%02d", h, m);
+  }
+
+  // The name without emoji and other symbols that the font does not have. Empty if it has letters of other alphabets: what
+  // is left would mean nothing.
+  static void writable(const char *name, const Font &font, char *out) {
+    char *const start = out;
+    while (*name) {
+      const char *from = name;
+      const uint32_t code = next_codepoint(name);
+      bool found = false;
+      font.glyph(code, &found);
+      if (found) {
+        if (out > start || code != ' ') {
+          std::memcpy(out, from, size_t(name - from));
+          out += name - from;
+        }
+        continue;
+      }
+      const bool symbol = (code >= 0x300 && code < 0x370) || (code >= 0x2000 && code < 0x2C00) || (code >= 0xFE00 && code < 0xFE10) || code >= 0x1F000;
+      if (!symbol) {
+        out = start;
+        break;
+      }
+    }
+    while (out > start && out[-1] == ' ')
+      out--;
+    *out = 0;
   }
 
   // Word number index of a space-separated list.
@@ -515,8 +548,11 @@ bool draw_photo_overlay(const PhotoOverlay &overlay, const Panel &panel, uint8_t
     ok = layout.photo_bar();
   else
     right = draw_badges(overlay.status.badges, panel, rotation, frame);
-  if (overlay.taken.year > 0 || overlay.name[0])
-    ok &= layout.photo_caption(overlay, right);
+  const Size view = panel.viewer(rotation);
+  if (overlay.pair)
+    layout.photo_caption(overlay.labels.first, pair_slot(view, 0, pair_gap(panel)), 0);
+  layout.photo_caption(overlay.pair ? overlay.labels.second : overlay.labels.first,
+                       overlay.pair ? pair_slot(view, 1, pair_gap(panel)) : Rect{0, 0, view.w, view.h}, right);
   return ok;
 }
 

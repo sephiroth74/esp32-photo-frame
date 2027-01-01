@@ -91,7 +91,7 @@ static bool load(bool next) {
     controls::signal(Signal::Failure);
     return false;
   }
-  Library library(library_config(settings, panel, card::kFolder, kConvertsPhotos ? render_photo : nullptr));
+  Library library(library_config(settings, panel, card::kFolder, kConvertsPhotos ? render_photo : nullptr, kPhotoLimits));
   memory_reset_peak();
   const uint32_t from = millis();
   Library::Result result = Library::Result::Shown;

@@ -168,11 +168,19 @@ int command_screens(const Args &args) {
     overlay.status.minute = 30;
     overlay.status.wifi = 3;
     overlay.status.battery = 78;
-    overlay.taken = {2025, 8, 14, 0};
-    overlay.name = locale == "it" ? "Casa in collina" : "House on the hill";
+    overlay.labels.first = label_for(locale == "it" ? "Casa in collina.jpg" : "House on the hill.jpg", {2025, 8, 14, 0});
     ok &= draw_photo_overlay(overlay, *panel, rotation, frame);
     ok &= write_png(folder / "2-photo-bar-and-text.png", frame, *panel, rotation);
+    if (frame.create(*panel) != Status::Ok)
+      return 1;
+    sample_other_way(*panel, rotation, Fit::Pair, frame);
+    overlay.bar = false;
+    overlay.status.badges = kBadgeBattery;
+    overlay.pair = true;
+    overlay.labels.second = label_for(locale == "it" ? "Dopo il temporale.jpg" : "After the storm.jpg", {2025, 9, 2, 0});
+    ok &= draw_photo_overlay(overlay, *panel, rotation, frame);
+    ok &= write_png(folder / "2-photo-pair-and-text.png", frame, *panel, rotation);
   }
-  std::cout << std::size(kExamples) + std::size(fits) + 1 << " screens in " << folder.string() << "\n";
+  std::cout << std::size(kExamples) + std::size(fits) + 2 << " screens in " << folder.string() << "\n";
   return ok ? 0 : 1;
 }

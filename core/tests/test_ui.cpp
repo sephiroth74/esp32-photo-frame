@@ -97,12 +97,30 @@ int main() {
             o.locale = locale;
             o.bar = bar;
             o.status = sample(locale, Link::Home).status;
-            o.name = name;
-            o.taken = {2025, 8, 14, 0};
-            Frame frame;
-            CHECK(frame.create(*panel) == Status::Ok);
-            frame.fill(kBlack);
-            CHECK(draw_photo_overlay(o, *panel, rotation, frame));
+            for (bool pair : {false, true}) {
+              o.pair = pair;
+              o.labels.first = label_for(name, {2025, 8, 14, 0});
+              o.labels.second = pair ? label_for(name, {2024, 12, 31, 0}) : PhotoLabel{};
+              Frame frame;
+              CHECK(frame.create(*panel) == Status::Ok);
+              frame.fill(kBlack);
+              CHECK(draw_photo_overlay(o, *panel, rotation, frame));
+              // Each text in its place: white just inside the corner of the box, black around it.
+              const Size view = panel->viewer(rotation);
+              const int mm = panel->ppi * 10 / 254, margin = (panel->ppi * 30 + 127) / 254;
+              for (int i = 0; i <= int(pair); i++) {
+                const Rect area = pair ? pair_slot(view, i, pair_gap(*panel)) : Rect{0, 0, view.w, view.h};
+                const int x = area.x + margin + 3 * mm, y = area.y + area.h - margin;
+                const auto at = [&](int px, int py) {
+                  const Point p = to_native({px, py}, panel->native(), rotation);
+                  return frame.get(p.x, p.y);
+                };
+                CHECK_MSG(at(x, y - mm / 2) == kWhite && at(x, y + mm) == kBlack && at(area.x + mm, y - mm) == kBlack,
+                          "%s, rotation %d, bar %d, pair %d, text %d: %d %d %d", panel->id, rotation, bar, pair, i, at(x, y - mm / 2),
+                          at(x, y + mm), at(area.x + mm, y - mm));
+                CHECK(at(area.x + area.w - 1, y - mm) == kBlack);
+              }
+            }
           }
 
   char qr[160];

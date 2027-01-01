@@ -1,5 +1,4 @@
 #include "photoframe/library.h"
-#include "photoframe/exif.h"
 #include <cerrno>
 #include <cstdio>
 #include <cstring>
@@ -320,6 +319,13 @@ Status Library::open(PhotoPosition &position, Others others, Frame &frame) {
   status = file.open(full);
   if (status != Status::Ok)
     return status;
+  PhotoInfo info;
+  const bool readable = is_photo(path) && read_info(file, info);
+  outcome_.labels.first = label_for(path, info.taken);
+  if (is_photo(path) && config_.convert && too_large(file, info)) { // nothing is written: the limits may change
+    outcome_.known = true;
+    return status = Status::PhotoTooLarge;
+  }
   const uint64_t name = hash_path(path);
   const uint32_t origin = origin_of(file);
   if (known_failure(name, origin, status)) {
@@ -330,7 +336,7 @@ Status Library::open(PhotoPosition &position, Others others, Frame &frame) {
     status = pfr_load(file, *config_.panel, 0, frame);
   } else if (!config_.convert) {
     return status = Status::UnsupportedPhoto;
-  } else if (!(config_.pairs && turned(file) && open_pair(file, name, origin, others, frame, position.partner, status))) {
+  } else if (!(config_.pairs && readable && turned(info) && open_pair(file, name, origin, others, frame, position.partner, status))) {
     if (read_copy(name, origin, frame)) {
       outcome_.known = true;
       return status = Status::Ok;
@@ -368,12 +374,15 @@ bool Library::open_pair(FileReader &file, uint64_t name, uint32_t origin, Others
     const uint64_t other_name = hash_path(path);
     const uint32_t other_origin = origin_of(other);
     Status other_status;
-    if (known_failure(other_name, other_origin, other_status) || !turned(other))
+    PhotoInfo info;
+    if (known_failure(other_name, other_origin, other_status) || !read_info(other, info) || !turned(info) ||
+        too_large(other, info))
       continue;
     const uint32_t parts[] = {origin, other_origin, uint32_t(other_name >> 32), uint32_t(other_name)};
     const uint32_t crc = crc32(reinterpret_cast<const uint8_t *>(parts), sizeof(parts)), both = crc ? crc : 1;
     if (read_copy(name, both, frame)) {
       outcome_.known = outcome_.pair = true;
+      outcome_.labels.second = label_for(path, info.taken);
       partner = other_name;
       status = Status::Ok;
       return true;
@@ -387,6 +396,7 @@ bool Library::open_pair(FileReader &file, uint64_t name, uint32_t origin, Others
       if (status == Status::Ok) {
         outcome_.converted = outcome_.pair = true;
         outcome_.saved = config_.keep_copies && save(name, both, frame);
+        outcome_.labels.second = label_for(path, info.taken);
         partner = other_name;
         return true;
       }
@@ -400,10 +410,12 @@ bool Library::open_pair(FileReader &file, uint64_t name, uint32_t origin, Others
   return false;
 }
 
-bool Library::turned(FileReader &file) const {
-  PhotoShape shape;
-  return read_shape(file, shape) &&
-         wants_pair(config_.panel->viewer(config_.options.rotation), upright_size(shape.stored, shape.orientation));
+bool Library::too_large(const FileReader &file, const PhotoInfo &info) const {
+  return file.size() > config_.limits.bytes || int64_t(info.stored.w) * info.stored.h > config_.limits.pixels;
+}
+
+bool Library::turned(const PhotoInfo &info) const {
+  return wants_pair(config_.panel->viewer(config_.options.rotation), upright_size(info.stored, info.orientation));
 }
 
 // ---- Copies ----

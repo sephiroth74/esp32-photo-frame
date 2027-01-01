@@ -145,7 +145,7 @@ Empty battery and NEXT for 20 seconds apply to every screen.
 | If this happens | What you see | The frame |
 |---|---|---|
 | A photo is damaged or in an unreadable format | The photo after it | Skips it and reports it on the Photos page. Does not try it again until the file changes |
-| A JPEG is too large for the board (see [below](#photos-the-board-can-convert)) | The photo after it | As above |
+| A photo is too large for the board (see [below](#photos-the-board-can-convert)) | The photo after it | As above |
 | A `.pfr1` photo is for another panel | The photo after it | As above |
 | All the photos were deleted | No photos | |
 | The SD card was removed or cannot be read | The photo stays. After 3 attempts the icon appears | Tries again at the next change |
@@ -183,9 +183,15 @@ With a 4:3 photo on the 7.3" panel, cropping removes about 55% of the image, the
 | Status bar on the photo | off | on: date and time, WiFi, battery |
 | Text on the photo | none | date taken, photo name |
 
-With status bar and text turned on:
+With status bar and text turned on, and with text on a pair:
 
-<img src="images/frame/2-photo-bar-and-text.png" width="190">
+<img src="images/frame/2-photo-bar-and-text.png" width="190"> <img src="images/frame/2-photo-pair-and-text.png" width="190">
+
+**Date taken:** the one the camera wrote in the photo. If it is missing, the one in the name of the file, like `IMG-20250814-WA0001` or `2025-08-14 18.30`: WhatsApp removes the first one, and `.pfr1` files do not have it. Without either, no date is written.
+
+**Name:** the one of the file, without folder and extension. Emoji are left out. A name in an alphabet that the fonts do not have, like Greek or Chinese, is not written.
+
+In a pair each photo has its own text. Texts that are too long end with "…".
 
 The bar takes a white strip at the top and covers that part of the photo. The time is that of the last drawing, not the current one: this is why it says "Updated".
 

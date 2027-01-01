@@ -40,7 +40,18 @@ RenderOptions render_options(const Settings &settings, const Panel &panel) {
   return options;
 }
 
-Library::Config library_config(const Settings &settings, const Panel &panel, const char *folder, Library::Convert convert) {
+PhotoLabels shown_labels(const Settings &settings, PhotoLabels labels) {
+  for (PhotoLabel *label : {&labels.first, &labels.second}) {
+    if (!settings.date)
+      label->taken = {};
+    if (!settings.name)
+      label->name[0] = 0;
+  }
+  return labels;
+}
+
+Library::Config library_config(const Settings &settings, const Panel &panel, const char *folder, Library::Convert convert,
+                               const PhotoLimits &limits) {
   Library::Config config;
   config.folder = folder;
   config.inside = settings.folder;
@@ -49,6 +60,7 @@ Library::Config library_config(const Settings &settings, const Panel &panel, con
   config.order = settings.order;
   config.pairs = settings.other_way == OtherWay::Pairs;
   config.convert = convert;
+  config.limits = limits;
   return config;
 }
 

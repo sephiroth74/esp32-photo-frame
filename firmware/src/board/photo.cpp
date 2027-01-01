@@ -1,7 +1,6 @@
 #include "board/photo.h"
 
 #if HAS_PHOTOS
-#include "photoframe/exif.h"
 #include "photoframe/png.h"
 #include "photoframe/progressive.h"
 #include <JPEGDEC.h>
@@ -51,8 +50,6 @@ struct Decoder {
   }
 };
 
-bool too_large(Size photo) { return int64_t(photo.w) * photo.h > PHOTO_MOST_PIXELS; }
-
 int32_t read_file(JPEGFILE *file, uint8_t *to, int32_t bytes) {
   const size_t count = bytes > 0 ? static_cast<Reader *>(file->fHandle)->read(to, size_t(bytes)) : 0;
   file->iPos += int32_t(count);
@@ -77,8 +74,6 @@ Status render_plain(Reader &file, const Panel &panel, RenderOptions options, Fra
   if (!jpeg.open(&file, int(file.size()), close_file, read_file, seek_file, Rows::draw))
     return Status::BadPhoto;
   const Size stored = {jpeg.getWidth(), jpeg.getHeight()};
-  if (too_large(stored))
-    return Status::PhotoTooLarge;
   progressive = jpeg.getJPEGType() == JPEG_MODE_PROGRESSIVE;
   if (progressive)
     return Status::Ok;
@@ -108,12 +103,8 @@ Status render_plain(Reader &file, const Panel &panel, RenderOptions options, Fra
 } // namespace
 
 Status render_photo(Reader &file, const Panel &panel, const RenderOptions &options, Frame &frame) {
-  if (file.size() > PHOTO_MOST_BYTES)
-    return Status::PhotoTooLarge;
-  if (is_png(file)) {
-    PhotoShape shape;
-    return read_shape(file, shape) && too_large(shape.stored) ? Status::PhotoTooLarge : render_png(file, panel, options, frame);
-  }
+  if (is_png(file))
+    return render_png(file, panel, options, frame);
   bool progressive = false;
   const Status status = render_plain(file, panel, options, frame, progressive);
   if (!progressive)

@@ -2,12 +2,9 @@
 #pragma once
 #include "photoframe/canvas.h"
 #include "photoframe/flow.h"
+#include "photoframe/label.h"
 
 namespace pf {
-
-struct Date {
-  int year = 0, month = 0, day = 0, weekday = 0; // month 1-12, 0 = unknown; weekday 0 = Sunday
-};
 
 // The bar at the top. It describes the moment when the screen is drawn.
 struct StatusBar {
@@ -43,13 +40,14 @@ bool draw_screen(Screen screen, const ScreenContent &content, const Panel &panel
 // Icons in the bottom right corner of the photo. badges = combination of Badge. Returns the width used.
 int draw_badges(uint8_t badges, const Panel &panel, uint8_t rotation, Frame &frame);
 
-// Texts over the photo. They are settings: by default there is only draw_badges().
+// Texts over the photo, at the bottom left. They are settings: by default there is only draw_badges().
 struct PhotoOverlay {
   const char *locale = nullptr;
   bool bar = false; // status bar; it already contains the problem icons
   StatusBar status;
-  const char *name = ""; // name of the photo, empty = nothing
-  Date taken;            // date taken, year 0 = nothing
+  bool pair = false;  // two photos: each one has its texts in its half
+  PhotoLabels labels; // what is empty is not written
+  bool empty() const { return !bar && !status.badges && labels == PhotoLabels{}; }
 };
 bool draw_photo_overlay(const PhotoOverlay &overlay, const Panel &panel, uint8_t rotation, Frame &frame);
 

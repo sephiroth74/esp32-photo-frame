@@ -27,6 +27,8 @@ static SavedState example() {
   s.position.round = 0xFEDCBA98;
   s.position.partner = 0x0123456789ABCDEF;
   std::strcpy(s.position.path, "vacanze/città/foto 1.jpg");
+  s.labels.first = label_for(s.position.path, {2025, 8, 14, 0});
+  s.labels.second = label_for("mare.jpg", {});
   return s;
 }
 
@@ -52,6 +54,8 @@ static void test_round_trip() {
 
   SavedState longest;
   std::memset(longest.position.path, 'x', PhotoPosition::kMostPath - 1);
+  std::memset(longest.labels.first.name, 'y', PhotoLabel::kMostName - 1);
+  std::memset(longest.labels.second.name, 'z', PhotoLabel::kMostName - 1);
   CHECK(save_state(kFile, longest) && load_state(kFile, read) && read == longest);
   CHECK(!save_state("no such folder/state.bin", one));
 }
@@ -79,6 +83,17 @@ static void test_damaged() {
   for (const size_t at : {1, 2, 6, 9}) {
     bad = good;
     bad[at] = 99;
+    const size_t bytes = bad.size() - 4;
+    const uint32_t crc = crc32(bad.data(), bytes);
+    for (int i = 0; i < 4; i++)
+      bad[bytes + i] = uint8_t(crc >> (8 * i));
+    write(bad);
+    CHECK(!load_state(kFile, read));
+  }
+  // The same with the length of a name, longer than the file.
+  for (const uint8_t length : {90, 200}) {
+    bad = good;
+    bad[23 + 4] = length;
     const size_t bytes = bad.size() - 4;
     const uint32_t crc = crc32(bad.data(), bytes);
     for (int i = 0; i < 4; i++)

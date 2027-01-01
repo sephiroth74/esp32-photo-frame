@@ -1,6 +1,7 @@
 // PNG pictures, like screenshots and scans. They are read from top to bottom, keeping only two rows and the last 32 KB.
 // Transparent parts become white. Interlaced files are not read: the whole picture would have to stay in memory.
 #pragma once
+#include "photoframe/exif.h"
 #include "photoframe/reader.h"
 #include "photoframe/render.h"
 
@@ -16,7 +17,8 @@ public:
   // Reads up to the start of the picture.
   Status open(Reader &file);
   Size size() const { return size_; }
-  uint8_t orientation() const { return orientation_; } // EXIF, 1..8
+  uint8_t orientation() const { return exif_.orientation; } // 1..8
+  Date taken() const { return exif_.taken; }
 
   // Reads the picture and sends its rows. Can be called once.
   Status decode(Sink sink, void *context);
@@ -57,7 +59,7 @@ private:
 
   Size size_;
   int depth_ = 0, color_ = 0, channels_ = 0;
-  uint8_t orientation_ = 1;
+  ExifInfo exif_;
   uint8_t palette_[256][3] = {};
   int palette_size_ = 0;
   bool has_key_ = false; // one color is transparent

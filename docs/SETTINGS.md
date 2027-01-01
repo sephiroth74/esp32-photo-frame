@@ -67,7 +67,7 @@ The web interface and the apps send and receive this same JSON. These are the de
 | `image.dithering` | `floyd-steinberg`, `atkinson`, `stucki`, `jarvis`, `ordered` | How the six inks are mixed |
 | `image.dithering_strength` | 0 to 1 | |
 | `image.colors` | `pure`, `real` | Colors used to choose the inks: ideal, or those measured on the panel, if known |
-| `on_photo.…` | `true`, `false` | What is drawn over the photo |
+| `on_photo.…` | `true`, `false` | What is drawn over the photo. `date`, `name`: [where they come from](DEVICE_UX.md#2-photo) |
 
 Rules, checked in [`core/tests/test_settings.cpp`](../core/tests/test_settings.cpp):
 

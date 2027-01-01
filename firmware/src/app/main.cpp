@@ -34,6 +34,7 @@ static Settings settings;
 static Flow flow;
 static Frame frame;
 static PhotoPosition position; // of the photo on the display
+static PhotoLabels labels;     // the same: date and name
 static SavedState saved;       // as it is in the internal memory
 static bool usb = false;
 static Charge charge;
@@ -62,7 +63,7 @@ static void *allocate_large(size_t bytes) {
 
 // Written before working too: if the power goes out halfway, the next start knows.
 static void remember() {
-  const SavedState state = {flow.state(), position, flow.busy()};
+  const SavedState state = {flow.state(), position, labels, flow.busy()};
   if (state == saved)
     return;
   if (save_state(internal::kState, state))
@@ -76,9 +77,10 @@ static bool read_copy() {
   return file.open(internal::kPhoto) == Status::Ok && pfr_load(file, panel, 0, frame) == Status::Ok;
 }
 
-static void keep(const PhotoPosition &reached) {
+static void keep(const PhotoPosition &reached, const PhotoLabels &texts) {
   const uint32_t from = millis();
   position = reached;
+  labels = texts;
   skip = false;
   const PfrHeader header = pfr_header_for(frame, render_options(settings, panel).rotation);
   const bool ok = pfr_save(internal::kPhotoTemporary, internal::kPhoto, frame, header);
@@ -140,8 +142,8 @@ static void receive_gestures() {
 
 // ---- Display ----
 
-static bool start_refresh() {
-  const bool ok = display::begin(frame);
+static bool start_refresh(const Frame &image) {
+  const bool ok = display::begin(image);
   if (std::exchange(pulsing, false))
     controls::signal(Signal::None);
   Serial.printf("refresh %s\n", ok ? "started" : "NOT started");
@@ -180,7 +182,7 @@ static void show_screen(Screen screen) {
   if (frame.create(panel) != Status::Ok || !draw_screen(screen, content, panel, render_options(settings, panel).rotation, frame))
     Serial.println("the screen does NOT fit");
   Serial.printf("screen %d, problem %s\n", int(screen), problem_code(content.problem));
-  if (start_refresh())
+  if (start_refresh(frame))
     finish_refresh();
 }
 
@@ -192,9 +194,9 @@ static Status convert(Reader &file, const Panel &panel, const RenderOptions &opt
 }
 
 // Loads a photo from the card into the frame, and moves reached there.
-static Problem open_photo(bool next, PhotoPosition &reached) {
+static Problem open_photo(bool next, PhotoPosition &reached, PhotoLabels &texts) {
   constexpr int kMostFaults = 3;
-  Library library(library_config(settings, panel, card::kFolder, kConvertsPhotos ? test::convert(convert) : nullptr));
+  Library library(library_config(settings, panel, card::kFolder, kConvertsPhotos ? test::convert(convert) : nullptr, kPhotoLimits));
   attempt.position = reached;
   for (int faults = 0; faults < kMostFaults; faults++) {
     feedLoopWDT();
@@ -217,6 +219,7 @@ static Problem open_photo(bool next, PhotoPosition &reached) {
                   unsigned(millis() - from));
     if (result != Library::Result::Failed) {
       reached = attempt.position;
+      texts = outcome.labels;
       // Without photos there should be a screen that explains how to send them from the phone: it comes with the WiFi.
       return result == Library::Result::Shown ? Problem::None : Problem::PhotosUnreadable;
     }
@@ -234,14 +237,28 @@ static void prepare_next() {
     return;
   Serial.println("preparing the next one");
   PhotoPosition next = position;
-  open_photo(true, next); // if it fails, people will know when it is its turn
+  PhotoLabels texts;
+  open_photo(true, next, texts); // if it fails, people will know when it is its turn
+}
+
+// What people want to see over the photo.
+static PhotoOverlay photo_overlay(const PhotoLabels &texts) {
+  PhotoOverlay overlay;
+  overlay.bar = settings.bar;
+  overlay.status = status_bar();
+  if (!settings.icons && !settings.bar)
+    overlay.status.badges = 0;
+  overlay.pair = !texts.second.empty();
+  overlay.labels = shown_labels(settings, texts);
+  return overlay;
 }
 
 static void show_photo(bool next) {
   const bool from_card = next || !read_copy();
   PhotoPosition reached = position;
+  PhotoLabels texts = labels;
   if (from_card) {
-    const Problem problem = open_photo(next || skip, reached);
+    const Problem problem = open_photo(next || skip, reached, texts);
     if (problem != Problem::None) {
       if (problem == Problem::PhotosUnreadable)
         position = reached; // the next time it goes on from there
@@ -251,24 +268,23 @@ static void show_photo(bool next) {
     }
     flow.source_ok();
   }
-  // The copy must be clean: it is saved before drawing over the photo, or during the refresh if there is nothing to draw.
-  const uint8_t badges = settings.icons ? flow.badges() : 0, rotation = render_options(settings, panel).rotation;
-  const bool drawn_over = settings.bar || badges;
-  if (drawn_over && from_card)
-    keep(reached);
-  if (settings.bar) {
-    PhotoOverlay overlay;
-    overlay.bar = true;
-    overlay.status = status_bar();
-    draw_photo_overlay(overlay, panel, rotation, frame);
-  } else if (badges) {
-    draw_badges(badges, panel, rotation, frame);
+  // Texts and icons are drawn on a second frame: the copy must be clean, and saving it takes three seconds. They are spent
+  // during the refresh.
+  const PhotoOverlay overlay = photo_overlay(texts);
+  bool started;
+  {
+    Frame drawn;
+    const bool over = !overlay.empty() && drawn.create(panel) == Status::Ok;
+    if (over) {
+      std::memcpy(drawn.data(), frame.data(), frame.bytes());
+      draw_photo_overlay(overlay, panel, render_options(settings, panel).rotation, drawn);
+    }
+    started = start_refresh(over ? drawn : frame);
   }
-  if (!start_refresh())
+  if (!started)
     return;
   if (from_card) {
-    if (!drawn_over)
-      keep(reached);
+    keep(reached, texts);
     prepare_next();
   }
   finish_refresh();
@@ -373,6 +389,7 @@ void setup() {
   if (load_state(internal::kState, state))
     saved = state;
   position = state.position;
+  labels = state.labels;
   state.flow.configured = true; // until there is a setup
   state.flow.home_wifi = false;
   if (wake == rest::Wake::Fault && attempt.mark == kAttempt) {

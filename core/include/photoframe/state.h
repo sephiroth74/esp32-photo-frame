@@ -8,6 +8,7 @@ namespace pf {
 struct SavedState {
   FlowState flow;
   PhotoPosition position;
+  PhotoLabels labels;   // of the photo whose copy is next to this file
   bool working = false; // the display was about to change. Still true at the start = it hung, or the power went out
   bool operator==(const SavedState &) const = default;
 };

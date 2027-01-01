@@ -193,11 +193,11 @@ static void test_exif() {
     for (int o = 1; o <= 8; o++) {
       const Bytes file = jpeg_with_exif(little, o, "2025:08:14 18:30:00");
       const ExifInfo info = read_exif(file.data(), file.size());
-      CHECK(info.orientation == o && info.year == 2025 && info.month == 8 && info.day == 14);
+      CHECK(info.orientation == o && (info.taken == Date{2025, 8, 14, 0}));
     }
   const Bytes odd = jpeg_with_exif(true, 9, "    :  :     :  :  ");
   const ExifInfo info = read_exif(odd.data(), odd.size());
-  CHECK(info.orientation == 1 && info.year == 0);
+  CHECK(info.orientation == 1 && info.taken.year == 0);
   // Files cut or damaged at every point: AddressSanitizer shows whether it reads out of bounds.
   const Bytes good = jpeg_with_exif(false, 6, "2025:08:14 18:30:00");
   for (size_t len = 0; len <= good.size(); len++) {
@@ -210,7 +210,7 @@ static void test_exif() {
       Bytes bad = good;
       bad[at] = uint8_t(v);
       const ExifInfo i = read_exif(bad.data(), bad.size());
-      CHECK(i.orientation >= 1 && i.orientation <= 8 && i.month >= 0 && i.month <= 12);
+      CHECK(i.orientation >= 1 && i.orientation <= 8 && i.taken.month >= 0 && i.taken.month <= 12);
     }
 }
 

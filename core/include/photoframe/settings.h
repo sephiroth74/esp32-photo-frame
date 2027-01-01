@@ -71,7 +71,10 @@ SettingsFile load_settings(const char *path, const Panel &panel, const Features 
 bool save_settings(const char *path, const Settings &settings);
 
 RenderOptions render_options(const Settings &settings, const Panel &panel);
+// Only the parts that people want to see over the photo.
+PhotoLabels shown_labels(const Settings &settings, PhotoLabels labels);
 // The photos chosen, among those in folder. settings must stay where it is as long as the library is used.
-Library::Config library_config(const Settings &settings, const Panel &panel, const char *folder, Library::Convert convert);
+Library::Config library_config(const Settings &settings, const Panel &panel, const char *folder, Library::Convert convert,
+                               const PhotoLimits &limits = {});
 
 } // namespace pf

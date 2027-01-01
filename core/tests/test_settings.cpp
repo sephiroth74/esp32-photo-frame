@@ -36,6 +36,12 @@ static void test_defaults() {
   CHECK(render_options(turned, kColor).whole_if_turned);
   turned.other_way = OtherWay::Crop;
   CHECK(!render_options(turned, kColor).whole_if_turned);
+  const PhotoLabels labels = {label_for("sea.jpg", {2025, 8, 14, 0}), {}};
+  CHECK(shown_labels(s, labels) == PhotoLabels{});
+  turned.date = true;
+  CHECK((shown_labels(turned, labels).first.taken == Date{2025, 8, 14, 0}) && !shown_labels(turned, labels).first.name[0]);
+  turned.name = true;
+  CHECK(shown_labels(turned, labels) == labels);
   CHECK(library_config(s, kColor, "/sd", nullptr).pairs && !library_config(turned, kColor, "/sd", nullptr).pairs);
 
   const std::string expected = R"({

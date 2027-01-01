@@ -40,6 +40,11 @@ struct Rect {
   bool operator==(const Rect &o) const { return x == o.x && y == o.y && w == o.w && h == o.h; }
 };
 
+struct Date {
+  int year = 0, month = 0, day = 0, weekday = 0; // month 1-12, 0 = unknown; weekday 0 = Sunday
+  bool operator==(const Date &) const = default;
+};
+
 // Rectangle in fractions 0..1 of the upright image.
 struct RectF {
   float x = 0, y = 0, w = 0, h = 0;

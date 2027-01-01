@@ -31,31 +31,31 @@ static Status decode(const std::vector<uint8_t> &file, int detail, Rect crop, st
 
 // Size and orientation, without opening the photo.
 static void test_shape() {
-  const auto read = [](const std::vector<uint8_t> &file, PhotoShape &shape) {
+  const auto read = [](const std::vector<uint8_t> &file, PhotoInfo &info) {
     MemoryReader source(file.data(), file.size());
-    return read_shape(source, shape);
+    return read_info(source, info);
   };
-  PhotoShape shape;
+  PhotoInfo info;
   for (const char *name : {"full-color", "half-width-color", "half-color", "gray", "rgb", "not-progressive"}) {
     const std::vector<uint8_t> file = photo((std::string(name) + ".jpg").c_str());
-    CHECK_MSG(read(file, shape) && (shape.stored == Size{kWidth, kHeight}), "%s", name);
-    CHECK_MSG(shape.orientation == (std::strcmp(name, "full-color") ? 1 : 6), "%s", name);
+    CHECK_MSG(read(file, info) && (info.stored == Size{kWidth, kHeight}), "%s", name);
+    CHECK_MSG(info.orientation == (std::strcmp(name, "full-color") ? 1 : 6), "%s", name);
     // Cut anywhere, or with a wrong byte anywhere: no crash, and never an impossible size.
     for (size_t length = 0; length < file.size() && length < 1000; length++) {
-      if (read({file.begin(), file.begin() + length}, shape))
-        CHECK((shape.stored == Size{kWidth, kHeight}));
+      if (read({file.begin(), file.begin() + length}, info))
+        CHECK((info.stored == Size{kWidth, kHeight}));
       for (uint8_t wrong : {0x00, 0xFF, 0x80}) {
         std::vector<uint8_t> damaged = file;
         damaged[length] = wrong;
-        if (read(damaged, shape))
-          CHECK(shape.stored.w > 0 && shape.stored.h > 0 && shape.orientation >= 1 && shape.orientation <= 8);
+        if (read(damaged, info))
+          CHECK(info.stored.w > 0 && info.stored.h > 0 && info.orientation >= 1 && info.orientation <= 8);
       }
     }
   }
-  CHECK(!read({}, shape) && !read({0x89, 'P', 'N', 'G'}, shape));
+  CHECK(!read({}, info) && !read({0x89, 'P', 'N', 'G'}, info));
   std::vector<uint8_t> filling(1000000, 0xFF);
   filling[1] = 0xD8;
-  CHECK(!read(filling, shape));
+  CHECK(!read(filling, info));
 }
 
 static void test_pixels() {

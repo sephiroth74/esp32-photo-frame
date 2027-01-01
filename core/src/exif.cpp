@@ -53,7 +53,7 @@ void read_date(const Tiff &tiff, size_t entry, ExifInfo &info) {
   const uint8_t *s = tiff.data + at;
   const int year = digits(s, 4), month = digits(s + 5, 2), day = digits(s + 8, 2);
   if (year >= 1800 && month >= 1 && month <= 12 && day >= 1 && day <= 31)
-    info.year = year, info.month = month, info.day = day;
+    info.taken = {year, month, day, 0};
 }
 
 } // namespace
@@ -92,16 +92,17 @@ ExifInfo read_exif(const uint8_t *data, size_t len) {
   return {};
 }
 
-bool read_shape(Reader &file, PhotoShape &shape) {
+bool read_info(Reader &file, PhotoInfo &info) {
   constexpr size_t kMostExif = 16 * 1024; // the orientation is at the start, before the thumbnail
   constexpr int kMostFilling = 64;         // bytes, in a good file there are none or very few
   int filling = 0;
-  shape = {};
+  bool found = false; // only the first EXIF block counts
+  info = {};
   if (is_png(file)) {
     Png png;
     if (png.open(file) != Status::Ok)
       return false;
-    shape = {png.size(), png.orientation()};
+    info = {png.size(), png.orientation(), png.taken()};
     return true;
   }
   uint8_t head[9];
@@ -123,13 +124,16 @@ bool read_shape(Reader &file, PhotoShape &shape) {
     if (marker >= 0xC0 && marker <= 0xCF && marker != 0xC4 && marker != 0xC8 && marker != 0xCC) {
       if (size < 7 || file.read(head, 5) != 5)
         return false;
-      shape.stored = {head[3] << 8 | head[4], head[1] << 8 | head[2]};
-      return shape.stored.w > 0 && shape.stored.h > 0;
+      info.stored = {head[3] << 8 | head[4], head[1] << 8 | head[2]};
+      return info.stored.w > 0 && info.stored.h > 0;
     }
-    if (marker == 0xE1 && size > 8 && file.read(head, 6) == 6 && std::memcmp(head, "Exif\0\0", 6) == 0) {
+    if (marker == 0xE1 && !found && size > 8 && file.read(head, 6) == 6 && std::memcmp(head, "Exif\0\0", 6) == 0) {
+      found = true;
       Buffer<uint8_t> data;
-      if (data.resize(size - 8 < kMostExif ? size - 8 : kMostExif))
-        shape.orientation = read_exif_block(data.data(), file.read(data.data(), data.size())).orientation;
+      if (data.resize(size - 8 < kMostExif ? size - 8 : kMostExif)) {
+        const ExifInfo exif = read_exif_block(data.data(), file.read(data.data(), data.size()));
+        info.orientation = exif.orientation, info.taken = exif.taken;
+      }
     }
     at += 2 + size;
   }

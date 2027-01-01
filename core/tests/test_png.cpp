@@ -80,9 +80,9 @@ static void test_pixels() {
     CHECK_MSG(status == Status::Ok && rgb.size() == kWidth * kHeight * 3 && crc32(rgb.data(), rgb.size()) == c.crc, "%s: %s, 0x%08X", c.name,
               to_string(status), unsigned(crc32(rgb.data(), rgb.size())));
     MemoryReader source(file.data(), file.size());
-    PhotoShape shape;
-    CHECK(is_png(source) && read_shape(source, shape) && (shape.stored == Size{kWidth, kHeight}));
-    CHECK(shape.orientation == (std::strcmp(c.name, "rgb-16") ? 1 : 6));
+    PhotoInfo info;
+    CHECK(is_png(source) && read_info(source, info) && (info.stored == Size{kWidth, kHeight}));
+    CHECK(info.orientation == (std::strcmp(c.name, "rgb-16") ? 1 : 6));
   }
   std::vector<uint8_t> rgb;
   CHECK(decode(picture("interlaced"), rgb) == Status::UnsupportedPhoto);

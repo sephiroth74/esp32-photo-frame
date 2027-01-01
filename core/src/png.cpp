@@ -1,5 +1,4 @@
 #include "photoframe/png.h"
-#include "photoframe/exif.h"
 #include "photoframe/pfr.h"
 #include <cstring>
 #include <utility>
@@ -70,7 +69,7 @@ Status Png::open(Reader &file) {
     } else if (is(type, "eXIf")) {
       Buffer<uint8_t> data;
       if (data.resize(length < kMostExif ? length : kMostExif))
-        orientation_ = read_exif_block(data.data(), file.read(data.data(), data.size())).orientation;
+        exif_ = read_exif_block(data.data(), file.read(data.data(), data.size()));
     } else if (is(type, "IDAT")) {
       if (color_ == kPalette && palette_size_ == 0)
         return Status::BadPhoto;

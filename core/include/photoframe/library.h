@@ -2,6 +2,8 @@
 //
 // Copies are kept in the hidden folder .photoframe. The photos themselves are only read, never changed or deleted.
 #pragma once
+#include "photoframe/exif.h"
+#include "photoframe/label.h"
 #include "photoframe/pfr.h"
 #include "photoframe/reader.h"
 #include "photoframe/render.h"
@@ -11,6 +13,12 @@ namespace pf {
 enum class PhotoOrder : uint8_t {
   Random, // without repeating until all have been shown
   Name,
+};
+
+// Photos beyond these are skipped without trying to convert them.
+struct PhotoLimits {
+  size_t bytes = SIZE_MAX;
+  int64_t pixels = INT64_MAX;
 };
 
 // The last photo reached. It must be kept during sleep: nothing else is needed to find the next one, even if photos are
@@ -46,6 +54,7 @@ public:
     RenderOptions options;
     PhotoOrder order = PhotoOrder::Random;
     Convert convert = nullptr; // nullptr = only .pfr1 files
+    PhotoLimits limits;
     // Two photos turned the other way from the frame share the screen: one of them and the next one in the same order. A
     // photo left alone is drawn as options say. .pfr1 files never make pairs.
     bool pairs = false;
@@ -55,10 +64,11 @@ public:
   // How the last photo tried went.
   struct Outcome {
     Status status = Status::Ok;
-    bool known = false;     // from a copy already converted, or already known as unreadable
+    bool known = false;     // from a copy already converted, or known as unreadable without trying
     bool converted = false; // now, from the photo
     bool saved = false;     // a new copy was written
     bool pair = false;      // there are two photos
+    PhotoLabels labels;     // in a pair, also of the other one
   };
 
   explicit Library(const Config &config) : config_(config) {}
@@ -96,7 +106,8 @@ private:
   int find(uint64_t name, int from) const;
   Status open(PhotoPosition &position, Others others, Frame &frame);
   bool open_pair(FileReader &file, uint64_t name, uint32_t origin, Others others, Frame &frame, uint64_t &partner, Status &status);
-  bool turned(FileReader &file) const;
+  bool too_large(const FileReader &file, const PhotoInfo &info) const;
+  bool turned(const PhotoInfo &info) const;
   bool known_failure(uint64_t name, uint32_t origin, Status &status) const;
   bool read_copy(uint64_t name, uint32_t origin, Frame &frame) const;
   uint32_t origin_of(const FileReader &file) const;

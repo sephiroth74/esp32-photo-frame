@@ -259,15 +259,15 @@ static std::vector<uint8_t> header(int w, int h, uint8_t ink, uint8_t orientatio
 static std::string g_log; // ink and area of every conversion
 static Status fill(Reader &file, const Panel &panel, const RenderOptions &options, Frame &frame) {
   g_converted++;
-  PhotoShape shape;
-  CHECK(read_shape(file, shape) && file.seek(file.size() - 1));
+  PhotoInfo info;
+  CHECK(read_info(file, info) && file.seek(file.size() - 1));
   uint8_t ink = 0;
   CHECK(file.read(&ink, 1) == 1);
   if (ink > kGreen)
     return Status::BadPhoto;
   RenderOptions upright = options;
-  upright.exif = shape.orientation;
-  const Rect area = photo_area(panel, shape.stored, upright);
+  upright.exif = info.orientation;
+  const Rect area = photo_area(panel, info.stored, upright);
   for (int y = area.y; y < area.y + area.h; y++)
     for (int x = area.x; x < area.x + area.w; x++) {
       const Point p = to_native({x, y}, panel.native(), options.rotation);
@@ -422,6 +422,35 @@ static void test_damaged_pairs() {
   CHECK_MSG(g_converted <= converted + 1, "%d more conversions", g_converted - converted);
 }
 
+// Photos beyond the limits: no time is spent on them, nor on those that would go with them.
+static void test_limits() {
+  Folder folder;
+  folder.write("1 large.jpg", header(4000, 3000, kRed));
+  std::vector<uint8_t> heavy = header(400, 300, kRed);
+  heavy.insert(heavy.end(), 5000, 0);
+  folder.write("2 heavy.jpg", heavy);
+  folder.write("3.jpg", header(400, 300, kBlue));
+  folder.write("4 large.jpg", header(3000, 4000, kRed));
+  folder.write("5.jpg", header(400, 300, kGreen));
+  for (int i = 0; i < 15; i++) // more than those tried when they cannot be opened
+    folder.write("6 large " + std::to_string(i) + ".jpg", header(4000, 3000, kRed));
+  Library::Config c = pairs_config(folder);
+  c.limits = {5000, 1000000};
+  PhotoPosition position;
+  Frame frame;
+  Library library(c);
+  g_converted = 0;
+  for (int i = 0; i < 2; i++) {
+    CHECK(library.next(position, frame) == Result::Shown && !std::strcmp(position.path, "3.jpg") && library.outcome().pair);
+    CHECK(g_converted == 2 && ink_at(frame, c, 240, 600) == kGreen);
+  }
+  CHECK(folder.copies(".bad").empty());
+  // With other limits they come back.
+  c.limits = {};
+  position = {};
+  CHECK(Library(c).next(position, frame) == Result::Shown && !std::strcmp(position.path, "1 large.jpg"));
+}
+
 // Many rounds in both orders: every photo once, alone or in a pair.
 static void test_pair_rounds() {
   for (const PhotoOrder order : {PhotoOrder::Random, PhotoOrder::Name})
@@ -558,6 +587,35 @@ static void test_unreadable() {
   CHECK(Library(small).next(there, frame) == Result::NoneReadable && other.copies(".bad").empty());
   small.convert = convert;
   CHECK(Library(small).next(there, frame) == Result::Shown);
+}
+
+// Date and name, when the photo is converted and when its copy is already there.
+static void test_labels() {
+  Folder folder;
+  std::vector<uint8_t> dated = header(400, 300, kRed);
+  // Another EXIF: a second table, where the date taken is.
+  const std::string exif("Exif\0\0MM\0*\0\0\0\x08\0\x01\x87\x69\0\x04\0\0\0\x01\0\0\0\x1A\0\0\0\0"
+                         "\0\x01\x90\x03\0\x02\0\0\0\x14\0\0\0\x2C\0\0\0\0" "2020:05:06 07:08:09", 6 + 26 + 18 + 20);
+  std::vector<uint8_t> segment = {0xFF, 0xE1, 0, uint8_t(exif.size() + 2)};
+  segment.insert(segment.end(), exif.begin(), exif.end());
+  dated.insert(dated.begin() + 2, segment.begin(), segment.end());
+  folder.write("2024/1 IMG_20230127.jpg", dated);
+  folder.write("2024/2 20230128.jpg", header(400, 300, kBlue));
+  folder.write("2024/3 tall.jpg", header(300, 400, kGreen));
+  Library::Config c = pairs_config(folder);
+  for (int i = 0; i < 2; i++) {
+    PhotoPosition position;
+    Frame frame;
+    Library library(c);
+    CHECK(library.next(position, frame) == Result::Shown && library.outcome().pair && library.outcome().known == (i == 1));
+    PhotoLabels labels = library.outcome().labels;
+    CHECK((labels.first.taken == Date{2020, 5, 6, 0}) && !std::strcmp(labels.first.name, "1 IMG_20230127"));
+    CHECK((labels.second.taken == Date{2023, 1, 28, 0}) && !std::strcmp(labels.second.name, "2 20230128"));
+    CHECK(library.load(position, frame) == Status::Ok && library.outcome().labels == labels);
+    CHECK(library.next(position, frame) == Result::Shown);
+    labels = library.outcome().labels;
+    CHECK(labels.first.taken.year == 0 && !std::strcmp(labels.first.name, "3 tall") && labels.second.empty());
+  }
 }
 
 // PNG files, also when the name says something else, alone and in a pair.
@@ -704,9 +762,11 @@ int main() {
   test_pairs();
   test_real_pair();
   test_damaged_pairs();
+  test_limits();
   test_pair_rounds();
   test_unused_copies();
   test_unreadable();
+  test_labels();
   test_png_files();
   test_ready_files();
   test_inside();
