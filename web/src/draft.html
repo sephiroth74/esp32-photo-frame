@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Photo Frame, draft of the web pages</title>
+<style>
+  body { margin: 0; display: grid; grid-template-columns: 270px 1fr; height: 100vh; font: 15px/1.4 Ubuntu, system-ui, sans-serif; color: #23172a; }
+  aside { overflow: auto; padding: 20px; border-right: 1px solid #23172a; }
+  h2 { margin: 18px 0 4px; font-size: 15px; }
+  aside a { display: block; padding: 5px 10px; margin: 0 -10px; color: inherit; text-decoration: none; border-radius: 4px; }
+  aside a:hover { background: #e9eceb; }
+  aside a[aria-current] { background: #2c4a8b; color: #fff; }
+  label { margin-right: 14px; }
+  main { display: grid; place-items: center; background: #e9eceb; overflow: auto; }
+  iframe { border: 0; background: #fff; width: 390px; height: min(844px, 100vh - 40px); box-shadow: 0 0 0 1px #23172a; }
+  .computer iframe { width: 100%; height: 100%; box-shadow: none; }
+</style>
+</head>
+<body>
+<aside>
+  <label><input type="radio" name="lang" value="it" checked> Italiano</label><label><input type="radio" name="lang" value="en"> English</label><br>
+  <label><input type="radio" name="size" value="" checked> Phone</label><label><input type="radio" name="size" value="computer"> Computer</label>
+  <div id="list"></div>
+</aside>
+<main><iframe title="Page"></iframe></main>
+<script>
+  const list = {
+    "First setup": [["Setup", "setup"], ["No networks", "setup_no_networks"]],
+    "Getting in": [["Enter the code (it is 482 913)", "code"], ["Frame asleep", "asleep"]],
+    "Photos": [["Opened with the code, on battery", ""], ["Frame on the USB cable", "cable"], ["A single photo", "", "photo/3"], ["No photos", "empty"], ["Adding photos", "sending"], ["Upload interrupted", "interrupted"], ["Room for only 2 photos", "memory_full"], ["Photos that can't be shown", "skipped"], ["SD card missing", "no_card"], ["Low battery", "low_battery"], ["Photos from Drive", "drive_on"]],
+    "Frame": [["Settings", "cable", "frame"], ["How it hangs", "cable", "frame/hang"], ["Text on the photo", "cable", "frame/texts"], ["Colors", "cable", "frame/colors"]],
+    "Wi-Fi": [["Connected", "", "wifi"], ["Home Wi-Fi not found", "wifi_lost", "wifi"], ["Without home Wi-Fi", "own_wifi", "wifi"]],
+    "Google Drive": [["To sign in", "", "drive"], ["Signed in", "drive_on", "drive"], ["Code not confirmed in time (wait 10 seconds)", "drive_late", "drive"], ["Sign-in expired", "drive_expired", "drive"], ["Without home Wi-Fi", "own_wifi", "drive"]],
+    "Information": [["Everything works", "", "info"], ["With a problem", "no_card", "info"]],
+  };
+  let current;
+  const value = name => document.querySelector(`[name=${name}]:checked`).value;
+  const open = link => {
+    if (link) { current?.removeAttribute("aria-current"); current = link; current.setAttribute("aria-current", "true"); }
+    document.body.className = value("size");
+    const [, scene, page = "photos"] = current.entry, old = document.querySelector("iframe"), frame = old.cloneNode();
+    frame.src = `index.html?lang=${value("lang")}&scene=${scene}#${page}`;
+    old.replaceWith(frame);
+  };
+  for (const [title, entries] of Object.entries(list)) {
+    document.getElementById("list").append(Object.assign(document.createElement("h2"), { textContent: title }));
+    for (const entry of entries) document.getElementById("list").append(Object.assign(document.createElement("a"), { href: "#", textContent: entry[0], entry, onclick: e => { e.preventDefault(); open(e.currentTarget); } }));
+  }
+  document.querySelectorAll("input").forEach(input => input.onchange = () => open());
+  open(document.querySelector("#list a:nth-of-type(5)"));
+</script>
+</body>
+</html>
