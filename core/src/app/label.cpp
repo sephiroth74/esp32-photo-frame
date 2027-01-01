@@ -1,5 +1,6 @@
 #include "photoframe/label.h"
 #include "photoframe/canvas.h"
+#include <algorithm>
 #include <cstdlib>
 #include <cstring>
 
@@ -77,18 +78,23 @@ static uint32_t compose(uint32_t letter, uint32_t accent) {
   return 0;
 }
 
-// The old app added _ and eight hexadecimal digits to the names of its files. Eight decimal digits can be a date.
+// The old app added _ and eight hexadecimal digits to the names of its files. Eight decimal digits can also be a date, or the
+// only number in the name.
 static size_t without_code(const char *name, size_t length) {
   if (length < 10 || name[length - 9] != '_')
     return length;
+  const size_t rest = length - 9;
   bool letters = false;
-  for (size_t i = length - 8; i < length; i++) {
+  int number = 0;
+  for (size_t i = rest + 1; i < length; i++) {
     const bool letter = name[i] >= 'a' && name[i] <= 'f';
     if (!letter && !digit(name[i]))
       return length;
     letters |= letter;
+    number = number * 10 + (letter ? 0 : name[i] - '0');
   }
-  return letters ? length - 9 : length;
+  const bool date = valid({int16_t(number / 10000), int8_t(number / 100 % 100), int8_t(number % 100), 0});
+  return letters || (!date && std::any_of(name, name + rest, digit)) ? rest : length;
 }
 
 PhotoLabel label_for(const char *path, const Date &taken) {

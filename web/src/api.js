@@ -98,8 +98,12 @@ const api = {
       const { status, list = [] } = await this.call("GET", "photos", null, 40);
       if (status === 503) { await this.wait(2000); continue; } // the frame is using the card
       if (status !== 200) { this.state.list = null; throw "missing"; } // the card was removed
-      // The name is the one that the frame would write. The old app added a code to those of its files.
-      const name = path => { const file = path.slice(path.lastIndexOf("/") + 1); return file.replace(/\.\w+$/, "").replace(/\.pfr1$/i.test(file) ? /_(?=\d*[a-f])[\da-f]{8}$/ : "", ""); };
+      // The name is the one that the frame would write: see without_code() in core/src/app/label.cpp.
+      const name = path => {
+        const file = path.slice(path.lastIndexOf("/") + 1), whole = file.replace(/\.\w+$/, ""), [, rest, code] = /\.pfr1$/i.test(file) && /^(.+)_([\da-f]{8})$/.exec(whole) || [];
+        const date = /^(19[7-9]|20)\d\d(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])$/.test(code);
+        return code && (/[a-f]/.test(code) || (!date && /\d/.test(rest))) ? rest : whole;
+      };
       const known = new Map((this.state.list || []).map(photo => [photo.path, photo])); // with their thumbnails
       let wide = {};
       try { wide = JSON.parse(localStorage.wide || "{}"); } catch {}

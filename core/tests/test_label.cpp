@@ -54,6 +54,9 @@ static void test_names() {
       {"DSC7088_dd98daa4.pfr1", "DSC7088"},
       {"DSC7088_dd98daa4.jpg", "DSC7088_dd98daa4"},
       {"Trip_20230127.pfr1", "Trip_20230127"},
+      {"DSC7088_20230127.pfr1", "DSC7088_20230127"},
+      {"DSC7088_10148237.pfr1", "DSC7088"},
+      {"IMG_10148237.pfr1", "IMG_10148237"},
       {"_dd98daa4.pfr1", "_dd98daa4"},
       {"Citta\u0300 e perche\u0301.jpg", "Citt\u00E0 e perch\u00E9"}, // as written by a Mac
       {"Citt\u00E0.jpg", "Citt\u00E0"},
