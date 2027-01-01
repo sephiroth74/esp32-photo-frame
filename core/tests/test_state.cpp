@@ -1,0 +1,119 @@
+#include "photoframe/pfr.h"
+#include "photoframe/state.h"
+#include "test_util.h"
+#include <unistd.h>
+
+using namespace pf;
+
+static const Panel &kPanel = *find_panel("GDEP073E01");
+static const char kFile[] = "test_state.bin", kPhoto[] = "test_state.pfr1", kTemporary[] = "test_state.tmp";
+
+static void write(const std::vector<uint8_t> &data) {
+  FILE *f = std::fopen(kFile, "wb");
+  std::fwrite(data.data(), 1, data.size(), f);
+  std::fclose(f);
+}
+
+static SavedState example() {
+  SavedState s;
+  s.flow.shown = Screen::Problem;
+  s.flow.problem = Problem::CardMissing;
+  s.flow.configured = true;
+  s.flow.failures = 200;
+  s.flow.failing = Problem::DriveLogin;
+  s.flow.has_photo = true;
+  s.flow.shown_link = Link::HotspotHomeLost;
+  s.flow.crashes = 2;
+  s.position.round = 0xFEDCBA98;
+  std::strcpy(s.position.path, "vacanze/città/foto 1.jpg");
+  return s;
+}
+
+static void test_round_trip() {
+  unlink(kFile);
+  SavedState read = example();
+  CHECK(!load_state(kFile, read) && read == example()); // missing: nothing changes
+
+  CHECK(save_state(kFile, example()));
+  read = {};
+  CHECK(load_state(kFile, read) && read == example());
+  CHECK(read.flow.shown_link == Link::HotspotHomeLost && read.flow.crashes == 2 && !read.flow.home_wifi && !read.working);
+
+  // The second time it replaces the first. Each yes or no is in its own place.
+  for (bool FlowState::*flag : {&FlowState::configured, &FlowState::home_wifi, &FlowState::has_photo}) {
+    SavedState one;
+    one.flow.*flag = true;
+    CHECK(save_state(kFile, one) && load_state(kFile, read) && read == one);
+  }
+  SavedState one;
+  one.working = true;
+  CHECK(save_state(kFile, one) && load_state(kFile, read) && read == one && !*read.position.path);
+
+  SavedState longest;
+  std::memset(longest.position.path, 'x', PhotoPosition::kMostPath - 1);
+  CHECK(save_state(kFile, longest) && load_state(kFile, read) && read == longest);
+  CHECK(!save_state("no such folder/state.bin", one));
+}
+
+static void test_damaged() {
+  CHECK(save_state(kFile, example()));
+  const std::vector<uint8_t> good = read_file(kFile);
+  SavedState read;
+  for (size_t i = 0; i < good.size(); i++) { // any byte
+    std::vector<uint8_t> bad = good;
+    bad[i] ^= 0x10;
+    write(bad);
+    CHECK(!load_state(kFile, read));
+  }
+  for (size_t length = 0; length < good.size(); length++) { // cut anywhere
+    write({good.begin(), good.begin() + length});
+    CHECK(!load_state(kFile, read));
+  }
+  std::vector<uint8_t> bad = good;
+  bad.resize(5000, 'x');
+  write(bad);
+  CHECK(!load_state(kFile, read) && read == SavedState{});
+
+  // Written by a version with other screens: the CRC is right, the values are not.
+  for (const size_t at : {1, 2, 6, 9}) {
+    bad = good;
+    bad[at] = 99;
+    const size_t bytes = bad.size() - 4;
+    const uint32_t crc = crc32(bad.data(), bytes);
+    for (int i = 0; i < 4; i++)
+      bad[bytes + i] = uint8_t(crc >> (8 * i));
+    write(bad);
+    CHECK(!load_state(kFile, read));
+  }
+  unlink(kFile);
+}
+
+// The copy of the current photo, next to the state.
+static void test_photo() {
+  Frame frame, read;
+  CHECK(frame.create(kPanel) == Status::Ok);
+  for (int y = 0; y < frame.height(); y++)
+    for (int x = 0; x < frame.width(); x++)
+      frame.set(x, y, uint8_t((x / 50 + y / 50) % 4));
+  PfrHeader header = pfr_header_for(frame, 1);
+  header.origin = 77;
+  CHECK(pfr_save(kTemporary, kPhoto, frame, header) && access(kTemporary, F_OK) != 0);
+  const auto load = [&](const Panel &panel, uint32_t origin) {
+    FileReader file;
+    CHECK(file.open(kPhoto) == Status::Ok);
+    return pfr_load(file, panel, origin, read);
+  };
+  CHECK(load(kPanel, 0) == Status::Ok && read.bytes() == frame.bytes());
+  CHECK(std::memcmp(read.data(), frame.data(), frame.bytes()) == 0);
+  CHECK(load(kPanel, 77) == Status::Ok && load(kPanel, 78) == Status::BadHeader);
+  CHECK(load(*find_panel("GDEY075T7"), 0) == Status::WrongPanel);
+  CHECK(truncate(kPhoto, 1000) == 0 && load(kPanel, 0) == Status::Truncated);
+  unlink(kPhoto);
+}
+
+int main() {
+  test_round_trip();
+  test_damaged();
+  test_photo();
+  return test_result();
+}

@@ -16,6 +16,7 @@
 //   light none|working|ok|failure     it also tells if the LED is powered
 //   press MS        as if the button were held for so many milliseconds; other commands can follow meanwhile
 //   clear           deletes the copies, to measure the conversion again
+#include "../console.h"
 #include "../controls.h"
 #include "../display/display.h"
 #include "../features.h"
@@ -178,16 +179,6 @@ static void change_settings(const char *json) {
   Serial.printf("%s, %u ms\n", saved ? "saved" : "NOT saved", unsigned(millis() - from));
 }
 
-// The pin is pulled to ground as the button does, without risks if someone presses it at the same time.
-static void press(void *ms) {
-  const gpio_num_t pin = gpio_num_t(PIN_BUTTON);
-  gpio_set_level(pin, 0);
-  gpio_set_direction(pin, GPIO_MODE_INPUT_OUTPUT_OD);
-  vTaskDelay(pdMS_TO_TICKS(uint32_t(ms)));
-  gpio_set_direction(pin, GPIO_MODE_INPUT);
-  vTaskDelete(nullptr);
-}
-
 static void run(char *line) {
   if (!strcmp(line, "card")) {
     describe_card();
@@ -216,7 +207,7 @@ static void run(char *line) {
     delay(100);
     Serial.printf("LED %s\n", REG_READ(GPIO_OUT_REG) >> PIN_LED_POWER & 1 ? "powered" : "without power");
   } else if (!strncmp(line, "press ", 6)) {
-    xTaskCreate(press, "press", 2048, reinterpret_cast<void *>(uint32_t(atoi(line + 6))), 4, nullptr);
+    console::press(atoi(line + 6));
   } else if (!strcmp(line, "clear")) {
     clear_copies();
   } else {
@@ -237,20 +228,9 @@ void setup() {
 }
 
 void loop() {
-  static char line[600];
-  static size_t length = 0;
   delay(20);
-  while (Serial.available()) {
-    const char c = char(Serial.read());
-    if (c == '\n' || c == '\r') {
-      line[length] = 0;
-      if (length)
-        run(line);
-      length = 0;
-    } else if (length + 1 < sizeof(line)) {
-      line[length++] = c;
-    }
-  }
+  while (char *line = console::line())
+    run(line);
   Gesture gesture;
   while (controls::next(gesture)) {
     static const char *const names[] = {"released without a gesture", "short", "long", "full reset"};

@@ -149,6 +149,7 @@ static void test_light() {
   CHECK(light.color(Led::Off, 0) == off);
   light.signal(Signal::Ok, 1000);
   CHECK(blue(light.color(Led::Off, 1000)) && blue(light.color(Led::Off, 1499)) && light.color(Led::Off, 1500) == off);
+  CHECK(!light.active()); // the board can sleep
   // Three red flashes, and no more.
   light.signal(Signal::Failure, 5000);
   int flashes = 0;

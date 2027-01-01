@@ -1,0 +1,366 @@
+// The frame. What to do is decided by core/src/app/flow.cpp, as described in docs/DEVICE_UX.md: here it is done.
+//
+// There is no WiFi yet, so for now:
+//   - the time is unknown: the photo changes at regular intervals, without the night pause
+//   - there is no setup: the frame starts with the photos on the card
+//   - holding NEXT for 3 seconds gives three red flashes, except to confirm the full reset
+#include "../controls.h"
+#include "../display/display.h"
+#include "../features.h"
+#include "../jpeg.h"
+#include "../rest.h"
+#include "../storage/card.h"
+#include "../storage/internal.h"
+#include "photoframe/screens.h"
+#include "photoframe/state.h"
+#include "test.h"
+#include <Arduino.h>
+#include <esp_heap_caps.h>
+#include <esp_task_wdt.h>
+#include <unistd.h>
+#include <utility>
+
+using namespace pf;
+
+SET_LOOP_TASK_STACK_SIZE(16 * 1024);
+
+constexpr size_t kInternalLimit = 64 * 1024; // larger blocks go to PSRAM
+constexpr uint32_t kHungMs = 10 * 60 * 1000; // a command never takes so long: ten slow photos take five minutes
+constexpr uint32_t kAttempt = 0x50484F54;
+
+static const Panel &panel = *find_panel(PF_PANEL);
+static Settings settings;
+static Flow flow;
+static Frame frame;
+static PhotoPosition position; // of the photo on the display
+static SavedState saved;       // as it is in the internal memory
+static bool usb = false;
+static bool asked = false;   // someone pressed the button and is waiting for an answer
+static bool pulsing = false; // the LED says that the frame is working
+static bool changed = false; // since the board woke up
+static bool skip = false;    // the photo at position crashed the board
+
+// The photo being opened, in memory that survives a crash: a photo that the decoder cannot stand must not stop the others.
+struct Attempt {
+  uint32_t mark;
+  PhotoPosition position;
+};
+RTC_NOINIT_ATTR static uint8_t attempt_memory[sizeof(Attempt)] __attribute__((aligned(4)));
+static Attempt &attempt = *reinterpret_cast<Attempt *>(attempt_memory);
+
+static uint32_t now() { return uint32_t(esp_timer_get_time() / 1000000); }
+
+static void *allocate_large(size_t bytes) {
+  void *block = bytes <= kInternalLimit ? heap_caps_malloc(bytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) : nullptr;
+  return block ? block : heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM);
+}
+
+// ---- Memory ----
+
+// Written before working too: if the power goes out halfway, the next start knows.
+static void remember() {
+  const SavedState state = {flow.state(), position, flow.busy()};
+  if (state == saved)
+    return;
+  if (save_state(internal::kState, state))
+    saved = state;
+  else
+    Serial.println("the state was NOT saved");
+}
+
+static bool read_copy() {
+  FileReader file;
+  return file.open(internal::kPhoto) == Status::Ok && pfr_load(file, panel, 0, frame) == Status::Ok;
+}
+
+static void keep(const PhotoPosition &reached) {
+  const uint32_t from = millis();
+  position = reached;
+  skip = false;
+  const PfrHeader header = pfr_header_for(frame, render_options(settings, panel).rotation);
+  const bool ok = pfr_save(internal::kPhotoTemporary, internal::kPhoto, frame, header);
+  if (!ok)
+    unlink(internal::kPhoto); // the previous photo is no longer the one on the display
+  remember();
+  Serial.printf("copy %s, %u ms\n", ok ? "saved" : "NOT saved", unsigned(millis() - from));
+}
+
+// ---- Button ----
+
+static void receive(Gesture gesture) {
+  if (gesture == Gesture::Long && (flow.busy() || flow.state().shown != Screen::ConfirmReset)) {
+    controls::signal(Signal::Failure); // there is nothing to connect to
+    gesture = Gesture::None;
+  }
+  asked = asked || gesture != Gesture::None;
+  flow.gesture(gesture, now());
+}
+
+static void receive_gestures() {
+  Gesture gesture;
+  while (controls::next(gesture))
+    receive(gesture);
+}
+
+// ---- Display ----
+
+static bool start_refresh() {
+  const bool ok = display::begin(frame);
+  if (std::exchange(pulsing, false))
+    controls::signal(Signal::None);
+  Serial.printf("refresh %s\n", ok ? "started" : "NOT started");
+  if (!ok)
+    flow.display_failed(now());
+  return ok;
+}
+
+static void finish_refresh() {
+  const uint32_t from = millis();
+  while (display::refreshing()) {
+    receive_gestures();
+    delay(10);
+  }
+  const bool ok = display::finish();
+  Serial.printf("refresh %s, waited %u ms\n", ok ? "done" : "FAILED", unsigned(millis() - from));
+  receive_gestures(); // before drawn(): the frame remembers only one of those received while it was busy
+  ok ? flow.drawn(now()) : flow.display_failed(now());
+}
+
+static void show_screen(Screen screen) {
+  ScreenContent content;
+  content.status.usb = usb;
+  content.status.badges = flow.badges();
+  content.problem = flow.state().problem;
+  content.card = HAS_CARD;
+  content.converts = kJpegEnabled;
+  if (frame.create(panel) != Status::Ok || !draw_screen(screen, content, panel, render_options(settings, panel).rotation, frame))
+    Serial.println("the screen does NOT fit");
+  Serial.printf("screen %d, problem %s\n", int(screen), problem_code(content.problem));
+  if (start_refresh())
+    finish_refresh();
+}
+
+// ---- Photos ----
+
+// Loads a photo from the card into the frame, and moves reached there.
+static Problem open_photo(bool next, PhotoPosition &reached) {
+  constexpr int kMostFaults = 3;
+  Library::Config config;
+  config.folder = card::kFolder;
+  config.inside = settings.folder;
+  config.panel = &panel;
+  config.options = render_options(settings, panel);
+  config.order = settings.order;
+  config.convert = kJpegEnabled ? test::convert(render_jpeg) : nullptr;
+  Library library(config);
+  attempt.position = reached;
+  for (int faults = 0; faults < kMostFaults; faults++) {
+    feedLoopWDT();
+    const uint32_t from = millis();
+    const card::State state = card::start();
+    if (state != card::State::Ready)
+      return state == card::State::Missing ? Problem::CardMissing : Problem::CardUnreadable;
+    attempt.mark = kAttempt;
+    Library::Result result = Library::Result::Shown;
+    if (next || library.load(attempt.position, frame) != Status::Ok)
+      result = library.next(attempt.position, frame);
+    attempt.mark = 0;
+    card::stop();
+    Serial.printf("photo \"%s\": result %d, %s%s, %u ms\n", attempt.position.path, int(result),
+                  to_string(library.outcome().status), library.outcome().known ? ", known" : "", unsigned(millis() - from));
+    if (result != Library::Result::Failed) {
+      reached = attempt.position;
+      // Without photos there should be a screen that explains how to send them from the phone: it comes with the WiFi.
+      return result == Library::Result::Shown ? Problem::None : Problem::PhotosUnreadable;
+    }
+    // Sometimes a good card stops answering, and a restart is enough. The same photo is tried once more, then the one after
+    // it: that part of the card may be faulty.
+    next = faults > 0 || (next && attempt.position == reached);
+  }
+  return Problem::CardUnreadable;
+}
+
+static void show_photo(bool next) {
+  const bool from_card = next || !read_copy();
+  PhotoPosition reached = position;
+  if (from_card) {
+    const Problem problem = open_photo(next || skip, reached);
+    if (problem != Problem::None) {
+      if (problem == Problem::PhotosUnreadable)
+        position = reached; // the next time it goes on from there
+      Serial.printf("no photo: %s\n", problem_code(problem));
+      flow.photo_failed(problem, now());
+      return;
+    }
+    flow.source_ok();
+  }
+  // The copy must be without icons: it is saved before drawing them, or during the refresh if there are none.
+  const uint8_t badges = settings.icons ? flow.badges() : 0;
+  if (badges) {
+    if (from_card)
+      keep(reached);
+    draw_badges(badges, panel, render_options(settings, panel).rotation, frame);
+  }
+  if (!start_refresh())
+    return;
+  if (from_card && !badges)
+    keep(reached);
+  finish_refresh();
+}
+
+// ---- Commands ----
+
+static void sleep_now() {
+  // The answer of the LED, or a press that has just started, come first.
+  while (!controls::idle())
+    delay(10);
+  Gesture gesture;
+  while (controls::next(gesture))
+    if (gesture != Gesture::None) {
+      flow.boot(Boot::Button, BatteryLevel::Ok, usb, now());
+      receive(gesture);
+      return;
+    }
+  remember();
+  Serial.printf("sleeping for %u s%s\n", unsigned(flow.sleep_seconds()), changed ? "" : ", or as already planned");
+  const bool stuck = controls::stop();
+  rest::start(flow.sleep_seconds(), !changed, stuck);
+}
+
+static void run(Command command) {
+  switch (command) {
+  case Command::SignalOk: return controls::signal(Signal::Ok);
+  case Command::SignalFailure: return controls::signal(Signal::Failure);
+  case Command::Sleep: return sleep_now();
+  case Command::JoinHome: return flow.home_failed(now());
+  case Command::StartHotspot:
+  case Command::StopNetwork: return;
+  case Command::FactoryReset:
+    Serial.println("full reset");
+    internal::erase();
+    esp_restart();
+  default: break;
+  }
+  changed = true;
+  if (std::exchange(asked, false)) {
+    controls::signal(Signal::Working);
+    pulsing = true;
+  }
+  switch (command) {
+  case Command::ShowNextPhoto: return show_photo(true);
+  case Command::ShowSamePhoto: return show_photo(false);
+  case Command::DrawWelcome: return show_screen(Screen::Welcome);
+  case Command::DrawConnect: return show_screen(Screen::Connect);
+  case Command::DrawNoPhotos: return show_screen(Screen::NoPhotos);
+  case Command::DrawBattery: return show_screen(Screen::Battery);
+  case Command::DrawConfirmReset: return show_screen(Screen::ConfirmReset);
+  default: return show_screen(Screen::Problem);
+  }
+}
+
+static void run_commands() {
+  Command command;
+  remember();
+  while (flow.next(command)) {
+    feedLoopWDT();
+    run(command);
+    remember();
+  }
+  asked = false;
+  if (std::exchange(pulsing, false))
+    controls::signal(Signal::None);
+}
+
+static bool usb_plugged() {
+#if HAS_USB
+  return test::usb(digitalRead(PIN_USB) == HIGH);
+#else
+  return test::usb(false);
+#endif
+}
+
+static void check_usb() {
+  static bool before = usb;
+  const bool plugged = usb_plugged();
+  if (plugged == before && plugged != usb) { // the same twice, one second apart
+    usb = plugged;
+    Serial.printf("USB %s\n", usb ? "plugged in" : "unplugged");
+    flow.usb(usb, now());
+  }
+  before = plugged;
+}
+
+// ---- Start ----
+
+static Boot boot_cause(rest::Wake wake, bool working) {
+  switch (wake) {
+  case rest::Wake::Timer: return Boot::Timer;
+  case rest::Wake::Button:
+  case rest::Wake::Released: return Boot::Button;
+  case rest::Wake::Fault: return Boot::Crash;
+  case rest::Wake::PowerOn: return working ? Boot::Crash : Boot::PowerOn;
+  default: return Boot::PowerOn;
+  }
+}
+
+void setup() {
+  const rest::Wake wake = rest::wake();
+  display::hold();
+#if HAS_USB
+  pinMode(PIN_USB, INPUT);
+#endif
+  Serial.setTxBufferSize(4096);
+  Serial.setTxTimeoutMs(5); // nobody may be listening
+  Serial.begin(115200);
+  set_allocator(allocate_large, heap_caps_free);
+  const esp_task_wdt_config_t watchdog = {.timeout_ms = kHungMs, .idle_core_mask = 0, .trigger_panic = true};
+  esp_task_wdt_reconfigure(&watchdog);
+  enableLoopWDT();
+
+  const uint32_t from = millis();
+  const bool ready = internal::start();
+  const SettingsFile file = load_settings(internal::kSettings, panel, kFeatures, settings);
+  test::start(settings);
+  using controls::Held;
+  controls::start(settings.led, wake == rest::Wake::Button ? Held::Woke : (rest::button_stuck() ? Held::Stuck : Held::No));
+  const uint32_t lit = millis();
+
+  SavedState state;
+  state.position.round = esp_random();
+  if (load_state(internal::kState, state))
+    saved = state;
+  position = state.position;
+  state.flow.configured = true; // until there is a setup
+  state.flow.home_wifi = false;
+  if (wake == rest::Wake::Fault && attempt.mark == kAttempt) {
+    attempt.position.path[PhotoPosition::kMostPath - 1] = 0;
+    position = attempt.position;
+    skip = true;
+  }
+  attempt.mark = 0;
+  usb = usb_plugged();
+  static const char *const wakes[] = {"power on", "restart", "FAULT", "timer", "button", "button released"};
+  Serial.printf("\n%s; memory %s, settings %d, from %u to %u ms; USB %d; last photo \"%s\"%s\n", wakes[int(wake)],
+                ready ? "ready" : "FAULTY", int(file), unsigned(from), unsigned(lit), usb, position.path,
+                skip ? ", skipped: it crashed the board" : "");
+  Serial.printf("== frame: %s, ready ==\n", panel.name);
+
+  flow = Flow(state.flow, settings.timing);
+  flow.clock(-1);
+  flow.boot(boot_cause(wake, state.working), BatteryLevel::Ok, usb, now());
+  if (wake == rest::Wake::Released)
+    flow.gesture(Gesture::None, now());
+}
+
+void loop() {
+  static uint32_t second = 0;
+  receive_gestures();
+  if (now() != second) {
+    second = now();
+    check_usb();
+    flow.tick(second);
+  }
+  run_commands();
+  test::run(flow, settings, now());
+  delay(10);
+}

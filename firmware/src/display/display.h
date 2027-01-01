@@ -8,8 +8,14 @@ struct Times {
   uint32_t start = 0, send = 0, refresh = 0, stop = 0; // milliseconds
 };
 
-// Shows a frame made for the panel. It powers the display on and then off again: the image stays without power.
-// It takes as long as the refresh. False if the display does not respond.
+// Powers the display on, sends a frame made for the panel and starts the refresh, which takes half a minute. Meanwhile the
+// frame can be used for something else: the panel has its own copy. False if the display does not respond.
+bool begin(const pf::Frame &frame);
+bool refreshing();
+// Waits for the end of the refresh and powers the display off: the image stays. False if nothing was drawn.
+bool finish();
+
+// Everything in one go.
 bool show(const pf::Frame &frame, Times *times = nullptr);
 
 // To be called when the board starts: the LED can switch on the same power, and the display must stay still.

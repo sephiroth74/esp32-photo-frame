@@ -14,6 +14,7 @@ SECTIONS = {
                        "dc": "PIN_EPD_DC", "cs": "PIN_EPD_CS", "sck": "PIN_EPD_SCK", "mosi": "PIN_EPD_MOSI"}),
     "led": (False, {"pin": "PIN_LED", "power": "PIN_LED_POWER"}),
     "card": (False, {"clk": "PIN_SD_SCK", "cmd": "PIN_SD_MOSI", "d0": "PIN_SD_MISO", "d3": "PIN_SD_CS"}),
+    "usb": (False, {"pin": "PIN_USB"}),
     "jpeg": (False, {"most_megabytes": "JPEG_MOST_BYTES", "most_megapixels": "JPEG_MOST_PIXELS"}),
 }
 OTHERS = {"display.panel", "jpeg.most_megabytes", "jpeg.most_megapixels"}

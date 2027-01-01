@@ -2,7 +2,13 @@
 
 Describes what the display shows, what the buttons do and what happens when something goes wrong. The images come from the same code that will run on the board (`photoframe screens`), at actual size for the 7.3" panel.
 
-**Where we are:** screens, gestures, timing and reactions to errors are written in `core/src/app/flow.cpp` and tested in `core/tests/test_flow.cpp`. Detecting the errors on the board (SD, network, Drive, battery) comes with the firmware, errors on the phone with the web interface.
+**Where we are:** screens, gestures, timing and reactions to errors are written in `core/src/app/flow.cpp` and tested in `core/tests/test_flow.cpp`. The firmware in `firmware/src/app/` runs them on the board: photos on the SD card, sleep, button and LED work. Battery level, WiFi and Google Drive are still missing, so for now:
+
+- the frame starts directly with the photos, without Welcome;
+- the time is unknown: the photo changes at regular intervals, also at night;
+- holding NEXT for 3 seconds gives three red flashes, except to confirm the full reset;
+- a card without photos shows `IMG-01` instead of No photos;
+- a battery that is running out is not noticed.
 
 ## Rules
 
@@ -144,6 +150,7 @@ Empty battery and NEXT for 20 seconds apply to every screen.
 | A `.pfr1` photo is for another panel | The photo after it | As above |
 | All the photos were deleted | No photos | |
 | The SD card was removed or cannot be read | The photo stays. After 3 attempts the icon appears | Tries again at the next change |
+| The SD card stops responding for a moment, or has a weak spot | Nothing | Restarts the card and tries the same photo once more, then the one after it. If it fails three times, `SD-02` |
 | No photo can be opened | As above | Tries at most 10 photos per wake-up, to save the battery |
 | One of these two cases, but you pressed NEXT | Problem `SD-01`, `SD-02` or `IMG-01`: whoever presses wants to know why | Tries again every hour |
 | WiFi or Drive do not respond | The photo stays. After 3 attempts the icon appears | Uses the photos already downloaded; otherwise tries again at the next change |
@@ -153,7 +160,7 @@ Empty battery and NEXT for 20 seconds apply to every screen.
 | You press NEXT during the refresh | The change starts as soon as it ends | Remembers a single press, the last one |
 | The time is not available | Nothing | Changes photo at regular intervals, without the night pause, until it gets the time back |
 
-The frame keeps a copy of the current photo in its internal memory. It can therefore redraw it after Connect or after RST even if SD and network are gone.
+The frame keeps a copy of the current photo in its internal memory, without icons. It can therefore redraw it after Connect or after RST even if SD and network are gone.
 
 **Photo turned the other way from the frame**, for example a landscape photo on a portrait frame. From left to right: cropped, whole, in a pair.
 
@@ -336,7 +343,8 @@ A photo within the limits is skipped too, if the free memory is not enough when 
 | If this happens | What you see | The frame |
 |---|---|---|
 | The display does not respond | Three red flashes | Sleeps for an hour and tries again. On USB power it stays reachable from the phone |
-| It hangs or loses power while working | Nothing, it restarts and redraws | At the third restart in a row it shows `SYS-01`. If it cannot even draw that, one attempt per hour |
+| It hangs or loses power while working | Nothing, it restarts and redraws | If it does not answer for 10 minutes it restarts by itself. At the third restart in a row it shows `SYS-01`. If it cannot even draw that, one attempt per hour |
+| A photo makes it crash | The same photo, then the one after the faulty one | Skips the photo it was opening when it crashed |
 | The button gets stuck | The photos keep changing | Ignores the button until it is released, otherwise it would keep waking up |
 | Damaged settings | Welcome | Starts again as new. The photos stay |
 | Power removed during a refresh | Half an image, until the restart | Redraws from the beginning |

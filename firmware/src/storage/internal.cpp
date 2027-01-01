@@ -8,4 +8,6 @@ bool start() {
   return ready = ready || LittleFS.begin(true, kFolder, 8, "internal");
 }
 
+bool erase() { return LittleFS.format(); }
+
 } // namespace internal

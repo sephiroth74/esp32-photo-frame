@@ -283,24 +283,6 @@ uint32_t Library::origin_of(const FileReader &file) const {
   return crc ? crc : 1;
 }
 
-// origin: what the file must come from, 0 = anything.
-Status Library::read_pfr(Reader &file, uint32_t origin, Frame &frame) const {
-  PfrReader pfr(frame, config_.panel);
-  Buffer<uint8_t> block;
-  if (!block.resize(4096))
-    return Status::OutOfMemory;
-  bool first = true;
-  while (const size_t count = file.read(block.data(), block.size())) {
-    const Status status = pfr.feed(block.data(), count);
-    if (status != Status::Ok)
-      return status;
-    if (first && origin && pfr.header().origin != origin)
-      return Status::BadHeader;
-    first = false;
-  }
-  return file.failed() ? Status::ReadFailed : pfr.finish();
-}
-
 Status Library::open_photo(const char *path, Frame &frame) {
   char full[kMostFullPath];
   FileReader file;
@@ -321,11 +303,12 @@ Status Library::open_photo(const char *path, Frame &frame) {
     return Status(failure[4]);
   }
   if (is_pfr(path)) {
-    status = read_pfr(file, 0, frame);
+    status = pfr_load(file, *config_.panel, 0, frame);
   } else if (!config_.convert) {
     return Status::UnsupportedPhoto;
   } else {
-    if (copy_path(name, ".pfr1", full) && copy.open(full) == Status::Ok && read_pfr(copy, origin, frame) == Status::Ok) {
+    if (copy_path(name, ".pfr1", full) && copy.open(full) == Status::Ok &&
+        pfr_load(copy, *config_.panel, origin, frame) == Status::Ok) {
       outcome_.known = true;
       return Status::Ok;
     }
@@ -349,16 +332,10 @@ Status Library::open_photo(const char *path, Frame &frame) {
 bool Library::save(uint64_t name, uint32_t origin, const Frame &frame) const {
   PfrHeader header = pfr_header_for(frame, config_.options.rotation);
   header.origin = origin;
-  uint8_t start[kPfrV2HeaderSize], end[kPfrTrailerSize];
-  pfr_write_header(header, start);
-  const uint32_t crc = crc32(frame.data(), frame.bytes());
-  for (int i = 0; i < 4; i++)
-    end[i] = uint8_t(crc >> (8 * i));
-  const FilePart parts[] = {{start, sizeof(start)}, {frame.data(), frame.bytes()}, {end, sizeof(end)}};
   char temporary[kMostFullPath], path[kMostFullPath];
   if (!copy_path(name, ".tmp", temporary) || !copy_path(name, ".pfr1", path))
     return false;
-  return write_file(temporary, path, parts, 3) || (make_folders(name) && write_file(temporary, path, parts, 3));
+  return pfr_save(temporary, path, frame, header) || (make_folders(name) && pfr_save(temporary, path, frame, header));
 }
 
 bool Library::save_failure(uint64_t name, uint32_t origin, Status status) const {

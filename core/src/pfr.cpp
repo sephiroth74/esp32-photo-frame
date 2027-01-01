@@ -178,4 +178,29 @@ Status PfrReader::finish() const {
   return crc_ == expected_crc_ ? Status::Ok : Status::BadPayloadCrc;
 }
 
+Status pfr_load(Reader &file, const Panel &panel, uint32_t origin, Frame &frame) {
+  PfrReader pfr(frame, &panel);
+  Buffer<uint8_t> block;
+  if (!block.resize(4096))
+    return Status::OutOfMemory;
+  bool first = true;
+  while (const size_t count = file.read(block.data(), block.size())) {
+    const Status status = pfr.feed(block.data(), count);
+    if (status != Status::Ok)
+      return status;
+    if (first && origin && pfr.header().origin != origin)
+      return Status::BadHeader;
+    first = false;
+  }
+  return file.failed() ? Status::ReadFailed : pfr.finish();
+}
+
+bool pfr_save(const char *temporary, const char *path, const Frame &frame, const PfrHeader &header) {
+  uint8_t start[kPfrV2HeaderSize], end[kPfrTrailerSize];
+  pfr_write_header(header, start);
+  put32(end, crc32(frame.data(), frame.bytes()));
+  const FilePart parts[] = {{start, sizeof(start)}, {frame.data(), frame.bytes()}, {end, sizeof(end)}};
+  return write_file(temporary, path, parts, 3);
+}
+
 } // namespace pf

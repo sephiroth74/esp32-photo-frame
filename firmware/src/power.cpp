@@ -24,4 +24,16 @@ static void set(User user, bool on) {
 void on(User user) { set(user, true); }
 void off(User user) { set(user, false); }
 
+void sleep() {
+  off(User::Led);
+  off(User::Display);
+  gpio_hold_en(gpio_num_t(PIN_EPD_POWER));
+  gpio_hold_en(gpio_num_t(PIN_LED_POWER));
+}
+
+void wake() {
+  gpio_hold_dis(gpio_num_t(PIN_EPD_POWER));
+  gpio_hold_dis(gpio_num_t(PIN_LED_POWER));
+}
+
 } // namespace power

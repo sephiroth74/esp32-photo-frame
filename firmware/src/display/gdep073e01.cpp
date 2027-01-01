@@ -93,14 +93,6 @@ static bool start() {
   return wait(kPowerTimeout);
 }
 
-static bool refresh() {
-  const uint8_t none = 0;
-  const uint32_t start = millis();
-  send(kRefresh, &none, 1);
-  delay(1); // the panel needs at least 200 us before BUSY means something
-  return wait(kRefreshTimeout) && millis() - start >= kShortestRefresh;
-}
-
 static void stop() {
   const uint8_t none = 0;
   send(kPowerOff, &none, 1);
@@ -112,27 +104,51 @@ static void stop() {
   power::off(power::User::Display);
 }
 
-bool show(const pf::Frame &frame, Times *times) {
+static Times measured;
+static uint32_t lap_from = 0;
+static bool working = false; // refresh in progress
+
+static uint32_t lap() {
+  const uint32_t now = millis(), elapsed = now - lap_from;
+  lap_from = now;
+  return elapsed;
+}
+
+bool begin(const pf::Frame &frame) {
   constexpr size_t kBytes = 800 * 480 / 2;
   if (frame.bytes() != kBytes || frame.format() != pf::PixelFormat::Color4)
     return false;
-  Times measured;
-  uint32_t from = millis();
-  const auto lap = [&from] {
-    const uint32_t now = millis(), elapsed = now - from;
-    from = now;
-    return elapsed;
-  };
-  bool ok = start();
+  measured = {};
+  lap_from = millis();
+  const bool ok = start();
   measured.start = lap();
-  if (ok) {
-    send(kData, frame.data(), frame.bytes());
-    measured.send = lap();
-    ok = refresh();
-    measured.refresh = lap();
+  if (!ok) {
+    stop();
+    return false;
   }
+  send(kData, frame.data(), frame.bytes());
+  measured.send = lap();
+  const uint8_t none = 0;
+  send(kRefresh, &none, 1);
+  delay(1); // the panel needs at least 200 us before BUSY means something
+  return working = true;
+}
+
+bool refreshing() { return working && digitalRead(PIN_EPD_BUSY) == LOW && millis() - lap_from < kRefreshTimeout; }
+
+bool finish() {
+  if (!working)
+    return false;
+  const bool ok = wait(kRefreshTimeout);
+  working = false;
+  measured.refresh = lap();
   stop();
   measured.stop = lap();
+  return ok && measured.refresh >= kShortestRefresh;
+}
+
+bool show(const pf::Frame &frame, Times *times) {
+  const bool ok = begin(frame) && finish();
   if (times)
     *times = measured;
   return ok;

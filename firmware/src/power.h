@@ -7,4 +7,8 @@ enum class User { Display, Led };
 void on(User user);
 void off(User user);
 
+// Everything off, and it stays so while the board sleeps. wake() gives the pins back.
+void sleep();
+void wake();
+
 } // namespace power

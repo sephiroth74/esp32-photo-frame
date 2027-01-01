@@ -96,6 +96,7 @@ struct FlowState {
   bool has_photo = false;          // there is a current photo to go back to
   Link shown_link = Link::Home; // network shown by the screen on the display
   uint8_t crashes = 0;          // abnormal restarts in a row without managing to draw anything
+  bool operator==(const FlowState &) const = default;
 };
 
 class Flow {

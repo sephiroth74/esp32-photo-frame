@@ -13,5 +13,6 @@
     "mosi": 35
   },
   "card": { "clk": 12, "cmd": 14, "d0": 13, "d3": 15 },
+  "usb": { "pin": 33 },
   "jpeg": { "most_megabytes": 20, "most_megapixels": 52 }
 }

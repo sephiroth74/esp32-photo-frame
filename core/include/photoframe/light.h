@@ -21,6 +21,7 @@ public:
   void signal(Signal signal, uint32_t now_ms);
   // The button comes first: whoever holds it needs to know when to let go.
   Rgb color(Led button, uint32_t now_ms);
+  bool active() const { return signal_ != Signal::None; } // false when the flashes are over
 
 private:
   Signal signal_ = Signal::None;

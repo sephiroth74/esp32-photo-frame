@@ -4,13 +4,24 @@
 
 namespace controls {
 
+enum class Held : uint8_t {
+  No,
+  Woke,  // a press woke the board up: it counts even if the button has been released in the meantime
+  Stuck, // it has been down for a long time: ignored until it is released
+};
+
 // light: false = the LED stays off, as chosen in the settings. Gestures work all the same.
-void start(bool light);
+void start(bool light, Held held = Held::No);
 void use_light(bool light);
 
 void signal(pf::Signal signal);
 
 // The next gesture, if there is one. Gesture::None means that the button was released without a gesture: too short, or cancelled.
 bool next(pf::Gesture &gesture);
+
+// Nobody is pressing, and the LED has nothing more to say. A stuck button does not count.
+bool idle();
+// Before sleeping. True if the button is stuck: it must not wake the board up.
+bool stop();
 
 } // namespace controls

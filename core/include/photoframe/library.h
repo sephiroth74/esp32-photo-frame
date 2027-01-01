@@ -19,6 +19,7 @@ struct PhotoPosition {
   static constexpr size_t kMostPath = 512;
   uint32_t round = 0;         // changes the random order every time all the photos have been shown. Start from any number
   char path[kMostPath] = ""; // inside the folder
+  bool operator==(const PhotoPosition &) const = default;
 };
 
 class Library {
@@ -80,7 +81,6 @@ private:
   bool responds() const;
 
   Status open_photo(const char *path, Frame &frame);
-  Status read_pfr(Reader &file, uint32_t origin, Frame &frame) const;
   uint32_t origin_of(const FileReader &file) const;
   bool full_path(const char *path, char *out) const;
   bool copy_path(uint64_t name, const char *extension, char *out) const;

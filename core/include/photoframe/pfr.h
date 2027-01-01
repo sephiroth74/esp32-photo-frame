@@ -1,6 +1,7 @@
 // .pfr1 format: reads versions 1 and 2, writes version 2. Described in docs/PFR_FORMAT.md.
 #pragma once
 #include "photoframe/frame.h"
+#include "photoframe/reader.h"
 
 namespace pf {
 
@@ -55,5 +56,10 @@ private:
   bool header_ok_ = false;
   Status error_ = Status::Ok;
 };
+
+// A whole file, in blocks. origin: what it must come from, 0 = anything.
+Status pfr_load(Reader &file, const Panel &panel, uint32_t origin, Frame &frame);
+// See write_file(): the whole file, or nothing.
+bool pfr_save(const char *temporary, const char *path, const Frame &frame, const PfrHeader &header);
 
 } // namespace pf
