@@ -613,7 +613,8 @@ Status render_progressive(Reader &file, const Panel &panel, RenderOptions option
   if (status != Status::Ok)
     return status;
   options.exif = jpeg.orientation();
-  const Size target = options.dest.empty() ? panel.viewer(options.rotation) : Size{options.dest.w, options.dest.h};
+  options.dest = photo_area(panel, jpeg.size(), options); // now: the size of the reduced photo is rounded
+  const Size target = {options.dest.w, options.dest.h};
   const Rect upright = cover_crop(upright_size(jpeg.size(), options.exif), target, options.focus);
   int needed = 1;
   while (needed < 8 && upright.w * needed < target.w * 8) // enough pixels, and no more

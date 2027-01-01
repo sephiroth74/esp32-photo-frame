@@ -110,6 +110,36 @@ static Status render(const std::vector<uint8_t> &file, const char *panel_id, uin
   return status;
 }
 
+// A photo turned the other way, with white borders: the same result as when someone else works out the place.
+static void test_whole() {
+  const std::vector<uint8_t> file = photo("half-color.jpg");
+  const Panel &panel = *find_panel("GDEP073E01");
+  ProgressiveJpeg jpeg;
+  MemoryReader header(file.data(), file.size());
+  CHECK(jpeg.open(header) == Status::Ok);
+  const Size upright = upright_size(jpeg.size(), jpeg.orientation());
+  int turned = 0;
+  for (uint8_t rotation = 0; rotation < 2; rotation++) {
+    RenderOptions options, placed, crop;
+    options.rotation = placed.rotation = crop.rotation = rotation;
+    options.whole_if_turned = true;
+    const bool other_way = wants_pair(panel.viewer(rotation), upright);
+    turned += other_way;
+    if (other_way)
+      placed.dest = contain_rect(panel.viewer(rotation), upright);
+    uint32_t crc[3];
+    const RenderOptions *all[3] = {&options, &placed, &crop};
+    for (int i = 0; i < 3; i++) {
+      MemoryReader source(file.data(), file.size());
+      Frame frame;
+      CHECK(frame.create(panel) == Status::Ok && render_progressive(source, panel, *all[i], frame) == Status::Ok);
+      crc[i] = crc32(frame.data(), frame.bytes());
+    }
+    CHECK(crc[0] == crc[1] && (crc[0] != crc[2]) == other_way);
+  }
+  CHECK(turned == 1);
+}
+
 static size_t g_budget;
 static void *limited(size_t bytes) { return memory_in_use() + bytes > g_budget ? nullptr : std::malloc(bytes); }
 
@@ -184,6 +214,7 @@ int main() {
   test_pixels();
   test_crop();
   test_render();
+  test_whole();
   test_damaged();
   return test_result();
 }

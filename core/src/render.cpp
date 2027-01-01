@@ -38,6 +38,15 @@ Rect contain_rect(Size viewer, Size upright) {
   return {(viewer.w - w) / 2, (viewer.h - h) / 2, w, h};
 }
 
+Rect photo_area(const Panel &panel, Size stored, const RenderOptions &options) {
+  const Size viewer = panel.viewer(options.rotation), upright = upright_size(stored, options.exif);
+  if (!options.dest.empty())
+    return options.dest;
+  if (options.whole_if_turned && stored.w > 0 && stored.h > 0 && wants_pair(viewer, upright))
+    return contain_rect(viewer, upright);
+  return {0, 0, viewer.w, viewer.h};
+}
+
 // From the coordinates of the stored photo to those of the upright photo, up.w wide and up.h high.
 static Point apply_exif(Point p, Size up, uint8_t exif) {
   switch (exif) {
@@ -101,8 +110,7 @@ Status Renderer::begin(const Panel &panel, Size stored, const RenderOptions &opt
   options_.rotation &= 3;
 
   const Size viewer = panel.viewer(options_.rotation);
-  if (options_.dest.empty())
-    options_.dest = {0, 0, viewer.w, viewer.h};
+  options_.dest = photo_area(panel, stored, options_);
   const Rect &dest = options_.dest;
   if (stored.w <= 0 || stored.h <= 0 || dest.x < 0 || dest.y < 0 || dest.x + dest.w > viewer.w || dest.y + dest.h > viewer.h ||
       frame.width() != native_.w || frame.height() != native_.h || frame.format() != pixel_format(panel.mode))

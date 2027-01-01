@@ -82,7 +82,8 @@ Status render_plain(Reader &file, const Panel &panel, RenderOptions options, Fra
   const int orientation = jpeg.getOrientation();
   options.exif = orientation >= 1 && orientation <= 8 ? uint8_t(orientation) : 1;
   const Size upright = upright_size(stored, options.exif);
-  const Size target = options.dest.empty() ? panel.viewer(options.rotation) : Size{options.dest.w, options.dest.h};
+  options.dest = photo_area(panel, stored, options); // now: the size of the reduced photo is rounded
+  const Size target = {options.dest.w, options.dest.h};
   // Decoding at half size is much faster, and loses nothing visible when the photo has to shrink that much anyway.
   const bool half = upright.w >= target.w * 2 && upright.h >= target.h * 2;
   rows.width = half ? (stored.w + 1) / 2 : stored.w;

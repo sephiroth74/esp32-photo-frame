@@ -216,21 +216,24 @@ static void test_copies() {
   c.options.rotation = 1;
   show();
   CHECK(g_converted == 5);
+  c.options.whole_if_turned = true;
+  show();
+  CHECK(g_converted == 6);
   c.options.palette = c.panel->measured;
   const uint32_t measured = show();
-  CHECK(g_converted == 6);
-  CHECK(show() == measured && g_converted == 6);
+  CHECK(g_converted == 7);
+  CHECK(show() == measured && g_converted == 7);
   CHECK(folder.copies(".pfr1").size() == 1);
 
   // A damaged copy, or one cut short.
   std::vector<uint8_t> damaged = read_file(copies[0]);
   damaged[5000] ^= 0x11;
   folder.write(copies[0].substr(folder.root.size() + 1), damaged);
-  CHECK(show() == measured && g_converted == 7);
+  CHECK(show() == measured && g_converted == 8);
   damaged = read_file(copies[0]);
   damaged.resize(100000);
   folder.write(copies[0].substr(folder.root.size() + 1), damaged);
-  CHECK(show() == measured && g_converted == 8);
+  CHECK(show() == measured && g_converted == 9);
 
   // Copies not wanted, or not possible: the photo is shown all the same.
   Folder plain;

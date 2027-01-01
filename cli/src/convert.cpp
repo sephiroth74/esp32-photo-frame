@@ -181,14 +181,13 @@ std::string run_job(const Settings &s, const Job &job) {
     Photo photo;
     if (!load_photo(job.photos[i], s.faces, photo))
       return job.photos[i].filename().string() + " cannot be opened";
-    const Size upright = upright_size(photo.stored, photo.exif);
     RenderOptions options = s.render;
     options.exif = photo.exif;
     options.focus = photo.faces;
     if (job.photos.size() == 2)
       options.dest = pair_slot(s.view, int(i), s.panel->ppi * 20 / 254);
-    else if (s.opposite != Fit::Crop && wants_pair(s.view, upright))
-      options.dest = contain_rect(s.view, upright);
+    else
+      options.whole_if_turned = s.opposite != Fit::Crop;
     Renderer renderer;
     const Status status = renderer.begin(*s.panel, photo.stored, options, frame);
     if (status != Status::Ok)

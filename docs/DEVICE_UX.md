@@ -165,7 +165,7 @@ The frame keeps a copy of the current photo in its internal memory, without icon
 
 <img src="images/frame/2-photo-other-way.png" width="600">
 
-With a 4:3 photo on the 7.3" panel, cropping removes about 55% of the image, the pair about 9%.
+With a 4:3 photo on the 7.3" panel, cropping removes about 55% of the image, the pair about 9%. Square photos are always cropped. The choice applies to the photos that the board converts: `.pfr1` files are shown as they are. The board does not make pairs yet: until then those photos are shown whole.
 
 **Settings that change this screen**, all from the phone or the apps. [Names and limits](SETTINGS.md):
 

@@ -254,6 +254,51 @@ static void test_pairs() {
     }
 }
 
+static void test_whole() {
+  std::printf("whole photos\n");
+  const Panel &panel = *find_panel("GDEP073E01");
+  const auto draw = [&](Size stored, const RenderOptions &options, Frame &frame) {
+    const Picture photo = test_picture(stored.w, stored.h);
+    Renderer renderer;
+    CHECK(frame.create(panel) == Status::Ok && renderer.begin(panel, stored, options, frame) == Status::Ok);
+    for (int y = 0; y < stored.h; y++)
+      renderer.push(photo.row(y));
+    CHECK(renderer.complete());
+  };
+  const auto same = [](const Frame &a, const Frame &b) { return std::memcmp(a.data(), b.data(), a.bytes()) == 0; };
+  for (uint8_t rotation = 0; rotation < 4; rotation++)
+    for (uint8_t exif : {1, 3, 6, 8})
+      for (const Size stored : {Size{640, 480}, Size{480, 640}, Size{500, 500}}) {
+        RenderOptions crop, whole;
+        crop.rotation = whole.rotation = rotation;
+        crop.exif = whole.exif = exif;
+        whole.whole_if_turned = true;
+        const Size viewer = panel.viewer(rotation), upright = upright_size(stored, exif);
+        const Rect area = photo_area(panel, stored, whole);
+        Frame a, b;
+        draw(stored, crop, a);
+        draw(stored, whole, b);
+        if (!wants_pair(viewer, upright)) { // nothing changes, square photos included
+          CHECK((area == Rect{0, 0, viewer.w, viewer.h}) && same(a, b));
+          continue;
+        }
+        CHECK(area == contain_rect(viewer, upright) && !same(a, b));
+        // White borders on two sides. Inside, the proportions are those of the photo: no more than one pixel is cut off.
+        size_t outside = 0;
+        for (int y = 0; y < viewer.h; y++)
+          for (int x = 0; x < viewer.w; x++) {
+            const Point p = to_native({x, y}, panel.native(), rotation);
+            const bool inside = x >= area.x && x < area.x + area.w && y >= area.y && y < area.y + area.h;
+            outside += !inside && b.get(p.x, p.y) != kWhite;
+          }
+        CHECK(outside == 0);
+        const Rect cut = cover_crop(upright, {area.w, area.h}, {});
+        CHECK(upright.w - cut.w <= 1 && upright.h - cut.h <= 1);
+        whole.dest = {10, 20, 300, 200}; // a place chosen by others comes first
+        CHECK((photo_area(panel, stored, whole) == Rect{10, 20, 300, 200}));
+      }
+}
+
 static void test_measured_palette() {
   std::printf("measured palette\n");
   const Panel &panel = *find_panel("GDEB0709E01");
@@ -349,6 +394,7 @@ int main() {
   test_crop();
   test_contain();
   test_pairs();
+  test_whole();
   test_measured_palette();
   test_measured_average();
   test_extreme_sizes();

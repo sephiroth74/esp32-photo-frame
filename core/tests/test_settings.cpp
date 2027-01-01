@@ -30,6 +30,12 @@ static void test_defaults() {
   CHECK(default_settings(kColor, {false, false, true, true}).source == Source::Drive);
   const RenderOptions options = render_options(s, kColor);
   CHECK(options.rotation == rotation_for(kColor, true) && options.contrast == s.image.contrast);
+  Settings turned = s;
+  CHECK(s.other_way == OtherWay::Pairs && options.whole_if_turned);
+  turned.other_way = OtherWay::Whole;
+  CHECK(render_options(turned, kColor).whole_if_turned);
+  turned.other_way = OtherWay::Crop;
+  CHECK(!render_options(turned, kColor).whole_if_turned);
 
   const std::string expected = R"({
   "version": 1,

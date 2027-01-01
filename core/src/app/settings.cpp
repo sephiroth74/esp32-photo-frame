@@ -36,6 +36,7 @@ Settings default_settings(const Panel &panel, const Features &features) {
 RenderOptions render_options(const Settings &settings, const Panel &panel) {
   RenderOptions options = settings.image;
   options.rotation = rotation_for(panel, settings.portrait, settings.upside_down);
+  options.whole_if_turned = settings.other_way != OtherWay::Crop; // also for a photo left without a pair
   return options;
 }
 

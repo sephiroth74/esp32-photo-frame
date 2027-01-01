@@ -276,7 +276,7 @@ uint32_t Library::origin_of(const FileReader &file) const {
   uint32_t crc = crc32(reinterpret_cast<const uint8_t *>(panel.id), std::strlen(panel.id));
   crc = crc32(reinterpret_cast<const uint8_t *>(palette.colors), sizeof(InkColor) * palette.count, crc);
   const int64_t numbers[] = {kConversionVersion, int64_t(file.size()), file.modified(), o.rotation, int64_t(o.dither),
-                             o.dest.x, o.dest.y, o.dest.w, o.dest.h};
+                             o.dest.x, o.dest.y, o.dest.w, o.dest.h, o.whole_if_turned};
   crc = crc32(reinterpret_cast<const uint8_t *>(numbers), sizeof(numbers), crc);
   const float values[] = {o.strength, o.brightness, o.contrast, o.saturation, o.focus.x, o.focus.y, o.focus.w, o.focus.h};
   crc = crc32(reinterpret_cast<const uint8_t *>(values), sizeof(values), crc);
