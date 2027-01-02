@@ -5,6 +5,7 @@
 
 #if HAS_CARD
 #include <Arduino.h>
+#include <atomic>
 #include <driver/sdmmc_host.h>
 #include <driver/sdspi_host.h>
 #include <esp_vfs_fat.h>
@@ -17,6 +18,7 @@ static constexpr spi_host_device_t kSpi = SPI3_HOST; // the display uses the oth
 static sdmmc_card_t *mounted = nullptr;
 static bool over_sdmmc = false;
 static Turn turn;
+static std::atomic<bool> hidden{false};
 
 static esp_vfs_fat_mount_config_t mount_options() {
   esp_vfs_fat_mount_config_t options = {};
@@ -76,7 +78,7 @@ State start(uint32_t longest_ms) {
     return State::Ready;
   if (!turn.take(longest_ms))
     return State::Busy;
-  const State state = mount();
+  const State state = hidden ? State::Missing : mount();
   if (state != State::Ready)
     turn.leave();
   return state;
@@ -94,6 +96,8 @@ void stop() {
 }
 
 bool wanted() { return turn.wanted(); }
+
+void hide(bool on) { hidden = on; }
 
 static FATFS *file_system(DWORD *clusters) {
   const char drive[] = {char('0' + ff_diskio_get_pdrv_card(mounted)), ':', 0};
@@ -125,6 +129,7 @@ uint64_t room() {
 namespace card {
 State start(uint32_t) { return State::Missing; }
 void stop() {}
+void hide(bool) {}
 bool wanted() { return false; }
 Info info() { return {}; }
 uint64_t room() { return 0; }

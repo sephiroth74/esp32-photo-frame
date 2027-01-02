@@ -173,8 +173,6 @@ private:
   bool scan(const PhotoPosition &after);
   bool scan_folder(const PhotoPosition &after, char *path, int depth);
   void consider(const PhotoPosition &after, const char *path);
-  bool before(uint64_t key_a, const char *a, uint64_t key_b, const char *b) const;
-  uint64_t key_for(uint32_t round, const char *path) const;
   bool responds() const;
 
   // The photos in found_ that can go with the one being opened.

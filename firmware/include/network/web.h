@@ -19,6 +19,7 @@ enum class Request : uint8_t {
   Next,
   Added,   // there are new photos
   Changed, // some were deleted, or the one on the display was adjusted
+  Drive,   // people signed in to Google Drive or out of it, or chose another folder: drive::link()
   Done,
 };
 bool next(Request &request);

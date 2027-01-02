@@ -1,6 +1,6 @@
 # Web pages
 
-These are the pages that the frame serves to phones and computers. **Where we are:** the frame serves all of them. In Google Drive people can sign in and choose the folder, but the frame does not show its photos yet. The draft talks to a pretend frame (`web/src/fake.js`). The real one is behind `web/src/api.js`, with the requests described in [API.md](API.md).
+These are the pages that the frame serves to phones and computers. **Where we are:** the frame serves all of them. The draft talks to a pretend frame (`web/src/fake.js`). The real one is behind `web/src/api.js`, with the requests described in [API.md](API.md).
 
 To try the draft, with a list of all the situations:
 
@@ -91,6 +91,19 @@ With "Your phone" as the source, the frame keeps only what it shows: one photo, 
 | The two photos cannot share the screen | Why: one of them is turned like the frame, or is already prepared (`.pfr1`). Nothing is sent |
 | The upload is interrupted | Try again. The frame still shows the photo it had |
 
+### With Google Drive
+
+<img src="images/web/photos-drive.png" width="180"> <img src="images/web/photos-drive-first.png" width="180">
+
+The list shows the photos already on the frame, and the title says how many there are in the folder. The others arrive before their turn. Each photo can be adjusted, sent to the display or put together with another one, as on the SD card. Adding and deleting is done in Google Drive: there is a link to the folder.
+
+| If this happens | What you see |
+|---|---|
+| The folder was just chosen | That the first photos are arriving |
+| There are no photos in the folder | To add some from Google Drive. The frame finds them within an hour, or at once with the button |
+| People did not sign in, or did not choose a folder | To do it, with the link |
+| The sign-in expired, Drive does not answer or there is no WiFi | The reason and the remedy. The photos already on the frame stay in the list |
+
 ## Frame
 
 <img src="images/web/frame.png" width="180"> <img src="images/web/frame-other.png" width="180"> <img src="images/web/frame-texts.png" width="180">
@@ -119,7 +132,8 @@ People sign in to their own Drive, on Google's page: the password is never enter
 - **Before leaving for Google** the page says what will happen there, in three steps. The second one is the warning that the app is not verified, where Google shows the name of the website instead of Photo Frame: without an explanation many people would stop.
 - **Coming back** is automatic. If there is no folder yet, the page asks for it at once.
 - **The folder:** you open one after the other, starting from My Drive or from those shared with you. Each one says how many photos it has, to recognise the right one. The photos in the folders inside it count too. My Drive as a whole cannot be chosen.
-- **Sign out** tells Google too.
+- **Photos:** how many there are in the folder, and how many are already on the frame. Show these photos makes Google Drive the source.
+- **Sign out** tells Google too, and erases the photos that the frame had downloaded. Those in the Drive stay where they are.
 
 | If this happens | What you see |
 |---|---|

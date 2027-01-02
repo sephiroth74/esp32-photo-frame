@@ -92,13 +92,15 @@ With `?path=2025/sea.jpg`, percent-encoded, in all these requests.
 
 How it works, and the key that the firmware needs, are in [GOOGLE_DRIVE.md](GOOGLE_DRIVE.md). The frame asks Google and waits for the answer, which takes about one second: these requests are answered one at a time together with those for the photos, so `503` = ask again in a while.
 
+With `photos.source` = `drive`, the requests about photos are about those already downloaded. They cannot be added or deleted from here: `409`.
+
 | Request | Body | Answer |
 |---|---|---|
 | `POST drive/start` | | `{"address":"https://accounts.google.com/…"}`: where the browser has to go. It comes back to the page of the frame with `#drive?state=…&code=…`, or `error=access_denied` if people did not give the permission. `409` = the frame is not on the home WiFi |
 | `POST drive/finish` | `{"state":"…","code":"…"}` | Ends the sign-in with what was in the address |
 | `GET drive/folders?in=root` | | `{"folders":[{"id":"1aB","name":"2026"}],"photos":12,"more":false}`: what is in a folder. `in` is an `id`, `root`, or `shared` for the folders of other people. `more` = Google has other files there, and `photos` is not complete |
 | `POST drive/folder` | `{"id":"1aB","name":"2026"}` | From now on the photos come from that folder |
-| `POST drive/out` | | Signs out. The frame forgets the authorization in any case: a problem means that Google does not know it |
+| `POST drive/out` | | Signs out. The frame forgets the authorization, and the photos that it had downloaded, in any case: a problem means that Google does not know it |
 
 When something goes wrong with Google the answer is `502 {"problem":"…"}`:
 
@@ -155,7 +157,7 @@ The whole photo is never sent: over WiFi the board manages about 100 KB a second
   "version": "2.0.0",
   "next_change": "15:58",
   "panel": { "id": "GDEP073E01", "width": 800, "height": 480, "ppi": 128, "inches": 7.3, "colors": 6 },
-  "features": { "card": true, "internal": true, "drive": false, "led": true },
+  "features": { "card": true, "internal": true, "drive": true, "led": true },
   "battery": { "percent": 93 },
   "cable": true,
   "clock": true,
@@ -165,7 +167,7 @@ The whole photo is never sent: over WiFi the board manages about 100 KB a second
   "outdated": false,
   "prepared": false,
   "photo": [{ "path": "2026/Lake.jpg", "name": "Lake", "taken": "2026-05-01" }],
-  "drive": { "state": "on", "account": "mario.rossi@example.com", "folder": "Holidays" },
+  "drive": { "state": "on", "account": "mario.rossi@example.com", "folder": "Holidays", "id": "1aB", "photos": 214, "ready": 12, "checked": "2027-01-01T13:45" },
   "memory": { "used": 204800, "total": 10354688 },
   "problems": [{ "id": "card_missing", "code": "SD-01" }],
   "settings": {}
@@ -186,6 +188,6 @@ The whole photo is never sent: over WiFi the board manages about 100 KB a second
 | `outdated` | That picture was made with other settings |
 | `prepared` | The current photo is a `.pfr1` file: colors and crop cannot change |
 | `photo` | The current photo, or the two of a pair. `taken` is missing if it is not known. `drawn` is `["date"]`, `["name"]` or both if they are already part of the picture |
-| `drive` | `state` is `off`, `on` or `expired`, when people have to sign in again. `folder` is missing until it is chosen. The whole part is missing if the firmware was compiled without a [key](GOOGLE_DRIVE.md#the-key-of-the-app) |
+| `drive` | `state` is `off`, `on` or `expired`, when people have to sign in again. `folder` and its `id` are missing until it is chosen. `photos` = how many it has, `ready` = how many are already on the frame, `checked` = when Google was asked: they are missing until the frame has read the list. The whole part is missing if the firmware was compiled without a [key](GOOGLE_DRIVE.md#the-key-of-the-app) |
 | `memory` | Internal memory, in bytes |
 | `settings` | All of them, as in [SETTINGS.md](SETTINGS.md) |

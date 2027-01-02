@@ -192,6 +192,15 @@ void stop() {
   Serial.println("WiFi: off");
 }
 
+void stay_awake(bool awake) {
+  static std::atomic<bool> was{false}; // as Arduino starts
+  if (was == awake) // without waiting for who is looking around
+    return;
+  std::lock_guard lock(busy);
+  was = awake;
+  WiFi.setSleep(!awake); // also for the next time that it is turned on
+}
+
 int dbm() { return WiFi.isConnected() ? WiFi.RSSI() : -100; }
 uint32_t address_number() { return joining == Joining::Joined ? uint32_t(WiFi.localIP()) : 0; }
 void address(char (&text)[16]) { strlcpy(text, address_number() ? WiFi.localIP().toString().c_str() : "", sizeof(text)); }

@@ -7,6 +7,7 @@
 #include "board/features.h"
 #include "board/rest.h"
 #include "network/radio.h"
+#include "storage/card.h"
 #include "storage/internal.h"
 #include <Arduino.h>
 #include <algorithm>
@@ -59,7 +60,8 @@ static void print_status(const Flow &flow, uint32_t now_s) {
   char ip[16];
   radio::address(ip);
   Serial.printf("network %s: own %s, at home %s\n", radio::names().network, radio::created() ? "on" : "off", *ip ? ip : "no");
-  Serial.printf("free memory: %u KB, PSRAM %u KB\n", unsigned(ESP.getFreeHeap() / 1024), unsigned(ESP.getFreePsram() / 1024));
+  Serial.printf("free memory: %u KB, PSRAM %u KB; stack never used: %u bytes\n", unsigned(ESP.getFreeHeap() / 1024), unsigned(ESP.getFreePsram() / 1024),
+                unsigned(uxTaskGetStackHighWaterMark(nullptr)));
   const Charge charge = ::battery::read();
   Serial.printf("battery: %d%%, %d mV\n", charge.percent, charge.millivolts);
 #if HAS_USB
@@ -104,6 +106,8 @@ void run(Flow &flow, Settings &settings, uint32_t now_s) {
       no_home = !strcmp(line + 5, "off");
       if (no_home)
         radio::leave_home();
+    } else if (!strncmp(line, "card ", 5)) {
+      card::hide(!strcmp(line + 5, "off"));
     } else if (!strcmp(line, "clock")) {
       board_clock::doubt();
     } else if (!strcmp(line, "crash")) {

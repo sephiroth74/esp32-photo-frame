@@ -43,6 +43,9 @@ struct WebStatus {
   uint32_t memory_used = 0, memory_total = 0; // KB, of the internal one
   Problem problem = Problem::None;
   DriveLink drive;
+  int drive_photos = -1;     // in the folder, the last time the frame asked Google; -1 = not yet
+  int drive_ready = -1;      // those already downloaded; -1 = unknown
+  int64_t drive_checked = 0; // when Google was asked, in seconds since 1970; 0 = unknown
 };
 bool write_status(const WebStatus &status, const Settings &settings, Buffer<char> &json);
 

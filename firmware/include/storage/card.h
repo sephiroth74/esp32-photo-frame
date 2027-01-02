@@ -19,6 +19,7 @@ enum class State : uint8_t {
 // longest_ms: how long to wait for the other task before answering Busy.
 State start(uint32_t longest_ms = UINT32_MAX);
 void stop(); // nothing happens if this task is not using it
+void hide(bool on); // to try the frame without a card: from now on it is Missing
 bool wanted(); // another task is waiting for it: who can continue later should give it up
 
 struct Info {

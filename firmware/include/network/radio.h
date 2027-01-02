@@ -22,6 +22,9 @@ void close_created();
 void leave_home();
 void stop();
 
+// Otherwise it sleeps between one message of the router and the next: it uses less, but what arrives takes ten times longer.
+void stay_awake(bool awake);
+
 int dbm();
 void address(char (&text)[16]); // at home: "192.168.1.87", or empty
 uint32_t address_number();

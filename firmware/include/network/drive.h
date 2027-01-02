@@ -17,9 +17,12 @@ bool start(const char *host, pf::Buffer<char> &address);
 pf::DriveAnswer finish(const char *state, const char *code);
 // What is in a folder, for the page: see write_drive_folder().
 pf::DriveAnswer look(const char *folder, pf::Buffer<char> &json);
-bool choose(const char *folder, const char *name);
+bool choose(const char *folder, const char *name); // false if it cannot be one
 // The frame forgets the authorization in any case. The answer says whether Google has cancelled it too.
 pf::DriveAnswer sign_out();
+
+// For DrivePhotos: see DriveHost::get().
+pf::DriveAnswer get(const char *url, bool with_permission, size_t most, pf::Buffer<uint8_t> &data, size_t &length);
 
 // To be called from time to time by who does the work: after a while the connection is closed, because it takes memory.
 void rest(bool now = false);

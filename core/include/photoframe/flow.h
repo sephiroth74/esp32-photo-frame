@@ -134,6 +134,8 @@ public:
   void photo_failed(Problem problem, uint32_t now_s); // None = there are no photos
   void source_unreachable(Problem problem, uint32_t now_s);
   void source_ok() { state_.failures = 0; }
+  // The source does not respond, but there were other photos already downloaded: they go on changing. In time there is an icon.
+  void source_late(Problem problem);
   void display_failed(uint32_t now_s); // the panel does not respond
   // same_address: the address is the one already on the display.
   void home_joined(uint32_t now_s, bool same_address = false);
@@ -159,6 +161,7 @@ public:
   uint8_t badges() const;
   uint32_t sleep_seconds() const { return sleep_seconds_; }
   bool busy() const { return drawing_ != Screen::None; }
+  bool pending() const { return count_ > 0; } // there are commands to run
   uint32_t next_change(uint32_t now_s) const; // seconds, if the frame stays awake; or kNever
 
 private:

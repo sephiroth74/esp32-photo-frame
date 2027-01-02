@@ -12,7 +12,7 @@
 An open-source digital photo frame with a low-power e-paper display and an ESP32-S3 board.
 
 > [!IMPORTANT]
-> **This branch is a rewrite in progress: Google Drive and the apps are still missing.** For a complete frame (firmware, desktop and mobile apps, configuration guide), use the [`main` branch](https://github.com/sephiroth74/esp32-photo-frame/tree/main).
+> **This branch is a rewrite in progress: the apps are still missing.** For a complete frame (firmware, desktop and mobile apps, configuration guide), use the [`main` branch](https://github.com/sephiroth74/esp32-photo-frame/tree/main).
 
 ## What works today
 
@@ -21,9 +21,9 @@ An open-source digital photo frame with a low-power e-paper display and an ESP32
 | Image engine: crop, resize, dithering, [`.pfr1` files](docs/PFR_FORMAT.md) | Ready: same results on macOS, in WebAssembly and on the ESP32-S3 |
 | Frame screens and button behaviour | Ready, simulated on a computer ([description](docs/DEVICE_UX.md)) |
 | Command line tool | Ready, tested on macOS |
-| Firmware | In progress: shows the photos on the SD card, or one or two sent from the phone, on the 7.3" display, JPEG and PNG included, changes them by itself or with the button, sleeps in between and warns when the battery is low. [Settings and hardware files](docs/SETTINGS.md), [speed on the ProS3-D](firmware/src/bench/README.md) |
+| Firmware | In progress: shows the photos on the SD card, those on Google Drive, or one or two sent from the phone, on the 7.3" display, JPEG and PNG included, changes them by itself or with the button, sleeps in between and warns when the battery is low. [Settings and hardware files](docs/SETTINGS.md), [speed on the ProS3-D](firmware/src/bench/README.md) |
 | Web interface served by the frame | Works on the board: first setup, photos, settings with preview, WiFi and information ([description](docs/WEB_UX.md), [HTTP interface](docs/API.md)) |
-| Google Drive | In progress: the frame can sign in and choose a folder, but it does not show its photos yet. [How it works](docs/GOOGLE_DRIVE.md). [Public website](https://sephiroth74.github.io/esp32-photo-frame/), made from `site/`, with the privacy policy |
+| Google Drive | In progress: the frame signs in, shows the photos of a folder and downloads the next ones in advance. [How it works](docs/GOOGLE_DRIVE.md). [Public website](https://sephiroth74.github.io/esp32-photo-frame/), made from `site/`, with the privacy policy |
 | Desktop app: macOS first, then Windows and Linux | Not started |
 
 ## Displays

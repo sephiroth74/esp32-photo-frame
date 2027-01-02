@@ -131,30 +131,6 @@ DriveAnswer drive_answer(int http) {
   return http < 400 || http == 403 || http == 408 || http == 429 || http >= 500 ? DriveAnswer::Unreachable : DriveAnswer::Refused;
 }
 
-// Lists are long: their memory comes from allocate(), which on the board leaves to the WiFi the one it needs.
-struct JsonMemory final : ArduinoJson::Allocator {
-  void *allocate(size_t size) override {
-    auto *block = static_cast<size_t *>(pf::allocate(size + kPrefix));
-    if (!block)
-      return nullptr;
-    *block = size;
-    return reinterpret_cast<char *>(block) + kPrefix;
-  }
-  void deallocate(void *pointer) override {
-    if (pointer)
-      release(static_cast<char *>(pointer) - kPrefix);
-  }
-  void *reallocate(void *pointer, size_t size) override {
-    void *more = allocate(size);
-    if (!more || !pointer)
-      return more;
-    std::memcpy(more, pointer, std::min(size, *reinterpret_cast<size_t *>(static_cast<char *>(pointer) - kPrefix)));
-    deallocate(pointer);
-    return more;
-  }
-  static constexpr size_t kPrefix = 16;
-};
-
 static bool copy(JsonVariantConst from, char *to, size_t size) {
   const char *text = from.is<const char *>() ? from.as<const char *>() : "";
   const size_t length = std::strlen(text);

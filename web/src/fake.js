@@ -27,7 +27,7 @@ const Fake = (() => {
   const queued = (...items) => { state.queue = items.map(([id, progress]) => ({ photo: { ...Scenes[id] }, progress, done: progress === 1 })); };
   const cable = () => { state.display = "photo"; state.battery.cable = true; };
   const direct = photos => { state.settings.photos.source = "internal"; state.card.present = false; state.photos = photos; };
-  const drive = () => { state.drive = { state: "on", account: "mario.rossi@example.com", folder: "Holidays", photos: Scenes.length - 3, checked: "2027-01-01T13:45" }; };
+  const drive = () => { state.drive = { state: "on", account: "mario.rossi@example.com", folder: "Holidays", id: "1aB", photos: 214, ready: Scenes.length - 3, checked: "2027-01-01T13:45" }; };
   const problem = (id, code) => state.problems.push({ id, code, since: "2026-12-31T18:20" });
   const scenes = {
     setup() { state.mode = "setup"; },
@@ -46,6 +46,9 @@ const Fake = (() => {
     own_wifi() { state.wifi.own = true; },
     drive_on() { drive(); state.settings.photos.source = "drive"; state.photos = Scenes.slice(3); },
     drive_expired() { drive(); state.drive.state = "expired"; state.settings.photos.source = "drive"; state.photos = Scenes.slice(3); problem("drive_login", "DRV-01"); },
+    drive_first() { drive(); state.settings.photos.source = "drive"; state.photos = []; delete state.drive.photos; },
+    drive_empty() { drive(); state.settings.photos.source = "drive"; state.photos = []; state.drive.photos = state.drive.ready = 0; },
+    drive_source() { state.settings.photos.source = "drive"; state.photos = []; },
     drive_new() { state.drive = { state: "on", account: "mario.rossi@example.com" }; },
     drive_refused() { Fake.google = "unreachable"; },
     asleep() { state.mode = "away"; },

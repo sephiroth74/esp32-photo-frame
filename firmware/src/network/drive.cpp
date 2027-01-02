@@ -80,41 +80,68 @@ void rest(bool now) {
   hang_up();
 }
 
+// What to ask, and how much to read at most.
+struct Request {
+  const char *what; // for the serial port
+  const char *url;
+  const char *form = nullptr; // the body of a POST, for the addresses that give or cancel an authorization
+  bool with_permission = true; // it opens the Drive. Only addresses of the Drive may know it
+  size_t most = kShort;
+};
+
 // One request on the connection that is open, or on a new one. Returns the number of the HTTP answer, or 0. The answer ends with
-// a zero.
-static int exchange(const char *url, const char *form, Buffer<char> &answer, size_t &length) {
+// a zero, which is not counted.
+template <typename Byte> static int exchange(const Request &request, Buffer<Byte> &answer, size_t &length) {
   if (!client) {
     esp_http_client_config_t config = {};
-    config.url = url;
+    config.url = request.url;
     config.crt_bundle_attach = esp_crt_bundle_attach;
     config.timeout_ms = kPatienceMs;
-    config.buffer_size = 2048;
+    config.buffer_size = 4096;
     config.buffer_size_tx = 512 + sizeof(DriveTokens::access);
     config.disable_auto_redirect = true;
     config.keep_alive_enable = true;
     client = esp_http_client_init(&config);
   }
-  if (!client || esp_http_client_set_url(client, url) != ESP_OK)
+  if (!client || esp_http_client_set_url(client, request.url) != ESP_OK)
     return 0;
+  const char *form = request.form;
   esp_http_client_set_method(client, form ? HTTP_METHOD_POST : HTTP_METHOD_GET);
+  esp_http_client_delete_header(client, "Authorization");
+  esp_http_client_delete_header(client, "Content-Type");
   if (form) {
-    esp_http_client_delete_header(client, "Authorization");
     esp_http_client_set_header(client, "Content-Type", "application/x-www-form-urlencoded");
-  } else {
+  } else if (request.with_permission) {
     Buffer<char> bearer;
     if (!bearer.resize(access_token.size() + 8))
       return 0;
     snprintf(bearer.data(), bearer.size(), "Bearer %s", access_token.data());
-    esp_http_client_delete_header(client, "Content-Type");
     esp_http_client_set_header(client, "Authorization", bearer.data());
   }
   const int bytes = form ? int(strlen(form)) : 0;
-  if (esp_http_client_open(client, bytes) != ESP_OK || (bytes && esp_http_client_write(client, form, bytes) != bytes) ||
-      esp_http_client_fetch_headers(client) < 0)
+  if (esp_http_client_open(client, bytes) != ESP_OK || (bytes && esp_http_client_write(client, form, bytes) != bytes))
     return 0;
+  const int64_t announced = esp_http_client_fetch_headers(client); // 0 = the length is not known before the end
+  constexpr int kTooLong = 413;
+  if (announced < 0 || !answer.resize(std::min(announced ? size_t(announced) : 64 * 1024, request.most) + 1))
+    return 0;
+  if (size_t(announced) > request.most) {
+    hang_up();
+    return kTooLong;
+  }
   length = 0;
-  while (length + 1 < answer.size()) {
-    const int read = esp_http_client_read(client, answer.data() + length, int(std::min(answer.size() - 1 - length, size_t(16 * 1024))));
+  while (true) {
+    if (length + 1 == answer.size()) {
+      if (esp_http_client_is_complete_data_received(client))
+        break;
+      if (length == request.most) {
+        hang_up();
+        return kTooLong;
+      }
+      if (!answer.extend(std::min(2 * length, request.most) + 1))
+        return 0;
+    }
+    const int read = esp_http_client_read(client, reinterpret_cast<char *>(answer.data()) + length, int(std::min(answer.size() - 1 - length, size_t(16 * 1024))));
     if (read < 0)
       return 0;
     if (read == 0)
@@ -125,19 +152,18 @@ static int exchange(const char *url, const char *form, Buffer<char> &answer, siz
   return esp_http_client_is_complete_data_received(client) ? esp_http_client_get_status_code(client) : 0;
 }
 
-// form: the body of a POST. Without it, it is a GET that shows who is asking.
-static int ask(const char *what, const char *url, const char *form, Buffer<char> &answer, size_t &length) {
+template <typename Byte> static int ask(const Request &request, Buffer<Byte> &answer, size_t &length) {
   const uint32_t from = millis();
   const bool open = client;
-  int http = exchange(url, form, answer, length);
+  int http = exchange(request, answer, length);
   if (http == 0 && open) { // Google may have closed it in the meantime
     hang_up();
-    http = exchange(url, form, answer, length);
+    http = exchange(request, answer, length);
   }
   if (http == 0)
     hang_up();
   used_at = millis();
-  Serial.printf("Drive: %s, answer %d, %u bytes, %u ms, %u KB free\n", what, http, unsigned(http ? length : 0), unsigned(used_at - from),
+  Serial.printf("Drive: %s, answer %d, %u bytes, %u ms, %u KB free\n", request.what, http, unsigned(http ? length : 0), unsigned(used_at - from),
                 unsigned(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024));
   return http;
 }
@@ -145,9 +171,9 @@ static int ask(const char *what, const char *url, const char *form, Buffer<char>
 static DriveAnswer ask_tokens(const char *what, std::initializer_list<FormField> fields, DriveTokens &tokens) {
   Buffer<char> form, answer;
   size_t length = 0;
-  if (!write_form("", fields, form) || !answer.resize(kShort))
+  if (!write_form("", fields, form))
     return DriveAnswer::Unreachable;
-  const int http = ask(what, kTokens, form.data(), answer, length);
+  const int http = ask({.what = what, .url = kTokens, .form = form.data()}, answer, length);
   const DriveAnswer result = read_drive_tokens(http, answer.data(), length, tokens);
   if (result != DriveAnswer::Ok)
     return result;
@@ -186,11 +212,11 @@ static DriveAnswer open_drive() {
   return result;
 }
 
-static DriveAnswer read_drive(const char *what, const char *url, Buffer<char> &answer, size_t &length) {
+template <typename Byte> static DriveAnswer read_drive(const Request &request, Buffer<Byte> &answer, size_t &length) {
   for (const bool again : {false, true}) {
     if (const DriveAnswer opened = open_drive(); opened != DriveAnswer::Ok)
       return opened;
-    const DriveAnswer result = drive_answer(ask(what, url, nullptr, answer, length));
+    const DriveAnswer result = drive_answer(ask(request, answer, length));
     if (result != DriveAnswer::SignIn || again)
       return result;
     forget_token(); // it was cancelled before its time
@@ -226,7 +252,7 @@ DriveAnswer finish(const char *state, const char *code) {
   const std::unique_ptr<DriveTokens> tokens(new (std::nothrow) DriveTokens);
   Buffer<char> answer;
   size_t length = 0;
-  if (!access || !before || !tokens || !answer.resize(kShort))
+  if (!access || !before || !tokens)
     return DriveAnswer::Unreachable;
   forget_token(); // of who was there before
   DriveAnswer result = ask_tokens("sign-in", {{"client_id", kDriveKey.id}, {"client_secret", kDriveKey.secret}, {"code", code},
@@ -234,7 +260,7 @@ DriveAnswer finish(const char *state, const char *code) {
                                               {"grant_type", "authorization_code"}}, *tokens);
   if (result != DriveAnswer::Ok)
     return result;
-  result = drive_answer(ask("account", "https://www.googleapis.com/drive/v3/about?fields=user%28emailAddress%29", nullptr, answer, length));
+  result = drive_answer(ask({.what = "account", .url = "https://www.googleapis.com/drive/v3/about?fields=user%28emailAddress%29"}, answer, length));
   if (result == DriveAnswer::Ok && (!*tokens->renewal || !read_drive_account(answer.data(), length, access->account)))
     result = DriveAnswer::Refused;
   if (result != DriveAnswer::Ok) {
@@ -259,8 +285,8 @@ DriveAnswer sign_out() {
   DriveAnswer result = DriveAnswer::Unreachable;
   if (access && vault::load_drive(*access) && !*access->renewal)
     result = DriveAnswer::Ok; // there is nothing left to cancel
-  else if (access && write_form("", {{"token", access->renewal}}, form) && answer.resize(kShort)) {
-    const int http = ask("sign-out", "https://oauth2.googleapis.com/revoke", form.data(), answer, length);
+  else if (access && write_form("", {{"token", access->renewal}}, form)) {
+    const int http = ask({.what = "sign-out", .url = "https://oauth2.googleapis.com/revoke", .form = form.data()}, answer, length);
     result = http == 400 ? DriveAnswer::Ok : drive_answer(http); // 400 = it had already been cancelled
   }
   vault::forget_drive();
@@ -277,9 +303,7 @@ DriveAnswer look(const char *folder, Buffer<char> &json) {
   if (!write_drive_look(folder, address))
     return DriveAnswer::Missing;
   std::lock_guard working(busy);
-  if (!answer.resize(kLong))
-    return DriveAnswer::Unreachable;
-  const DriveAnswer result = read_drive("folder", address.data(), answer, length);
+  const DriveAnswer result = read_drive({.what = "folder", .url = address.data(), .most = kLong}, answer, length);
   return result != DriveAnswer::Ok || write_drive_folder(answer.data(), length, json) ? result : DriveAnswer::Unreachable;
 }
 
@@ -293,6 +317,14 @@ bool choose(const char *folder, const char *name) {
   vault::save_drive(*access);
   tell(*access);
   return true;
+}
+
+// ---- The photos ----
+
+DriveAnswer get(const char *url, bool with_permission, size_t most, Buffer<uint8_t> &data, size_t &length) {
+  std::lock_guard working(busy);
+  const Request request = {.what = with_permission ? "photos" : "small copy", .url = url, .with_permission = with_permission, .most = most};
+  return with_permission ? read_drive(request, data, length) : drive_answer(ask(request, data, length));
 }
 
 } // namespace drive

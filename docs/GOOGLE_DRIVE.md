@@ -2,7 +2,7 @@
 
 How the frame reaches the photos in someone's Google Drive. What people see is in [WEB_UX.md](WEB_UX.md#google-drive), what the page asks the frame in [API.md](API.md#google-drive), what people are promised in the [privacy policy](https://sephiroth74.github.io/esp32-photo-frame/privacy/).
 
-**Where we are:** signing in, choosing the folder and signing out work on the frame. Showing the photos does not yet.
+**Where we are:** signing in, choosing the folder, showing its photos and signing out work on the frame.
 
 ## Signing in
 
@@ -36,9 +36,37 @@ If the board restarts halfway, the state is lost and people have to start again.
 
 In its internal memory (`firmware/src/storage/vault.cpp`), never in the settings file: the authorization, the address of the account, the folder. The authorization gives a key that lasts one hour and stays in RAM. It is never sent to the page, and never written on the serial port.
 
-- **Sign out** asks Google to cancel the authorization, then erases it. If Google does not answer it is erased anyway, and the page tells people to remove the app from their Google Account.
-- **The full reset** erases it without telling Google.
+- **Sign out** asks Google to cancel the authorization, then erases it together with the photos downloaded from Drive and their list. The one on the display stays until another takes its place. If Google does not answer it is erased anyway, and the page tells people to remove the app from their Google Account.
+- **The full reset** erases it without telling Google. It does not touch the SD card: the photos downloaded there are erased when the card is used again by a frame without a sign-in.
 - **If Google refuses it**, the frame erases it and keeps account and folder: signing in again with the same account finds the folder as it was.
+
+- **Another account**, or a folder that is no longer chosen: the photos downloaded from it are erased.
+
+## The photos
+
+`core/src/app/drive_photos.cpp` decides what to ask and what to keep, with tests against a pretend Google (`test_drive_photos.cpp`). `firmware/src/app/supply.cpp` runs it on the board.
+
+- **The list** has all the photos in the chosen folder and in those inside it, up to eight levels deep: 5000 photos and 300 folders at most. Names, dates and sizes, not the photos. It is a file, so the frame knows which photo comes next without asking Google. Photos deleted or changed in Drive are deleted from the frame when the list is read again.
+- **The photos are downloaded before their turn**, up to 10 at a time. They go into a hidden folder that `Library` reads like any other. Order, pairs, converted copies and settings therefore work as with the photos on the card, and without internet the photos keep changing among those.
+- **Google makes them smaller:** the frame asks for a JPEG whose shortest side is as long as the longest side of the panel, already upright. It takes from 100 to 300 KB even for a photo of 20 MB, and it also works for formats that the board cannot open. The date known to Google is written into the file, because these copies may lose it.
+- **The originals** are downloaded only if they are `.pfr1` files, which must not change, or if Google has no smaller copy. In that case they must be JPEG or PNG, within the limits of the board and 4 MB.
+
+The address of the smaller copy is the `thumbnailLink` of the file, with another size at the end. Google documents the address but not the sizes. It opens without authorization, so the frame does not send it there. If one day it stops working, the originals remain.
+
+| | With an SD card | Without |
+|---|---|---|
+| Where they are | `.photoframe/drive` on the card | In the internal memory |
+| How many | All those already shown too, as long as 100 MB are left free | As many as fit, the next ones first |
+| Converted in advance | Yes, like the other photos of the card | No: when their turn comes |
+
+**When the frame connects:**
+
+| | On the USB cable | On battery |
+|---|---|---|
+| List | Every hour | Once a day, during a photo change |
+| Photos | When one of the next 10 is missing | When fewer than 3 are left, during a photo change |
+
+If a photo is needed at once, for example right after choosing the folder, the frame connects in any case and downloads two. The others arrive while the display refreshes.
 
 ## The key of the app
 

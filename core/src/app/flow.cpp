@@ -389,14 +389,18 @@ void Flow::source_unreachable(Problem problem, uint32_t now_s) {
   keep_photo(problem, now_s);
 }
 
-// The photo stays on the display; after a few attempts an icon appears in the corner.
-void Flow::keep_photo(Problem problem, uint32_t now_s) {
-  const uint8_t before = badges();
+void Flow::source_late(Problem problem) {
   state_.failing = problem;
   if (problem == Problem::DriveLogin && state_.failures < kFailuresBeforeBadge)
     state_.failures = kFailuresBeforeBadge; // it does not solve itself: no point in waiting
   else if (state_.failures < 255)
     state_.failures++;
+}
+
+// The photo stays on the display; after a few attempts an icon appears in the corner.
+void Flow::keep_photo(Problem problem, uint32_t now_s) {
+  const uint8_t before = badges();
+  source_late(problem);
   photo_since_ = now_s;
   photo_wait_ = seconds_to_next_photo(config_, minute_of_day_);
   badges() != before ? show_photo(false) : proceed(now_s);

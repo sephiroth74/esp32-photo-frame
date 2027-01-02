@@ -652,9 +652,8 @@ async function look_in(folder) {
 // Among the sources of the photos: until there is a folder, choosing it leads to where people turn it on.
 function driveSource() {
   const { state, folder } = S.drive, to = state !== "on" ? "#drive" : "#drive/folders";
-  const what = !folder ? t("frame.source.drive_off") : S.features.drive ? folder : t("frame.source.drive_soon", { name: folder });
   const link = t(state === "off" ? "frame.source.drive_on" : state === "expired" ? "drive.sign_in" : folder ? "drive.change" : "drive.choose");
-  return ["drive", [what, h("a", { href: to }, link)], !!folder && !S.features.drive, !folder && to];
+  return ["drive", [folder || t("frame.source.drive_off"), h("a", { href: to }, link)], false, !folder && to];
 }
 function folders(view) {
   const { path } = google;
@@ -705,9 +704,9 @@ const strengthSlider = (value, onchange) => slider("strength", t("adjust.strengt
 const pages = {
   photos(_, view) {
     view.wall = "big";
-    const source = S.settings.photos.source;
+    const source = S.settings.photos.source, far = source === "drive"; // the frame can only read there
     const input = h("input", { type: "file", multiple: true, accept: "image/*,.pfr1", hidden: true, onchange: e => addFiles([...e.target.files]) });
-    const problem = S.problems.find(p => ({ card_missing: "card", internal: "internal", drive_login: "drive", network: "drive" })[p.id] === source);
+    const problem = S.problems.find(p => ({ card_missing: "card", internal: "internal", drive_login: "drive", drive_unreachable: "drive", network: "drive" })[p.id] === source);
     const missing = problem?.id === "card_missing";
     const notices = [
       batteryLow() && h("div", { class: "notice" }, h("h2", {}, t("battery.low", { n: S.battery.percent }))),
@@ -718,7 +717,7 @@ const pages = {
     const behind = S.display === "connect"; // the display shows how to connect, and the photo only changes here
     const wallText = behind ? t("wall.connect") : changing() ? t("wall.refreshing") : !S.settings.change.by_itself ? t("wall.press") : S.next_change && t("wall.at", { time: clock(S.next_change) });
     view.waiting = redrawing && behind;
-    if (!S.list && !missing) fetchList();
+    if ((!S.list || S.stale) && !missing) fetchList();
     const arriving = waiting.slice(0, 30).map(item => h("div", { class: "tile waiting" }, item.photo && square(item.photo), item.progress !== null && h("div", { class: "progress" }, h("i", { style: `width:${item.progress * 100}%` }))));
     const interrupted = cut.length > 0 && h("div", { class: "notice" }, h("h2", {}, tn("photos.cut", cut.length)), h("div", { class: "buttons" }, button(t("retry"), sendQueue, "main"), button(t("cancel"), () => { queue = []; show(); })));
     const sending = waiting.length > 0 && !cut.length && h("p", {}, h("b", {}, t("photos.sending", { n: queue.length - waiting.length + 1, total: queue.length })));
@@ -746,24 +745,33 @@ const pages = {
     todo = side ? here.filter(photo => photo.wide === undefined) : [];
     measure();
 
+    const inDrive = far && S.drive.id && h("a", { href: "https://drive.google.com/drive/folders/" + S.drive.id, target: "_blank", rel: "noreferrer" }, t("photos.drive.open"));
+    if (far && S.list && !S.list.length) {
+      if (!S.drive.folder || S.drive.state !== "on") return [!S.drive.folder ? [h("h1", {}, t("photos.empty.title")), h("p", {}, t("photos.drive.connect"))] : notices,
+        h("div", { class: "buttons" }, h("a", { class: "button main wide", href: S.drive.state === "on" ? "#drive/folders" : "#drive" }, t(S.drive.state === "on" ? "drive.choose" : "drive.sign_in")))];
+      if (S.drive.photos === 0) return [notices, h("h1", {}, t("photos.drive.none")), h("p", {}, t("photos.drive.none.what", { name: S.drive.folder })),
+        h("div", { class: "buttons" }, button(t("retry"), () => changePhoto(), "main", { disabled: changing() })), h("p", {}, inDrive)];
+      return [notices, !problem && loading(t("photos.drive.first"))];
+    }
     if (S.list && !S.list.length && !waiting.length && !missing) return [notices, h("h1", {}, t("photos.empty.title")), h("p", {}, t("photos.empty.what")), S.card.present && h("p", {}, t("photos.empty.card")), h("div", { class: "buttons" }, button(t("photos.add"), () => input.click(), "main wide")), input];
 
     view.bar = () => selecting
-      ? bar(h("div", { class: "choices" }, h("span", {}, selecting.size ? tn("photos.selected", selecting.size) : t("photos.select.hint")), link(t("cancel"), () => { selecting = null; show(); }),
-        selecting.size > 0 && h("div", { class: "buttons" }, selecting.size === 2 && button(t("pair.join"), () => putTogether(...selecting)), button(t("delete"), async () => {
+      ? bar(h("div", { class: "choices" }, h("span", {}, selecting.size ? tn("photos.selected", selecting.size) : t(far ? "photos.select.hint_two" : "photos.select.hint")), link(t("cancel"), () => { selecting = null; show(); }),
+        selecting.size > 0 && h("div", { class: "buttons" }, selecting.size === 2 && button(t("pair.join"), () => putTogether(...selecting)), !far && button(t("delete"), async () => {
           const photos = [...selecting];
-          if (!await ask(tn("photos.delete", photos.length) + "?", t("photos.delete." + source), t("delete"))) return;
+          if (!await ask(tn("photos.delete", photos.length) + "?", t("photos.delete.card"), t("delete"))) return;
           selecting = null;
           await erase(photos);
         }, "danger"))))
-      : bar(!missing && !waiting.length && button([icon("add"), t("photos.add")], () => input.click(), "fab"), "add");
+      : !far && bar(!missing && !waiting.length && button([icon("add"), t("photos.add")], () => input.click(), "fab"), "add");
 
     return [
       notices,
       !missing && h("div", { class: "on_wall" }, wallText && (changing() ? loading(t("wall.refreshing")) : h("p", {}, wallText)), h("div", { class: "buttons" },
         behind && button(t("done"), finish, "", { disabled: waiting.length > cut.length }), (S.list?.length > 1 || S.shown) && button(t("wall.change"), () => changePhoto(), "", { disabled: changing(), "data-key": "change" }))),
       interrupted, sending,
-      !missing && h("div", { class: "heading" }, S.list ? h("h2", {}, tn("photos." + source, good.length)) : loading(t("photos.looking")), good.length > 0 && !waiting.length && !selecting && link(t("photos.select"), () => { selecting = new Set(); show(); })),
+      !missing && h("div", { class: "heading" }, S.list ? h("h2", {}, tn("photos." + source, far ? Math.max(S.drive.photos || 0, good.length) : good.length)) : loading(t("photos.looking")), good.length > 0 && !waiting.length && !selecting && link(t("photos.select"), () => { selecting = new Set(); show(); })),
+      far && S.list && !selecting && h("p", { class: "small", style: "margin-top:2px" }, S.drive.photos > good.length && [tn("photos.drive.ready", good.length), " "], inDrive),
       bad > 0 && !selecting && h("div", { class: "notice mild", style: "margin-top:14px" }, h("h2", {}, tn("photos.skipped", bad)), h("a", { href: "#skipped" }, t("photos.skipped.see"))),
       !missing && good.length > 1 && h("div", { class: "filters" },
         Object.keys(count).length > 1 && h("select", field("folder", { class: "chip", "aria-label": t("drive.folder"), "aria-pressed": folder !== null && "true", onchange: e => { folder = e.target.value ? e.target.value.slice(1) : null; most = 60; show(); } }),
@@ -795,8 +803,8 @@ const pages = {
       photo.problem && h("p", { class: "error" }, t("skipped.damaged")),
       !direct() && h("div", { class: "buttons" },
         !photo.problem && button(t("photo.show"), async () => { go("photos"); await changePhoto(photo); if (S.display === "connect") say(t("photo.shown.done")); }, "main", { disabled: changing() }),
-        button(t("delete"), async () => {
-          if (!await ask(tn("photos.delete", 1) + "?", t("photos.delete." + S.settings.photos.source), t("delete"))) return;
+        S.settings.photos.source !== "drive" && button(t("delete"), async () => {
+          if (!await ask(tn("photos.delete", 1) + "?", t("photos.delete.card"), t("delete"))) return;
           photo.gone = true; go("photos"); await erase([photo]);
         })),
       photo.prepared ? h("p", { class: "small gap" }, t("photo.prepared")) : !photo.known ? !photo.problem && loading(t("photo.loading"), "gap") : [
@@ -835,7 +843,7 @@ const pages = {
     view.back = () => go("photos");
     return [h("h1", {}, t("skipped.title")), h("ul", { class: "list" }, (S.list || []).filter(photo => photo.problem).map(photo => h("li", {}, h("div", { class: "row" },
       h("span", {}, h("b", {}, photo.path), h("small", {}, t("skipped." + photo.problem, { size: photo.bytes ? bytes(photo.bytes) : "" }))),
-      button(t("delete"), async () => { if (await ask(tn("photos.delete", 1) + "?", t("photos.delete.card"), t("delete"))) { await erase([photo]); if (!S.list.some(one => one.problem)) go("photos"); } })))))];
+      S.settings.photos.source !== "drive" && button(t("delete"), async () => { if (await ask(tn("photos.delete", 1) + "?", t("photos.delete.card"), t("delete"))) { await erase([photo]); if (!S.list.some(one => one.problem)) go("photos"); } })))))];
   },
 
   // --- Settings of the frame ---
@@ -955,11 +963,11 @@ const pages = {
       h("ol", { class: "steps" }, ["account", "warning", "allow"].map(step => h("li", {}, t("drive.step." + step, { site: SITE.split("/")[0] })))), start,
       h("p", { class: "small gap" }, h("a", { href: `https://${SITE}/${locale === "en" ? "" : locale + "/"}privacy/`, target: "_blank", rel: "noreferrer" }, t("drive.privacy")))];
 
-    const used = S.settings.photos.source === "drive", ready = S.features.drive && drive.folder;
-    const facts = [["account", drive.account], ["folder", drive.folder || t("drive.folder.none")], drive.photos != null && ["photos", String(drive.photos)], drive.checked && ["checked", moment(drive.checked)]].filter(Boolean);
+    const used = S.settings.photos.source === "drive", ready = drive.folder;
+    const facts = [["account", drive.account], ["folder", drive.folder || t("drive.folder.none")], drive.photos != null && ["photos", drive.ready < drive.photos ? t("drive.photos.ready", { total: drive.photos, n: drive.ready }) : String(drive.photos)], drive.checked && ["checked", moment(drive.checked)]].filter(Boolean);
     return [title, failed, h("dl", {}, facts.map(([name, value]) => h("div", {}, h("dt", {}, t("drive." + name)), h("dd", {}, value)))),
       ready && used && h("p", { class: "gap" }, t("drive.in_use")),
-      h("div", { class: "buttons" }, ready && !used && button(t("drive.use"), () => save({ photos: { source: "drive" } }), "main"),
+      h("div", { class: "buttons" }, ready && !used && button(t("drive.use"), () => { save({ photos: { source: "drive" } }); go("photos"); }, "main"),
         h("a", { class: "button" + (drive.folder ? "" : " main"), href: "#drive/folders" }, t(drive.folder ? "drive.change" : "drive.choose")), out)];
   },
 

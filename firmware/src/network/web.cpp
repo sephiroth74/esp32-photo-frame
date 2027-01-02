@@ -241,6 +241,7 @@ static QueueHandle_t jobs = nullptr;
 static std::atomic<int> hurried{0}; // those in the queue that someone is waiting for: all but the examples for the preview
 
 static const char *kBusy = "503 Service Unavailable";
+static const char *kNotHere = "409 Conflict"; // the frame can only read what is on Google Drive
 
 static bool use_photos(httpd_req_t *request, Source source, uint32_t longest_ms = kMostWait) {
   const card::State state = store::start(source, longest_ms);
@@ -281,9 +282,7 @@ static void encode(const char *from, char *to) { // three times as long
 }
 
 // settings must stay where it is as long as the library is used.
-static Library library_for(const Settings &settings) {
-  return Library(library_config(settings, *find_panel(PF_PANEL), store::folder(settings.source), kConvertsPhotos ? render_photo : nullptr, kPhotoLimits));
-}
+static Library library_for(const Settings &settings) { return store::library(settings, kConvertsPhotos ? render_photo : nullptr); }
 static Settings current_settings() {
   std::lock_guard lock(guard);
   return choices;
@@ -508,6 +507,8 @@ static esp_err_t add_photo(httpd_req_t *request) {
     return ESP_FAIL;
   const uint32_t arrived = millis();
   const Settings settings = current_settings();
+  if (settings.source == Source::Drive)
+    return send(request, kNotHere, "{}");
   if (!use_photos(request, settings.source, kMostSaving))
     return ESP_OK;
   Library library = library_for(settings);
@@ -529,6 +530,8 @@ static esp_err_t erase_photos(httpd_req_t *request) {
   if (!receive(request, 4 * kMostBody, body))
     return ESP_FAIL;
   const Settings settings = current_settings();
+  if (settings.source == Source::Drive)
+    return send(request, kNotHere, "{}");
   if (!use_photos(request, settings.source))
     return ESP_OK;
   struct Work {
@@ -708,7 +711,10 @@ static esp_err_t finish_drive(httpd_req_t *request) {
   if (!read_text(json, body.size() - 1, "state", state, sizeof(state)) || !read_text(json, body.size() - 1, "code", code, sizeof(code)))
     return refuse(request);
   store::stop();
-  return tell(request, drive::finish(state, code));
+  const DriveAnswer answer = drive::finish(state, code);
+  if (answer == DriveAnswer::Ok)
+    post(Request::Drive);
+  return tell(request, answer);
 }
 
 static esp_err_t send_drive_folder(httpd_req_t *request) {
@@ -729,12 +735,17 @@ static esp_err_t choose_drive_folder(httpd_req_t *request) {
   char folder[kMostDriveId], name[kMostDriveName];
   if (!read_text(json, body.size() - 1, "id", folder, sizeof(folder)) || !read_text(json, body.size() - 1, "name", name, sizeof(name)))
     return refuse(request);
-  return drive::choose(folder, name) ? ok(request) : refuse(request);
+  if (!drive::choose(folder, name))
+    return refuse(request);
+  post(Request::Drive);
+  return ok(request);
 }
 
 static esp_err_t leave_drive(httpd_req_t *request) {
   store::stop();
-  return tell(request, drive::sign_out());
+  const DriveAnswer answer = drive::sign_out();
+  post(Request::Drive);
+  return tell(request, answer);
 }
 
 static void finish(const Job &job, esp_err_t result) {

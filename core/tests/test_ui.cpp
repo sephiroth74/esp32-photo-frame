@@ -68,6 +68,8 @@ int main() {
             c.card = card;
             check(c, Screen::Connect, *panel, rotation);
             check(c, Screen::NoPhotos, *panel, rotation);
+            c.drive = true;
+            check(c, Screen::NoPhotos, *panel, rotation);
             c.until_hour = -1;
             check(c, Screen::Connect, *panel, rotation);
             for (const char *home : {"", "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW", "Casa 🏠"}) {

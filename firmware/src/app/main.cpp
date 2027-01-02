@@ -11,10 +11,12 @@
 #include "storage/internal.h"
 #include "storage/store.h"
 #include "storage/vault.h"
+#include "network/drive.h"
 #include "network/radio.h"
 #include "network/web.h"
 #include "photoframe/screens.h"
 #include "photoframe/state.h"
+#include "app/supply.h"
 #include "app/test.h"
 #include <Arduino.h>
 #include <esp_heap_caps.h>
@@ -24,7 +26,7 @@
 
 using namespace pf;
 
-SET_LOOP_TASK_STACK_SIZE(16 * 1024);
+SET_LOOP_TASK_STACK_SIZE(20 * 1024);
 
 constexpr size_t kInternalLimit = 64 * 1024;   // larger blocks go to PSRAM
 constexpr size_t kInternalReserve = 70 * 1024; // for the WiFi, which cannot use PSRAM
@@ -55,10 +57,20 @@ static bool picture_known = false; // tell_phone() has already looked at the pic
 static char code[Access::kCodeSize] = ""; // on the display, when it explains how to connect, and the address where it is valid
 static uint32_t code_address = 0;
 
+static void stay_in_touch();
+
 static bool joining = false;      // the home WiFi was asked for, and has not answered yet
 static bool at_home = false;      // connected to it
-static bool only_clock = false;   // but just to correct the clock
+static bool only_clock = false;   // but just to correct the clock, or to download photos
 static uint32_t close_own_at = 0; // the phone needs a moment to read the last answer
+
+static DriveList::Summary drive_list; // of the photos on Google Drive, the last time that it was seen
+static int drive_ready = -1;          // how many were already downloaded
+static bool drive_known = false;      // tell_phone() has already looked for it
+static char drive_folder[kMostDriveId] = ""; // where the photos came from until now
+static uint32_t supply_at = 0;        // when to see whether photos are missing, as long as the frame is awake
+static bool supplying = false;        // photos are being downloaded
+static bool supply_urgent = false;    // and someone is waiting for them
 
 RTC_DATA_ATTR static bool card_full = false; // or write-protected: the last copy could not be saved
 
@@ -104,7 +116,7 @@ struct Opened {
 // In the internal memory only the photos on the display remain.
 static void forget_others() {
   if (store::start(settings.source) == card::State::Ready)
-    Library(library_config(settings, panel, store::folder(settings.source), nullptr)).erase_others(shown);
+    store::library(settings, nullptr).erase_others(shown);
   store::stop();
   usage_known = false;
 }
@@ -172,6 +184,24 @@ static void receive_gestures() {
 
 // ---- Settings ----
 
+// The photo on the display is not among those that come now: it stays there until the next change, or until people ask for a new
+// one.
+static void start_over() {
+  position = {};
+  position.round = esp_random();
+  shown = {};
+  labels = {};
+  choice[0] = 0;
+  skip = false;
+  trouble = Problem::None;
+  internal::forget_look();
+  picture_known = false;
+  supply_at = now();
+  drive_ready = -1;
+  flow.source_ok();
+  flow.photos_added(now());
+}
+
 static void use_settings(const Settings &chosen) {
   const bool other_times = !(timing_of(chosen) == timing_of(settings)), other_source = chosen.source != settings.source;
   if (strcmp(chosen.folder, settings.folder))
@@ -184,18 +214,28 @@ static void use_settings(const Settings &chosen) {
     flow.configure(timing_of(settings), now());
   if (!other_source)
     return;
-  // The photo on the display is not among these: it stays there until the next change, or until people ask for a new one.
-  position = {};
-  position.round = esp_random();
-  shown = {};
-  labels = {};
-  choice[0] = 0;
-  skip = false;
-  trouble = Problem::None;
-  internal::forget_look();
-  picture_known = false;
-  flow.source_ok();
-  flow.photos_added(now());
+  if (settings.source == Source::Internal)
+    store::erase_drive(false); // the room is for the photos of the phone
+  usage_known = false;
+  start_over();
+}
+
+// People signed in or out, or chose another folder.
+static void use_drive() {
+  const DriveLink link = drive::link();
+  const bool other = strcmp(link.folder, drive_folder);
+  strlcpy(drive_folder, link.folder, sizeof(drive_folder));
+  drive_known = usage_known = false;
+  supply_at = now();
+  if (link.state == DriveLink::State::Off && settings.source == Source::Drive) {
+    Settings other_source = settings;
+    other_source.source = default_settings(panel, kFeatures).source;
+    use_settings(other_source);
+  } else if (settings.source == Source::Drive && other) {
+    start_over();
+  }
+  if (link.state == DriveLink::State::Off || (other && !*link.folder)) // or it is the Drive of someone else
+    store::erase_drive(true);
 }
 
 // ---- Network ----
@@ -210,6 +250,7 @@ static void arrive_home() {
   radio::address(ip);
   Serial.printf("WiFi: at home, %s, %d dBm\n", ip, radio::dbm());
   board_clock::ask_internet();
+  supply_at = now();
 }
 
 static void join_home() {
@@ -234,6 +275,7 @@ static void create_network() {
 static void stop_network() {
   delay(300); // the last answer to the phone must leave
   web::stop();
+  drive::rest(true);
   radio::stop();
   joining = at_home = only_clock = false;
   close_own_at = 0;
@@ -242,6 +284,7 @@ static void stop_network() {
 static bool shows_code() { return flow.state().shown == Screen::Connect || flow.state().shown == Screen::NoPhotos; }
 
 static void watch_network() {
+  radio::stay_awake(usb || supplying); // on battery a download ends much sooner
   if (close_own_at && now() >= close_own_at) {
     close_own_at = 0;
     radio::close_created();
@@ -271,13 +314,33 @@ static void watch_network() {
   }
 }
 
-// On battery the WiFi is off, and during sleep the clock drifts. Once a day it is corrected while the display refreshes.
-static void start_clock_correction() {
+// Only for a moment: nobody is told, and the WiFi goes off with finish_clock_correction().
+static bool join_briefly() {
   JoinRequest home;
-  if (!board_clock::stale() || at_home || joining || radio::created() || level != BatteryLevel::Ok || !vault::load_home(home))
-    return;
+  if (at_home || joining || only_clock || radio::created() || !vault::load_home(home))
+    return false;
+  test::home(home);
   only_clock = true;
   radio::join(home, true);
+  return true;
+}
+
+// On battery the WiFi is off, and during sleep the clock drifts. Once a day it is corrected while the display refreshes.
+static void start_clock_correction() {
+  if (board_clock::stale() && level == BatteryLevel::Ok)
+    join_briefly();
+}
+
+// Joins the home WiFi if it is off, and waits. false if it does not answer.
+static bool reach_home() {
+  constexpr uint32_t kMostWait = 15000;
+  const uint32_t from = millis();
+  join_briefly();
+  while (!at_home && (radio::state() == Joining::Trying || radio::state() == Joining::Joined) && millis() - from < kMostWait) {
+    stay_in_touch();
+    delay(10);
+  }
+  return at_home;
 }
 
 static void finish_clock_correction() {
@@ -339,6 +402,7 @@ static void answer_phone() {
       card_photos = -1;
       picture_known = usage_known = false;
       break;
+    case web::Request::Drive: use_drive(); break;
     case web::Request::Done: flow.close_requested(now()); break;
     default: break;
     }
@@ -352,6 +416,20 @@ static PhotoPosition on_display() {
   strlcpy(at.path, shown.first, sizeof(at.path));
   at.partner = *shown.second ? Library::fingerprint(shown.second) : 0;
   return at;
+}
+
+// The list of its photos, as it was left.
+static void look_at_drive() {
+  const DriveLink link = drive::link();
+  strlcpy(drive_folder, link.folder, sizeof(drive_folder));
+  drive_list = {};
+  drive_ready = -1;
+  static const DrivePhotos::Turn nobody; // too large for the stack
+  DrivePhotos::Stock stock;
+  if (link.state == DriveLink::State::Off)
+    store::erase_drive(true); // the card may have been somewhere else when people signed out
+  else if (*link.folder && supply::look(settings, nobody, 0, stock, true))
+    drive_list = stock.list, drive_ready = stock.ready;
 }
 
 static int home_bars() { // as in the status bar
@@ -397,6 +475,13 @@ static void tell_phone() {
   status.memory_used = used;
   status.memory_total = total;
   status.problem = trouble;
+  if (!std::exchange(drive_known, true))
+    look_at_drive();
+  if (*drive_list.folder && !strcmp(drive_list.folder, drive_folder)) {
+    status.drive_photos = int(drive_list.photos);
+    status.drive_checked = drive_list.checked;
+    status.drive_ready = drive_ready;
+  }
   web::publish(status, settings, on_display());
 }
 
@@ -456,12 +541,9 @@ static StatusBar status_bar() {
 static void wait_for_home() {
   constexpr uint32_t kMostWait = 15000;
   static bool waited = false;
-  JoinRequest home;
-  if (std::exchange(waited, true) || !settings.bar || !usb || at_home || joining || radio::created() || !flow.state().home_wifi || !vault::load_home(home))
+  if (std::exchange(waited, true) || !settings.bar || !usb || !flow.state().home_wifi || !join_briefly()) // JoinHome will find it already there
     return;
   const uint32_t from = millis();
-  only_clock = true; // JoinHome will find it already there
-  radio::join(home, true);
   const auto hopeful = [] { return radio::state() == Joining::Trying || radio::state() == Joining::Joined; };
   while (hopeful() && !(at_home && board_clock::known()) && millis() - from < kMostWait) {
     stay_in_touch();
@@ -525,6 +607,7 @@ static void show_screen(Screen screen) {
   content.status = status_bar();
   content.problem = flow.state().problem;
   content.card = screen == Screen::NoPhotos ? settings.source == Source::Card : HAS_CARD; // photos could be copied there
+  content.drive = settings.source == Source::Drive;
   content.converts = kConvertsPhotos;
   if (frame.create(panel) != Status::Ok || !draw_screen(screen, content, panel, render_options(settings, panel).rotation, frame))
     Serial.println("the screen does NOT fit");
@@ -549,18 +632,19 @@ static bool open_photo(Which which, Opened &photo, Problem &problem) {
   constexpr int kMostFaults = 3;
   const Source source = settings.source;
   const bool from_card = source == Source::Card;
-  Library library(library_config(settings, panel, store::folder(source), kConvertsPhotos ? test::convert(convert) : nullptr, kPhotoLimits));
   attempt.position = reached;
   for (int faults = 0; faults < kMostFaults; faults++) {
     feedLoopWDT();
     const uint32_t from = millis();
     const card::State state = store::start(source);
-    if (from_card)
+    const bool on_card = store::on_card(source); // Google Drive too, if there is one
+    if (on_card)
       card_in = state != card::State::Missing;
     if (state != card::State::Ready) {
       problem = !from_card ? Problem::Internal : state == card::State::Missing ? Problem::CardMissing : Problem::CardUnreadable;
       return false;
     }
+    Library library = store::library(settings, kConvertsPhotos ? test::convert(convert) : nullptr);
     attempt.mark = kAttempt;
     Library::Result result = Library::Result::Shown;
     if (next || (library.load(attempt.position, frame) != Status::Ok && which != Which::Only))
@@ -570,7 +654,7 @@ static bool open_photo(Which which, Opened &photo, Problem &problem) {
     attempt.mark = 0;
     store::stop();
     const Library::Outcome &outcome = library.outcome();
-    if (outcome.converted && from_card)
+    if (outcome.converted && on_card)
       card_full = !outcome.saved;
     Serial.printf("photo \"%s\"%s: result %d, %s%s%s, %u ms\n", attempt.position.path, outcome.pair ? " in a pair" : "",
                   int(result), to_string(outcome.status),
@@ -587,15 +671,128 @@ static bool open_photo(Which which, Opened &photo, Problem &problem) {
     // it: that part of the card may be faulty.
     next = which != Which::Only && (faults > 0 || (next && attempt.position == reached));
   }
-  problem = from_card ? Problem::CardUnreadable : Problem::Internal;
+  problem = store::on_card(source) ? Problem::CardUnreadable : Problem::Internal;
   return false;
+}
+
+// ---- Photos on Google Drive ----
+
+static bool is_far(Problem problem) {
+  return problem == Problem::Network || problem == Problem::DriveLogin || problem == Problem::DriveUnreachable;
+}
+
+static bool supply_goes_on() {
+  feedLoopWDT();
+  stay_in_touch();
+  if (settings.source != Source::Drive || supply_at <= now()) // in the meantime people chose something else
+    return false;
+  return supply_urgent || (!flow.pending() && (display::refreshing() || !pulsing));
+}
+
+static uint32_t age_of_list() { // seconds
+  const int64_t age = int64_t(time(nullptr)) - drive_list.checked;
+  return !board_clock::known() || !drive_list.checked || age < 0 || age > UINT32_MAX ? UINT32_MAX : uint32_t(age);
+}
+
+// Downloads the next photos that are missing. None = everything went well.
+static Problem download(int ahead, bool list_too, bool urgent, int &downloaded) {
+  downloaded = 0;
+  const DriveLink link = drive::link();
+  if (link.state == DriveLink::State::Expired)
+    return Problem::DriveLogin;
+  if (link.state != DriveLink::State::On || !*link.folder)
+    return Problem::None; // as when there are no photos: the page explains what to do
+  if (supplying) // by who is waiting for this function, in stay_in_touch()
+    return Problem::DriveUnreachable;
+  supplying = true, supply_urgent = urgent;
+  Problem problem = Problem::None;
+  const bool connected = reach_home();
+  constexpr uint32_t kAgain = 300;
+  supply_at = now() + kAgain;
+  if (!connected) {
+    problem = Problem::Network;
+  } else {
+    static DrivePhotos::Turn turn; // too large for the stack
+    turn = {position, shown};
+    const DrivePhotos::Outcome outcome = supply::fetch(settings, turn, ahead, list_too, supply_goes_on);
+    downloaded = outcome.downloaded;
+    if (outcome.answer != DriveAnswer::Ok)
+      problem = !at_home ? Problem::Network
+                : outcome.answer == DriveAnswer::SignIn || outcome.answer == DriveAnswer::NoPermission ? Problem::DriveLogin
+                                                                                                       : Problem::DriveUnreachable;
+    usage_known = false;
+    look_at_drive();
+  }
+  supplying = false;
+  return problem;
+}
+
+// The photos may not have arrived yet: there is a new folder, or the frame was told a moment ago to use it. Then somebody is
+// waiting.
+static bool open_downloaded(Which which, Opened &photo, Problem &problem) {
+  constexpr uint32_t kMinute = 60;
+  DrivePhotos::Stock stock;
+  static DrivePhotos::Turn turn; // too large for the stack
+  turn = {photo.position, {}};
+  const bool there = supply::look(settings, turn, 0, stock);
+  if (there)
+    drive_list = stock.list;
+  if (!there || stock.listed) { // otherwise those of another folder may still be there
+    if (open_photo(which, photo, problem))
+      return true;
+    if (problem != Problem::None && problem != Problem::PhotosUnreadable)
+      return false;
+  }
+  int downloaded;
+  problem = download(2, !stock.listed || age_of_list() > kMinute, true, downloaded);
+  if (problem != Problem::None)
+    return false;
+  photo.position = turn.position;
+  if (open_photo(which, photo, problem))
+    return true;
+  if (problem == Problem::None && drive_list.photos)
+    problem = Problem::PhotosUnreadable; // Google could not give any of them
+  return false;
+}
+
+// The photos for the next changes, so that they go on without internet. During a refresh, and from time to time as long as the
+// frame is awake. On battery the WiFi is turned on only when few are left, or once a day to see whether there are new ones.
+static void stock_up() {
+  constexpr int kAhead = 10, kFew = 3;
+  constexpr uint32_t kHour = 3600;
+  if (settings.source != Source::Drive || supplying)
+    return;
+  supply_at = now() + 300;
+  if (level != BatteryLevel::Ok && !usb)
+    return;
+  static DrivePhotos::Turn turn;
+  turn = {position, shown};
+  DrivePhotos::Stock stock;
+  if (!supply::look(settings, turn, kAhead, stock))
+    return;
+  drive_list = stock.list;
+  const bool old = !stock.listed || age_of_list() > (usb ? kHour : 24 * kHour);
+  if (!old && stock.missing <= (at_home ? 0 : kAhead - kFew))
+    return;
+  Serial.printf("Drive: %d of the next photos are missing%s\n", stock.missing, old ? ", and the list is old" : "");
+  int downloaded;
+  const Problem problem = download(kAhead, old, false, downloaded);
+  if (settings.source != Source::Drive)
+    return;
+  if (problem != Problem::None)
+    return trouble = problem, flow.source_late(problem);
+  if (is_far(trouble))
+    trouble = Problem::None;
+  flow.source_ok();
+  if (downloaded && (flow.state().shown == Screen::NoPhotos || flow.state().shown == Screen::Problem))
+    flow.photos_added(now());
 }
 
 // While the display refreshes: if the next photo has to be converted, it is done now, and its copy on the card will be ready.
 // Only the copy remains: if the settings or the photos change in the meantime, it is not used. In the internal memory there are
 // no copies.
 static void prepare_next() {
-  if (!kConvertsPhotos || settings.source != Source::Card || card_full || (level != BatteryLevel::Ok && !usb))
+  if (!kConvertsPhotos || !store::on_card(settings.source) || card_full || (level != BatteryLevel::Ok && !usb))
     return;
   Serial.println("preparing the next one");
   static Opened next; // too large for the stack
@@ -621,7 +818,8 @@ static bool pick_photo(bool next, Opened &photo) {
     photo.chosen = photo.sent = false; // it was deleted, or it cannot be opened
   }
   photo.position = position;
-  const bool found = open_photo(next || skip || *shown.first == 0 || strcmp(shown.first, position.path) ? Which::Next : Which::Same, photo, trouble);
+  const auto open = settings.source == Source::Drive ? open_downloaded : open_photo;
+  const bool found = open(next || skip || *shown.first == 0 || strcmp(shown.first, position.path) ? Which::Next : Which::Same, photo, trouble);
   if (!found && trouble == Problem::PhotosUnreadable)
     position = photo.position; // the next time it goes on from there
   return found;
@@ -634,8 +832,10 @@ static void change_behind(bool next) {
   choosing = true;
   tell_phone();
   if (pick_photo(next, opened)) {
-    flow.source_ok();
+    if (settings.source != Source::Drive)
+      flow.source_ok();
     keep(opened);
+    supply_at = now();
   }
   choosing = false;
   tell_phone();
@@ -663,10 +863,11 @@ static void show_photo(bool next) {
   if (opens) {
     if (!pick_photo(next, opened)) {
       Serial.printf("no photo: %s\n", trouble == Problem::None ? "the folder is empty" : problem_code(trouble));
-      flow.photo_failed(trouble, now());
+      is_far(trouble) ? flow.source_unreachable(trouble, now()) : flow.photo_failed(trouble, now());
       return;
     }
-    flow.source_ok();
+    if (settings.source != Source::Drive) // that is known only when something has to be downloaded
+      flow.source_ok();
   }
   // Texts and icons are drawn on a second frame: the copy must be clean, and saving it takes three seconds. They are spent
   // during the refresh.
@@ -688,6 +889,7 @@ static void show_photo(bool next) {
   start_clock_correction();
   if (opens) {
     keep(opened);
+    stock_up();
     prepare_next();
   }
   finish_refresh();
@@ -837,6 +1039,8 @@ void loop() {
       look_at_card();
     flow.tick(second);
   }
+  if (at_home && now() >= supply_at && !flow.busy() && !flow.pending())
+    stock_up();
   run_commands();
   test::run(flow, settings, now());
   delay(10);

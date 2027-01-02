@@ -25,6 +25,9 @@ const api = {
     if (this.state?.mode === "setup") delete rest.settings; // those being chosen are sent at the end
     this.state ||= { list: null, photos: [], looked: {}, shown: null };
     this.state.pages = ["photos", "frame", "wifi", ...rest.drive ? ["drive"] : [], "info"]; // it depends on who compiled the firmware
+    const kept = ({ settings, drive } = {}) => [settings?.photos.source, drive?.folder, drive?.photos, drive?.ready].join();
+    if (this.state.settings?.photos.source !== (rest.settings || this.state.settings)?.photos.source) this.state.list = null;
+    else if (rest.settings?.photos.source === "drive" && kept(this.state) !== kept(rest)) this.state.stale = true; // others were downloaded
     Object.assign(this.state, { next_change: "", picture: "" }, rest, { battery: { measured: !!battery, percent: battery?.percent, cable } });
     this.state.display = status.display === "connect" || status.display === "no_photos" ? "connect" : "photo";
     return this.state;
@@ -95,6 +98,7 @@ const api = {
 
   // S.list: where each photo is, how large and how new, and why it cannot be shown. The newest first.
   async list() {
+    this.state.stale = false;
     for (;;) {
       const { status, list = [] } = await this.call("GET", "photos", null, 40);
       if (status === 503) { await this.wait(2000); continue; } // the frame is using the card
@@ -242,6 +246,7 @@ const api = {
     this.saves++;
     const answer = await this.call("PATCH", "settings", patch);
     this.saves++;
+    if (answer.settings?.photos.source !== this.state.settings.photos.source) this.state.list = null; // S.list is of the source before
     if (answer.settings) this.state.settings = answer.settings;
     return answer.status === 200;
   },

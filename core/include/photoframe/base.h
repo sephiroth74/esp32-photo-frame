@@ -89,6 +89,25 @@ public:
     return true;
   }
 
+  // The same, but what is there stays. If there is not enough memory nothing changes.
+  bool extend(size_t count) {
+    Buffer<T> more;
+    if (count <= size_)
+      return true;
+    if (!more.resize(count))
+      return false;
+    for (size_t i = 0; i < size_; i++)
+      more.data_[i] = data_[i];
+    swap(more);
+    return true;
+  }
+  void swap(Buffer &other) {
+    T *const data = data_;
+    const size_t size = size_;
+    data_ = other.data_, size_ = other.size_;
+    other.data_ = data, other.size_ = size;
+  }
+
   T *data() { return data_; }
   const T *data() const { return data_; }
   size_t size() const { return size_; }

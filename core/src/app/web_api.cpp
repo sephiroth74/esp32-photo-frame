@@ -107,7 +107,14 @@ bool write_status(const WebStatus &s, const Settings &settings, Buffer<char> &js
     if (s.drive.state != DriveLink::State::Off) {
       drive["account"] = s.drive.account;
       if (*s.drive.folder)
-        drive["folder"] = s.drive.folder_name;
+        drive["folder"] = s.drive.folder_name, drive["id"] = s.drive.folder;
+      if (*s.drive.folder && s.drive_photos >= 0) {
+        drive["photos"] = s.drive_photos;
+        if (s.drive_ready >= 0)
+          drive["ready"] = s.drive_ready;
+        if (s.drive_checked)
+          drive["checked"] = s.drive_checked * 1000;
+      }
     }
   }
   const JsonObject memory = document["memory"].to<JsonObject>();

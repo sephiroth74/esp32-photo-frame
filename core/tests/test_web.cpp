@@ -149,7 +149,11 @@ static void test_status() {
   CHECK(has(status_of(s, settings), "\"drive\":{\"state\":\"on\",\"account\":\"a@example.com\"}"));
   s.drive.state = DriveLink::State::Expired;
   std::strcpy(s.drive.folder, "1abc"), std::strcpy(s.drive.folder_name, "Gita \"al lago\"");
-  CHECK(has(status_of(s, settings), "\"drive\":{\"state\":\"expired\",\"account\":\"a@example.com\",\"folder\":\"Gita \\\"al lago\\\"\"}"));
+  CHECK(has(status_of(s, settings), "\"drive\":{\"state\":\"expired\",\"account\":\"a@example.com\",\"folder\":\"Gita \\\"al lago\\\"\",\"id\":\"1abc\"}"));
+  s.drive_photos = 12;
+  CHECK(has(status_of(s, settings), "\"photos\":12}"));
+  s.drive_checked = 1798840000, s.drive_ready = 3;
+  CHECK(has(status_of(s, settings), "\"photos\":12,\"ready\":3,\"checked\":1798840000000}"));
 
   const FolderName folders[] = {{"2025"}, {"2025/mare"}};
   Buffer<char> list;

@@ -383,6 +383,17 @@ static void test_source_unreachable() {
   h.source_down = true;
   h.photo = Problem::DriveUnreachable;
   EXPECT(h.boot(Boot::Timer), "Next Problem Sleep");
+
+  Frame_ i(at(S::Photo)); // it goes on with the photos already downloaded
+  for (int change = 1; change <= 4; change++) {
+    EXPECT(i.boot(Boot::Timer), "Next Sleep");
+    CHECK(i.flow.badges() == (change > 3 ? kBadgeDrive : 0));
+    i.flow.source_late(Problem::DriveUnreachable);
+  }
+  i.flow.source_ok();
+  CHECK(i.flow.badges() == 0);
+  i.flow.source_late(Problem::DriveLogin);
+  CHECK(i.flow.badges() == kBadgeDrive);
 }
 
 static void test_battery_level() {

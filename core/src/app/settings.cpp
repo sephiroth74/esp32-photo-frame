@@ -82,6 +82,8 @@ Library::Config library_config(const Settings &settings, const Panel &panel, con
     config.inside = config.new_photos = ""; // only what the phone sends, without folders
     config.keep_copies = false;             // there is already one of the photo on the display
     config.longest_name = 50;               // this file system accepts 64, with the number and the extension
+  } else if (settings.source == Source::Drive) {
+    config.inside = ""; // the folder is chosen in the Drive, and everything downloaded is from there
   }
   return config;
 }

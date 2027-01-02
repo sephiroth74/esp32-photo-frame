@@ -2,7 +2,7 @@
 
 Describes what the display shows, what the buttons do and what happens when something goes wrong. The images come from the same code that will run on the board (`photoframe screens`), at actual size for the 7.3" panel.
 
-**Where we are:** screens, gestures, timing and reactions to errors are written in `core/src/app/flow.cpp` and tested in `core/tests/test_flow.cpp`. The firmware in `firmware/src/app/` runs them on the board: photos on the SD card, sleep, button, LED, battery, WiFi and first setup work. Photos can be copied to the card or sent from the phone. Those on Google Drive are still missing.
+**Where we are:** screens, gestures, timing and reactions to errors are written in `core/src/app/flow.cpp` and tested in `core/tests/test_flow.cpp`. The firmware in `firmware/src/app/` runs them on the board: photos, sleep, button, LED, battery, WiFi and first setup work. Photos can be copied to the SD card, sent from the phone or taken from Google Drive.
 
 ## Rules
 
@@ -148,8 +148,8 @@ Empty battery and NEXT for 20 seconds apply to every screen.
 | The SD card stops responding for a moment, or has a weak spot | Nothing | Restarts the card and tries the same photo once more, then the one after it. If it fails three times, `SD-02` |
 | No photo can be opened | As above | Tries at most 10 photos per wake-up, to save the battery |
 | One of these two cases, but you pressed NEXT | Problem `SD-01`, `SD-02` or `IMG-01`: whoever presses wants to know why | Tries again every hour |
-| WiFi or Drive do not respond | The photo stays. After 3 attempts the icon appears | Uses the photos already downloaded; otherwise tries again at the next change |
-| WiFi or Drive do not respond, and you pressed NEXT | Three red flashes | Could not load a new one |
+| WiFi or Drive do not respond | The photo stays. After 3 attempts the icon appears | Goes on with the [photos already downloaded](#photos-on-google-drive), and tries again at the next change |
+| WiFi or Drive do not respond, no other photo was downloaded, and you pressed NEXT | Three red flashes | Could not load a new one |
 | The Drive sign-in expired or was revoked | The photo stays, with the cloud | Does not wait for 3 attempts: it does not solve itself |
 | The download is interrupted | Nothing | Discards the incomplete file and tries again at the next change |
 | You press NEXT during the refresh, or while the next photo is being prepared | Pulsing blue. The change starts as soon as both have ended | Remembers a single press, the last one |
@@ -230,7 +230,7 @@ The bar takes a white strip at the top or at the bottom, and covers that part of
 
 **When it appears:** the source works but is empty. Usually after setup, or if you delete all the photos.
 
-**What it is for:** like Connect, with instructions to add photos. The line about the SD card only appears on boards with a card slot. Code and QR stay valid as long as the screen is on the display.
+**What it is for:** like Connect, with instructions to add photos. The line about the SD card only appears on boards with a card slot. With Google Drive as the source, it says to add photos to the folder there. Code and QR stay valid as long as the screen is on the display.
 
 | Gesture | Effect |
 |---|---|
@@ -324,7 +324,7 @@ The bar takes a white strip at the top or at the bottom, and covers that part of
 
 ## Photos the board can convert
 
-Photos sent from the web page have no limits here: the phone makes them smaller first. Files prepared by the apps (`.pfr1`) are ready to be shown. JPEG and PNG files copied onto the SD card or found on Google Drive are converted by the board, which has little memory. For every board and panel, the section `photos` of the [hardware file](SETTINGS.md#hardware) sets the limits:
+Photos sent from the web page have no limits here: the phone makes them smaller first. Files prepared by the apps (`.pfr1`) are ready to be shown. For those on Google Drive the frame asks Google for a smaller copy. JPEG and PNG files copied onto the SD card are converted by the board, which has little memory. For every board and panel, the section `photos` of the [hardware file](SETTINGS.md#hardware) sets the limits:
 
 | Setting | Meaning | ProS3-D with the 7.3" panel |
 |---|---|---|
@@ -351,6 +351,17 @@ Without the SD card and without Google Drive the photos come [straight from the 
 - **Card full or write-protected:** the photos are shown all the same, but converted every time, and none is prepared in advance.
 - **Your photos are never changed or deleted.** The folder `.photoframe` can be deleted at any time.
 - **Order:** adding or deleting photos does not start the round again. New photos may appear in this round or in the next one.
+
+## Photos on Google Drive
+
+- **Which:** all those in the [chosen folder](WEB_UX.md#google-drive) and in the ones inside it, in any format of which Google can make a JPEG.
+- **Downloaded before their turn:** up to 10 at a time, while the display refreshes. Without internet the photos keep changing among those already downloaded.
+- **Where:** in the hidden folder `.photoframe/drive` of the SD card, or in the internal memory if there is no card. Your own photos on the card are not touched, and 100 MB always stay free.
+- **New photos:** on the USB cable the frame looks for them every hour, on battery once a day. They appear when their turn comes.
+- **Battery:** the WiFi is turned on only when fewer than 3 of the next photos are left, or for the daily check.
+- **Signing out** erases them. The one on the display stays until another takes its place.
+
+[How it works](GOOGLE_DRIVE.md#the-photos).
 
 ## Faults without a screen of their own
 

@@ -9,6 +9,7 @@
 //   usb on|off|auto     off = as if it were on battery: it sleeps, and the serial port disappears with it
 //   battery PERCENT [N] as if that were the charge, for the next N wake-ups; 0 wake-ups, or no number = until RST
 //   home on|off         off = as if the home WiFi were no longer there
+//   card on|off         off = as if the SD card were not there
 //   clock               the time needs to be corrected, as happens once a day
 //   crash               the next photo that has to be converted crashes the board
 //   hang                the board stops answering: after ten minutes it must restart

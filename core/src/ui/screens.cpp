@@ -508,8 +508,8 @@ bool draw_screen(Screen screen, const ScreenContent &content, const Panel &panel
     }
     if (connect)
       layout.paragraph(content.until_hour < 0 ? Text::connect_minutes : Text::connect_until, *fonts.small, hotspot ? 25 : 45);
-    else if (content.card)
-      layout.paragraph(Text::photos_or_card, *fonts.small, hotspot ? 25 : 45);
+    else if (content.card || content.drive)
+      layout.paragraph(content.drive ? Text::photos_or_drive : Text::photos_or_card, *fonts.small, hotspot ? 25 : 45);
     layout.paragraph(connect ? Text::connect_close : Text::photos_help, *fonts.small, 0, true);
     break;
   }
