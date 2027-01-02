@@ -63,6 +63,7 @@ It only appears to those who type the address: the QR code already contains the 
 - **One photo:** how it will look, Send to the frame, Delete, and its own brightness, contrast, saturation, dithering and way of filling the screen. It shows its thumbnail at once, and a better copy when it arrives: from 3 seconds to 10 for the largest photos. Photos already prepared (`.pfr1`) stay as they are, and a date that is already on them is not written again.
 - **The page of a pair** shows both photos one below the other, in the order they have on the display. Each has its thumbnail, its name, its own adjustments and Delete, and the preview shows the two together.
 - **Two together:** two photos turned the other way from the frame can share the screen every time. Select them in the list and press Put together, or open one and press Choose the other photo. The first one chosen goes above, or on the left, and Swap them turns them round. The list marks them, and Separate undoes it. Photos already prepared cannot be put together, and the page says so.
+- **Sending:** a line at the bottom stays on the screen until the last photo has arrived, with the percentage, and says when the frame is writing. If the frame can no longer be reached, the page notices in about 20 seconds.
 - **Waiting:** the frame may need a few seconds to answer. Whatever was pressed shows at once that it is being done: a message at the bottom, with what was chosen already marked, a line under the small frame while a better copy of the photo arrives, a wheel next to what is still missing. Meanwhile the page does not ask for anything else, so that what people want comes before thumbnails and orientations.
 - **Select:** to delete several photos together, or to put two of them together.
 
@@ -78,21 +79,31 @@ It only appears to those who type the address: the QR code already contains the 
 | Some photos can't be shown | How many, and a list with the reason and the remedy for each one |
 | Low battery | To plug in the cable |
 
-### Without the SD card and without Google Drive
+### From the phone
 
-<img src="images/web/direct-empty.png" width="180"> <img src="images/web/direct-new.png" width="180"> <img src="images/web/direct.png" width="180">
+<img src="images/web/direct-empty.png" width="180"> <img src="images/web/direct-pick.png" width="180"> <img src="images/web/direct-new.png" width="180"> <img src="images/web/direct-sending.png" width="180"> <img src="images/web/direct.png" width="180">
 
-With "Your phone" as the source, the frame keeps only what it shows: one photo, or two that share the screen. There is no list, and nothing changes by itself.
+With "Your phone" as the source, nothing changes by itself. What happens to the photos depends on the SD card.
 
-- **Sending:** choose one photo, or two turned the other way from the frame. The page shows how they will look, and you can adjust each one and swap them. "Send to the frame" puts them on the display, also when it was showing the code, and they stay there until others take their place. The ones before are deleted only when the new ones are on the display, so if something goes wrong the frame does not remain empty.
+**With the card**, all the photos sent from the phone stay there, in the folder `Photo Frame`, and the page shows them in a list like the one above. A single photo goes to the display as soon as it arrives; several go into the list, and you choose which one to show.
+
+**Without the card**, the frame keeps only what it shows: one photo, or two that share the screen. There is no list.
+
+- **Choosing:** with a single photo you go straight to how it will look. With several, up to 20, the page asks which one goes on the frame: tap one turned like the frame, or two turned the other way, which share the screen. "Only this one" sends one of these by itself. Two photos that can share the screen skip this step. Back returns to the photos chosen.
+- **Sending:** you can adjust each photo and swap the two. "Send to the frame" puts them on the display, also when it was showing the code, and they stay there until others take their place. The ones before are deleted only when the new ones are on the display, so if something goes wrong the frame does not remain empty.
 - **Adjust this photo** is there as soon as the photos have left, also while the display is still changing. It opens the same page as for the photos of the card, without Delete and without choosing another photo to go with it.
 - **The Frame page** does not show how often the photos change, nor their order.
 
 | If this happens | What you see |
 |---|---|
-| You choose more than two photos | One or two at a time |
-| The two photos cannot share the screen | Why: one of them is turned like the frame, or is already prepared (`.pfr1`). Nothing is sent |
+| You choose two photos that cannot share the screen | Which one goes on the frame |
 | The upload is interrupted | Try again. The frame still shows the photo it had |
+
+### On the network of the frame
+
+Without the home Wi-Fi, Android opens the page in a window of its own ("Sign in to network"), which can do everything except open files. Meanwhile the browser uses the mobile data, because this network has no internet, so typing the address there does not work. When people choose the photos in that window, the page says so and "Open in the browser" goes to an address that Android does not know: Android then offers "Continue anyway via browser", which accepts the network and opens the page there. This is what its [source](https://android.googlesource.com/platform/packages/modules/CaptivePortalLogin/) does from version 11 on. Not tried yet on an iPhone.
+
+A phone may also leave this network by itself, in favour of mobile data, while it is sending. The page then says to check the network and, if it happens again, to turn mobile data off until the photos have arrived.
 
 ### With Google Drive
 
@@ -154,7 +165,7 @@ People sign in to their own Drive, on Google's page: the password is never enter
 
 <img src="images/web/info.png" width="180"> <img src="images/web/info-buttons.png" width="180">
 
-At the top, "What the buttons on the frame do" opens a list with everything that can be done with NEXT and RST: how long to hold NEXT, the color of the LED when it is time to let go, and what it does when the display shows a message instead of a photo. It follows [the gestures of the frame](DEVICE_UX.md#buttons-and-led): change it together with them. The colors are missing if the LED is turned off, and a short press "draws the same photo again" when the photos [come from the phone](#without-the-sd-card-and-without-google-drive).
+At the top, "What the buttons on the frame do" opens a list with everything that can be done with NEXT and RST: how long to hold NEXT, the color of the LED when it is time to let go, and what it does when the display shows a message instead of a photo. It follows [the gestures of the frame](DEVICE_UX.md#buttons-and-led): change it together with them. The colors are missing if the LED is turned off, and a short press "draws the same photo again" when the photos [come from the phone](#from-the-phone) and there is no SD card.
 
 Then problems, with code and time, then battery, memory, display and version. Under "Details for support" there is what the frame knows about itself: board, serial number, processor, memory, software, SD card, Wi-Fi signal, battery voltage, and why it started the last time. "Copy the details" puts everything in a text for those who help. The full reset is only explained: it is done [with the button](DEVICE_UX.md#7-erase-everything), in front of the frame.
 

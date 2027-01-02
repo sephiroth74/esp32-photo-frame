@@ -295,12 +295,16 @@ static bool receive(httpd_req_t *request, size_t most, Buffer<uint8_t> &body) {
     send(request, "413 Content Too Large", "{}");
     return false;
   }
+  const uint32_t from = millis();
   for (size_t done = 0, silent = 0; done < request->content_len;) {
     const int count = httpd_req_recv(request, reinterpret_cast<char *>(body.data()) + done, request->content_len - done);
     if (count == HTTPD_SOCK_ERR_TIMEOUT && ++silent < 3 && !stopping)
       continue;
-    if (count <= 0)
+    if (count <= 0) {
+      Serial.printf("the phone stopped after %u KB of %u, in %u ms: %d\n", unsigned(done / 1024), unsigned(request->content_len / 1024),
+                    unsigned(millis() - from), count);
       return false;
+    }
     done += size_t(count), silent = 0;
   }
   return true;
@@ -508,6 +512,7 @@ static esp_err_t add_photo(httpd_req_t *request) {
   Buffer<uint8_t> photo;
   const uint32_t from = millis();
   store::stop(); // it may take a while to arrive
+  Serial.printf("photo from the phone: %u KB on their way\n", unsigned(request->content_len / 1024));
   if (!receive(request, kMostUpload, photo))
     return ESP_FAIL;
   const uint32_t arrived = millis();
@@ -529,7 +534,7 @@ static esp_err_t add_photo(httpd_req_t *request) {
   if (status != Status::Ok)
     return send(request, status == Status::WriteFailed ? "507 Insufficient Storage" : "415 Unsupported Media Type", "{}");
   if (*adjusted) { // the same photo may have already been there
-    if (settings.source == Source::Card) {
+    if (store::on_card(settings.source)) {
       const PhotoOwn before = library.own(path);
       strlcpy(own.with, before.with, sizeof(own.with));
       own.second = before.second;

@@ -83,8 +83,9 @@ FlowConfig timing_of(const Settings &settings);
 // Only the parts that people want to see over the photo.
 PhotoLabels shown_labels(const Settings &settings, PhotoLabels labels);
 // The photos chosen, among those in folder, which is where settings.source keeps them. settings must stay where it is as long
-// as the library is used.
+// as the library is used. on_card: with the source Internal, folder is that of the SD card, and the photos of the phone are in
+// one of their own.
 Library::Config library_config(const Settings &settings, const Panel &panel, const char *folder, Library::Convert convert,
-                               const PhotoLimits &limits = {});
+                               const PhotoLimits &limits = {}, bool on_card = false);
 
 } // namespace pf

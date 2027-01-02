@@ -17,6 +17,7 @@ pf::Joining state();
 // the connection. Every address asked for leads to the frame.
 void create(const char *password);
 bool created();
+int phones(); // on that network now
 void close_created();
 
 void leave_home();

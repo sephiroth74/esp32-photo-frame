@@ -44,6 +44,13 @@ static void on_event(arduino_event_id_t event, arduino_event_info_t info) {
       joining = Joining::Joined;
     return;
   }
+  if (event == ARDUINO_EVENT_WIFI_AP_STACONNECTED || event == ARDUINO_EVENT_WIFI_AP_STADISCONNECTED) {
+    if (event == ARDUINO_EVENT_WIFI_AP_STACONNECTED)
+      Serial.println("WiFi: a phone has joined");
+    else
+      Serial.printf("WiFi: a phone has left, reason %u\n", info.wifi_ap_stadisconnected.reason);
+    return;
+  }
   if (event != ARDUINO_EVENT_WIFI_STA_DISCONNECTED)
     return;
   const uint8_t why = info.wifi_sta_disconnected.reason;
@@ -196,6 +203,7 @@ void create(const char *password) {
 }
 
 bool created() { return own; }
+int phones() { return own ? WiFi.softAPgetStationNum() : 0; }
 
 void leave_home() {
   std::lock_guard lock(busy);

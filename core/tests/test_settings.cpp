@@ -57,6 +57,9 @@ static void test_defaults() {
   CHECK(own.timing.by_itself && !timing_of(own).by_itself); // the photo stays until another one is sent
   const Library::Config inside = library_config(own, kColor, "/internal/photos", nullptr);
   CHECK(!*inside.inside && !*inside.new_photos && !inside.keep_copies && inside.longest_name + std::strlen(" 999.pfr1") <= 64);
+  const Library::Config sent = library_config(own, kColor, "/sd", nullptr, {}, true); // with a card they all stay, in one folder
+  CHECK(!std::strcmp(sent.inside, "Photo Frame") && !std::strcmp(sent.new_photos, sent.inside) && sent.keep_copies);
+  CHECK(sent.longest_name == Library::Config().longest_name);
   own.source = Source::Drive; // that folder is on the card
   CHECK(!*library_config(own, kColor, "/sd", nullptr).inside && library_config(own, kColor, "/sd", nullptr).keep_copies && timing_of(own) == own.timing);
 

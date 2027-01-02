@@ -59,7 +59,7 @@ static void print_status(const Flow &flow, uint32_t now_s) {
                 unsigned(r.by_button), unsigned(r.last_seconds), unsigned(r.last_wanted));
   char ip[16];
   radio::address(ip);
-  Serial.printf("network %s: own %s, at home %s\n", radio::names().network, radio::created() ? "on" : "off", *ip ? ip : "no");
+  Serial.printf("network %s: own %s, phones %d, at home %s\n", radio::names().network, radio::created() ? "on" : "off", radio::phones(), *ip ? ip : "no");
   Serial.printf("free memory: %u KB, PSRAM %u KB; stack never used: %u bytes\n", unsigned(ESP.getFreeHeap() / 1024), unsigned(ESP.getFreePsram() / 1024),
                 unsigned(uxTaskGetStackHighWaterMark(nullptr)));
   const Charge charge = ::battery::read();

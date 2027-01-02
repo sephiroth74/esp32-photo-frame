@@ -114,9 +114,9 @@ struct Opened {
   bool sent = false;   // it has just arrived from the phone, and takes the place of those before
 };
 
-// In the internal memory only the photos on the display remain.
+// In the internal memory only the photos on the display remain. On the card they all stay.
 static void forget_others() {
-  if (store::start(settings.source) == card::State::Ready)
+  if (store::start(settings.source) == card::State::Ready && !store::on_card(settings.source))
     store::library(settings, nullptr).erase_others(shown);
   store::stop();
   usage_known = false;
@@ -560,6 +560,8 @@ static void look_at_card() {
   const card::State state = card::start(0);
   card::stop();
   card_in = state != card::State::Missing; // Busy: a photo is being read for the phone
+  if (card_in)
+    store::card_found();
 #endif
 }
 
@@ -641,8 +643,8 @@ static bool open_photo(Which which, Opened &photo, Problem &problem) {
     const uint32_t from = millis();
     const card::State state = store::start(source);
     const bool on_card = store::on_card(source); // Google Drive too, if there is one
-    if (on_card)
-      card_in = state != card::State::Missing;
+    if (on_card || store::card_missing())
+      card_in = state != card::State::Missing && !store::card_missing();
     if (state != card::State::Ready) {
       problem = !from_card ? Problem::Internal : state == card::State::Missing ? Problem::CardMissing : Problem::CardUnreadable;
       return false;
@@ -820,7 +822,7 @@ static void prepare_next() {
 // Loads into the frame the next photo, the one that people chose, or again the one on the display.
 static bool pick_photo(bool next, Opened &photo) {
   const bool chose = *choice;
-  photo.sent = chose && settings.source == Source::Internal;
+  photo.sent = false;
   photo.chosen = chose || (!next && !skip && strcmp(shown.first, position.path));
   if (photo.chosen) {
     photo.position = on_display();
@@ -829,9 +831,11 @@ static bool pick_photo(bool next, Opened &photo) {
       photo.position.partner = 0;
       choice[0] = 0;
     }
-    if (open_photo(Which::Only, photo, trouble))
+    if (open_photo(Which::Only, photo, trouble)) {
+      photo.sent = chose && settings.source == Source::Internal && !store::on_card(settings.source); // there is no room for those before
       return true;
-    photo.chosen = photo.sent = false; // it was deleted, or it cannot be opened
+    }
+    photo.chosen = false; // it was deleted, or it cannot be opened
   }
   photo.position = position;
   const auto open = settings.source == Source::Drive ? open_downloaded : open_photo;
@@ -873,18 +877,24 @@ static PhotoOverlay photo_overlay(const PhotoLabels &texts) {
 }
 
 static void show_photo(bool next) {
-  if (settings.source == Source::Internal && *shown.first)
-    next = false; // there are no others
-  const bool opens = next || *choice || !internal::read_photo(panel, look_of(settings, panel), frame);
-  if (opens) {
-    if (!pick_photo(next, opened)) {
+  const bool from_phone = settings.source == Source::Internal && *shown.first;
+  if (from_phone && next) { // without the card there are no others
+    next = store::start(settings.source) == card::State::Ready && store::on_card(settings.source);
+    store::stop();
+  }
+  bool opens = next || *choice || !internal::read_photo(panel, look_of(settings, panel), frame);
+  if (opens && !pick_photo(next, opened)) {
+    if (from_phone && internal::read_photo(panel, 0, frame)) { // the card was taken away: what was there stays
+      opens = false;
+      flow.source_ok();
+    } else {
       Serial.printf("no photo: %s\n", trouble == Problem::None ? "the folder is empty" : problem_code(trouble));
       is_far(trouble) ? flow.source_unreachable(trouble, now()) : flow.photo_failed(trouble, now());
       return;
     }
-    if (settings.source != Source::Drive) // that is known only when something has to be downloaded
-      flow.source_ok();
   }
+  if (opens && settings.source != Source::Drive) // that is known only when something has to be downloaded
+    flow.source_ok();
   // Texts and icons are drawn on a second frame: the copy must be clean, and saving it takes three seconds. They are spent
   // during the refresh.
   wait_for_home();
@@ -1051,6 +1061,8 @@ void loop() {
     if (second % 60 == 0)
       check_battery();
     // Someone may insert it, in particular during the setup, while the page is open.
+    if (card_in && store::card_missing())
+      card_in = false;
     if (second % (flow.state().shown == Screen::Welcome ? 5 : 20) == 0 && !card_in && (at_home || radio::created()))
       look_at_card();
     flow.tick(second);

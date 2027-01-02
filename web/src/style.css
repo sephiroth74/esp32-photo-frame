@@ -128,7 +128,12 @@ body.alone #top, body.desk #top { position: absolute; }
   display: flex; align-items: center; gap: 14px; min-height: 52px; margin: 0 12px 12px; padding: 8px 20px;
   border-radius: var(--medium); background: var(--dark); color: var(--on-dark); box-shadow: var(--lift);
 }
-#bar > div > span:not(.wheel) { flex: 1; }
+#bar > div > span:not(.wheel, .percent) { flex: 1; }
+#bar .sending { flex-wrap: wrap; padding-block: 14px 16px; }
+#bar .sending small { display: block; color: inherit; opacity: .8; }
+#bar .sending .percent { font-weight: 700; font-variant-numeric: tabular-nums; }
+#bar .sending .progress { width: 100%; background: color-mix(in srgb, currentColor 25%, transparent); }
+#bar .sending .progress i { background: #b6c6ff; }
 #bar .link { --text: #b6c6ff; white-space: nowrap; }
 #bar .choices { flex-wrap: wrap; padding-block: 12px; background: var(--surface); color: var(--ink); }
 #bar .choices .link { --text: var(--primary); }
@@ -206,7 +211,8 @@ select.chip { max-width: 46vw; text-overflow: ellipsis; font-size: 16px; } /* sm
 .tile.waiting img { opacity: .4; }
 .progress { height: 8px; overflow: hidden; border-radius: 4px; background: var(--soft); }
 .progress i { display: block; height: 100%; border-radius: 4px; background: var(--primary); transition: width .2s linear; }
-.tile .progress { position: absolute; inset: auto 10px 10px; }
+.progress.unknown i { width: 35%; transition: none; animation: sliding 1.4s ease-in-out infinite; }
+@keyframes sliding { from { transform: translateX(-100%); } to { transform: translateX(286%); } }
 
 /* Rows that open, one next to the other: the current value is readable without opening them */
 .rows > *, .list > li, dl > div { margin-bottom: 2px; border-radius: var(--tiny); background: var(--low); }

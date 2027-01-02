@@ -76,7 +76,7 @@ While it tries, the frame may not answer for a few seconds: the radio changes ch
 
 **Adding.** Send one file for each request, at most 4 MB: a JPEG, a PNG or a [`.pfr1`](PFR_FORMAT.md). The page sends JPEG files with the shortest side as long as the longest side of the display, and an EXIF block with only the date and a thumbnail of 160 pixels. The name is changed if the card does not accept it or if another photo already has it. Sending the same photo twice leaves only one.
 
-**Without a card.** When `photos.source` is `internal`, these requests are about the photos sent from the phone. The frame keeps only those on the display, so there is an order to follow: send one photo, or two and then `photos/together`, and at the end `photo/show` with the first one. The new photos appear only then, and the others are deleted as soon as they are on the display.
+**Sent from the phone.** When `photos.source` is `internal`, these requests are about the photos sent from the phone. With a card (`card.present` in the [status](#status)) they are all in its folder `Photo Frame`, and `photo/show` puts one on the display. Without a card the frame keeps only those on the display, so there is an order to follow: send one photo, or two and then `photos/together`, and at the end `photo/show` with the first one. The new photos appear only then, and the others are deleted as soon as they are on the display.
 
 ## One photo
 

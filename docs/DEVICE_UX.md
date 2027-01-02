@@ -99,7 +99,7 @@ Empty battery and NEXT for 20 seconds apply to every screen.
 
 **When it appears:** at the first start and after a full reset.
 
-**What it is for:** the QR code connects the phone to the network created by the frame, then the setup page opens by itself. Network and password are written out for those who cannot scan the code. The password is random and stays the same until the reset.
+**What it is for:** the QR code connects the phone to the network created by the frame, then the setup page opens by itself. Android often shows "Sign in to network" under the name of the network instead: one tap opens the page. Network and password are written out for those who cannot scan the code. The password is random and stays the same until the reset.
 
 | Gesture | Effect |
 |---|---|
@@ -109,7 +109,7 @@ Empty battery and NEXT for 20 seconds apply to every screen.
 | If this happens | What you see | The frame |
 |---|---|---|
 | The network does not show up on the phone | "Can't see the network? Press NEXT" | It had gone to sleep: turns the network back on |
-| The phone is connected but the page does not open | "Go to 192.0.2.1" | Answers at that address too |
+| The phone is connected but the page does not open | "Tap “Sign in to network” on the phone, or go to 192.0.2.1" | Answers at that address too. On Android the browser only reaches it after the phone has accepted the network |
 | The phone warns that the network has no internet | The phone's message: choose to stay connected | Nothing: this is normal |
 | Wrong home WiFi password | Error **on the phone**, which can try again | Stays on Welcome, saves nothing |
 | Home WiFi too far away, or 5 GHz only | Error **on the phone** with the reason: the board only uses 2.4 GHz | As above |
@@ -339,7 +339,10 @@ The transparent parts of a PNG become white. Interlaced PNG files, which are rar
 
 ## Photos sent from the phone
 
-Without the SD card and without Google Drive the photos come [straight from the phone](WEB_UX.md#without-the-sd-card-and-without-google-drive): one, or two that share the screen. The frame keeps them in its internal memory, and they stay on the display until others take their place. NEXT draws the same photo again, and nothing changes by itself.
+With "Your phone" as the source [nothing changes by itself](WEB_UX.md#from-the-phone): a photo stays on the display until people send or choose another one.
+
+- **With the SD card**, the photos sent from the phone all stay in its folder `Photo Frame`. NEXT goes to another one of them.
+- **Without the card**, they go straight to the display: one, or two that share the screen. The internal memory only keeps the ones shown, and NEXT draws them again. If you insert a card later, those sent from then on stay there. If you take it away, the display keeps what it shows.
 
 ## Photos on the SD card
 

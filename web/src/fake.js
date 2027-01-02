@@ -39,6 +39,8 @@ const Fake = (() => {
     interrupted() { queued([4, 1], [6, null], [9, null]); },
     direct() { direct([Scenes[1]]); },
     direct_empty() { direct([]); },
+    phone_card() { direct(Scenes.slice(1, 7)); state.card.present = true; },
+    phone_card_empty() { direct([]); state.card.present = true; },
     skipped() { state.skipped = [["IMG_4410.HEIC", "format"], ["2024/Panorama.jpg", "large", 48e6], ["2024/DSC_0099.jpg", "damaged"], ["2025/Lake.pfr1", "panel"]].map(([path, problem, bytes]) => ({ path, problem, bytes })); },
     no_card() { state.card.present = false; problem("card_missing", "SD-01"); },
     low_battery() { state.battery.percent = 12; },
@@ -91,7 +93,7 @@ const Fake = (() => {
     },
     async show(photo) {
       state.current = photo.id;
-      if (state.settings.photos.source === "internal") state.photos = state.photo;
+      if (state.settings.photos.source === "internal" && !state.card.present) state.photos = state.photo;
       await this.refresh();
     },
     async adjust() { return true; },
@@ -103,8 +105,8 @@ const Fake = (() => {
     },
     async thumbnail({ source }) { return { file: await Files.encode(Files.shrink(source, 260), .9) }; },
     async upload(photo, progress) {
-      for (let i = 1; i <= 12; i++) { await wait(90); progress(i / 12); }
-      if (Fake.gone) throw "gone";
+      for (let i = 1; i <= 12; i++) { await wait(90); progress(i / 12); if (Fake.gone && i === 6) { await wait(600); throw "gone"; } }
+      await wait(500); // the frame writes it
       photo.source ||= await canvasOf(photo.body); // here the photos stay whole
       Object.assign(photo, { id: Math.max(0, ...Scenes.map(s => s.id), ...state.photos.map(s => s.id)) + 1, path: "Photo Frame/" + photo.file, pixels: photo.prepared ? photo.pixels : null });
       state.photos = [photo, ...state.photos];

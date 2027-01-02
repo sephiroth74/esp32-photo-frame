@@ -26,7 +26,8 @@ const api = {
     this.state ||= { list: null, photos: [], looked: {}, shown: null };
     this.state.pages = ["photos", "frame", "wifi", ...rest.drive ? ["drive"] : [], "info"]; // it depends on who compiled the firmware
     const kept = ({ settings, drive } = {}) => [settings?.photos.source, drive?.folder, drive?.photos, drive?.ready].join();
-    if (this.state.settings?.photos.source !== (rest.settings || this.state.settings)?.photos.source) this.state.list = null;
+    const source = (rest.settings || this.state.settings)?.photos.source;
+    if (this.state.settings?.photos.source !== source || (source === "internal" && this.state.card?.present !== rest.card?.present)) this.state.list = null; // they are elsewhere
     else if (rest.settings?.photos.source === "drive" && kept(this.state) !== kept(rest)) this.state.stale = true; // others were downloaded
     Object.assign(this.state, { next_change: "", picture: "" }, rest, { battery: { measured: !!battery, percent: battery?.percent, cable } });
     this.state.display = status.display === "connect" || status.display === "no_photos" ? "connect" : "photo";
@@ -195,14 +196,23 @@ const api = {
   // Empty if all went well, otherwise full or refused. An error if the frame does not answer, even trying again.
   async upload(photo, progress) {
     const own = Object.fromEntries(Object.entries(this.adjusted(photo)).filter(([, value]) => value != null));
+    let gone = false;
     const once = () => new Promise((done, failed) => {
       const request = new XMLHttpRequest(); // fetch does not say how much was sent
+      let heard = Date.now(), missed = 0, asking = false, whole = false;
+      // A phone that leaves the network of the frame does not close the connection, and the request would wait for minutes.
+      const watching = setInterval(async () => {
+        if (asking || Date.now() - heard < 6000) return;
+        asking = true;
+        try { await this.call("GET", "status", null, 8, true); missed = 0; } catch { missed++; } finally { asking = false; }
+        if (missed < 2 && Date.now() - heard < (whole ? 120000 : 20000)) return; // the frame may need a while to write the photo
+        gone = missed > 1;
+        request.abort();
+      }, 1000);
       request.open("POST", "/api/v1/photos?name=" + encodeURIComponent(photo.file) + "&own=" + encodeURIComponent(JSON.stringify(own)));
       request.setRequestHeader("X-Photo-Frame", "1");
-      request.timeout = 300000;
-      request.upload.onprogress = e => progress(e.loaded / e.total);
-      request.onload = () => done(request);
-      request.onerror = request.ontimeout = failed;
+      request.upload.onprogress = e => { heard = Date.now(); missed = 0; whole = e.loaded === e.total; progress(e.loaded / e.total); };
+      request.onloadend = () => { clearInterval(watching); request.status ? done(request) : failed(); };
       request.send(photo.body);
     });
     this.busy++;
@@ -217,7 +227,8 @@ const api = {
         }
         if (status === 507) return "full";
         if (status && status !== 503) return "refused";
-        if (tries === 4) throw "gone";
+        if (gone || tries === 4) throw "gone";
+        progress(0);
         await this.wait(1500 * (tries + 1));
       }
     } finally { this.busy--; }

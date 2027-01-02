@@ -15,18 +15,25 @@ namespace store {
 
 // Hidden: for who reads the card with a computer, and for the frame when its photos come from the card, they are not there.
 constexpr char kCopies[] = "/sd/.photoframe", kOnCard[] = "/sd/.photoframe/drive", kInside[] = "/internal/drive";
+constexpr char kSent[] = "/sd/Photo Frame"; // as in Library::Config
 constexpr uint32_t kForgetMs = 30 * 1000;
 
 static Turn turn; // for the memory of the frame: the card has its own
-static std::atomic<bool> drive_on_card{false};
+static std::atomic<bool> drive_on_card{false}, phone_on_card{false};
+static std::atomic<uint32_t> skip_card_at{0}; // looking for a card that is not there takes a while
+static std::atomic<bool> missing{false};
 
 static bool make(const char *folder) { return mkdir(folder, 0777) == 0 || errno == EEXIST; }
 
 const char *folder(Source source) {
-  return source == Source::Card ? card::kFolder : source == Source::Internal ? internal::kPhotos : drive_on_card ? kOnCard : kInside;
+  if (source == Source::Drive)
+    return drive_on_card ? kOnCard : kInside;
+  return on_card(source) ? card::kFolder : internal::kPhotos;
 }
 
-bool on_card(Source source) { return source == Source::Card || (source == Source::Drive && drive_on_card); }
+bool on_card(Source source) { return source == Source::Card || (source == Source::Drive ? drive_on_card : phone_on_card); }
+bool card_missing() { return missing; }
+void card_found() { missing = false, skip_card_at = 0; }
 
 static card::State start_internal(uint32_t longest_ms, bool (*ready)()) {
   card::stop();
@@ -38,33 +45,37 @@ static card::State start_internal(uint32_t longest_ms, bool (*ready)()) {
   return card::State::Unreadable;
 }
 
-static card::State start_drive(uint32_t longest_ms) {
-  static std::atomic<uint32_t> missing_at{0}; // looking for a card that is not there takes a while
-  const bool missing = missing_at && millis() - missing_at < kForgetMs;
-  if (HAS_CARD && !turn.mine() && !missing) {
+// On the card, or without one in the memory of the frame. there: which of the two.
+static card::State start_either(uint32_t longest_ms, std::atomic<bool> &there, bool (*on_card)(), bool (*inside)()) {
+  if (HAS_CARD && !turn.mine() && !(skip_card_at && millis() - skip_card_at < kForgetMs)) {
     const card::State state = card::start(longest_ms);
     if (state == card::State::Busy)
       return state;
-    if (state == card::State::Ready && make(kCopies) && make(kOnCard)) {
-      drive_on_card = true;
+    missing = state == card::State::Missing;
+    if (state == card::State::Ready && on_card()) {
+      there = true;
+      skip_card_at = 0; // who comes next waits for it, instead of using the memory of the frame
       return state;
     }
     card::stop(); // it is write-protected
-    missing_at = millis() | 1;
+    skip_card_at = millis() | 1;
   }
-  const card::State state = start_internal(longest_ms, [] { return internal::start() && make(kInside); });
+  const card::State state = start_internal(longest_ms, inside);
   if (state == card::State::Ready)
-    drive_on_card = false;
+    there = false;
   return state;
 }
 
 card::State start(Source source, uint32_t longest_ms) {
   if (source == Source::Internal)
-    return start_internal(longest_ms, internal::start_photos);
+    return start_either(longest_ms, phone_on_card, [] { return make(kSent); }, internal::start_photos);
   if (source == Source::Drive)
-    return start_drive(longest_ms);
+    return start_either(longest_ms, drive_on_card, [] { return make(kCopies) && make(kOnCard); }, [] { return internal::start() && make(kInside); });
   turn.leave();
-  return card::start(longest_ms);
+  const card::State state = card::start(longest_ms);
+  if (state != card::State::Busy)
+    missing = state == card::State::Missing;
+  return state;
 }
 
 void stop() {
@@ -74,10 +85,10 @@ void stop() {
 
 bool wanted() { return card::wanted() || turn.wanted(); }
 
-bool fits(Source source, size_t bytes) { return source != Source::Internal || bytes <= internal::room(); }
+bool fits(Source source, size_t bytes) { return source != Source::Internal || phone_on_card || bytes <= internal::room(); }
 
 Library library(const Settings &settings, Library::Convert convert) {
-  Library::Config config = library_config(settings, *find_panel(PF_PANEL), folder(settings.source), convert, kPhotoLimits);
+  Library::Config config = library_config(settings, *find_panel(PF_PANEL), folder(settings.source), convert, kPhotoLimits, on_card(settings.source));
   config.keep_copies = on_card(settings.source);
   return Library(config);
 }

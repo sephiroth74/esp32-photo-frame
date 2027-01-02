@@ -68,7 +68,7 @@ FlowConfig timing_of(const Settings &settings) {
 }
 
 Library::Config library_config(const Settings &settings, const Panel &panel, const char *folder, Library::Convert convert,
-                               const PhotoLimits &limits) {
+                               const PhotoLimits &limits, bool on_card) {
   Library::Config config;
   config.folder = folder;
   config.inside = settings.folder;
@@ -78,7 +78,9 @@ Library::Config library_config(const Settings &settings, const Panel &panel, con
   config.pairs = settings.other_way == OtherWay::Pairs;
   config.convert = convert;
   config.limits = limits;
-  if (settings.source == Source::Internal) {
+  if (settings.source == Source::Internal && on_card) {
+    config.inside = config.new_photos; // only those that the phone has sent, not the others on the card
+  } else if (settings.source == Source::Internal) {
     config.inside = config.new_photos = ""; // only what the phone sends, without folders
     config.keep_copies = false;             // there is already one of the photo on the display
     config.longest_name = 50;               // this file system accepts 64, with the number and the extension
