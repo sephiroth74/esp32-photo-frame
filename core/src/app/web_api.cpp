@@ -108,6 +108,8 @@ bool write_status(const WebStatus &s, const Settings &settings, Buffer<char> &js
       drive["account"] = s.drive.account;
       if (*s.drive.folder)
         drive["folder"] = s.drive.folder_name, drive["id"] = s.drive.folder;
+      if (s.drive_checking)
+        drive["checking"] = true;
       if (*s.drive.folder && s.drive_photos >= 0) {
         drive["photos"] = s.drive_photos;
         if (s.drive_ready >= 0)

@@ -33,7 +33,7 @@ constexpr size_t kMostUpload = 4 * 1024 * 1024; // the page makes photos smaller
 
 static httpd_handle_t server = nullptr;
 static QueueHandle_t requests = nullptr;
-static std::atomic<bool> was_touched{false}, busy_trying{false}, change_asked{false}, working{false}, stopping{false};
+static std::atomic<bool> was_touched{false}, busy_trying{false}, change_asked{false}, check_asked{false}, working{false}, stopping{false};
 
 // Used by both tasks. Never held while sending: a phone that has gone away would stop the frame for seconds.
 static std::mutex guard;
@@ -134,6 +134,7 @@ static esp_err_t get_status(const Call &call) {
     WebStatus status = known;
     status.drive = drive;
     status.refreshing |= change_asked;
+    status.drive_checking |= check_asked;
     if (!call.trusted)
       status.mode = WebStatus::Mode::Code;
     written = write_status(status, choices, json);
@@ -693,6 +694,15 @@ static esp_err_t start_drive(const Call &call) {
   return send(call.request, write_text("address", address.data(), json), json);
 }
 
+// How it goes is in the status: the main task is the one that keeps the list.
+static esp_err_t check_drive(const Call &call) {
+  if (radio::state() != Joining::Joined || current_settings().source != Source::Drive)
+    return send(call.request, "409 Conflict", "{}");
+  check_asked = true;
+  post(Request::Check);
+  return ok(call.request);
+}
+
 static esp_err_t tell(httpd_req_t *request, DriveAnswer answer) {
   static constexpr const char *kProblems[] = {"", "sign_in", "permission", "missing", "refused", "unreachable"};
   if (answer == DriveAnswer::Ok)
@@ -930,6 +940,7 @@ static constexpr Route kRoutes[] = {
     {HTTP_POST, "photos/together", false, nullptr, join_photos},
     {HTTP_POST, "photos/sizes", false, nullptr, send_sizes},
     {HTTP_POST, "drive/start", false, start_drive},
+    {HTTP_POST, "drive/check", false, check_drive},
     {HTTP_POST, "drive/finish", false, nullptr, finish_drive},
     {HTTP_GET, "drive/folders", false, nullptr, send_drive_folder},
     {HTTP_POST, "drive/folder", false, nullptr, choose_drive_folder},
@@ -1056,7 +1067,7 @@ void publish(const WebStatus &status, const Settings &settings, const PhotoPosit
   known = status;
   position = reached;
   if (!requests || !uxQueueMessagesWaiting(requests))
-    change_asked = false; // the main task knows about it
+    change_asked = check_asked = false; // the main task knows about it
   if (!chosen)
     choices = settings;
 }

@@ -966,11 +966,16 @@ const pages = {
       h("p", { class: "small gap" }, h("a", { href: `https://${SITE}/${locale === "en" ? "" : locale + "/"}privacy/`, target: "_blank", rel: "noreferrer" }, t("drive.privacy")))];
 
     const used = S.settings.photos.source === "drive", ready = drive.folder;
+    const check = async () => {
+      const before = drive.photos || 0, done = await during(t("drive.looking"), () => api.drive_check().catch(() => false)), more = S.drive.photos - before;
+      show();
+      if (S.drive.state === "on") say(!done ? t("drive.error.unreachable") : more > 0 ? tn("drive.check.more", more) : t("drive.check.done"));
+    };
     const facts = [["account", drive.account], ["folder", drive.folder || t("drive.folder.none")], drive.photos != null && ["photos", drive.ready < drive.photos ? t("drive.photos.ready", { total: drive.photos, n: drive.ready }) : String(drive.photos)], drive.checked && ["checked", moment(drive.checked)]].filter(Boolean);
     return [title, failed, h("dl", {}, facts.map(([name, value]) => h("div", {}, h("dt", {}, t("drive." + name)), h("dd", {}, value)))),
       ready && used && h("p", { class: "gap" }, t("drive.in_use")),
       h("div", { class: "buttons" }, ready && !used && button(t("drive.use"), () => { save({ photos: { source: "drive" } }); go("photos"); }, "main"),
-        h("a", { class: "button" + (drive.folder ? "" : " main"), href: "#drive/folders" }, t(drive.folder ? "drive.change" : "drive.choose")), out)];
+        h("a", { class: "button" + (drive.folder ? "" : " main"), href: "#drive/folders" }, t(drive.folder ? "drive.change" : "drive.choose")), ready && used && button(t("drive.check"), check), out)];
   },
 
   // --- Information ---

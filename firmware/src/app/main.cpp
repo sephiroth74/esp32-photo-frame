@@ -70,6 +70,7 @@ static bool drive_known = false;      // tell_phone() has already looked for it
 static char drive_folder[kMostDriveId] = ""; // where the photos came from until now
 static uint32_t supply_at = 0;        // when to see whether photos are missing, as long as the frame is awake
 static bool supplying = false;        // photos are being downloaded
+static bool check_asked = false;      // people want to know whether there are new ones
 static bool supply_urgent = false;    // and someone is waiting for them
 
 RTC_DATA_ATTR static bool card_full = false; // or write-protected: the last copy could not be saved
@@ -403,6 +404,7 @@ static void answer_phone() {
       picture_known = usage_known = false;
       break;
     case web::Request::Drive: use_drive(); break;
+    case web::Request::Check: check_asked = true, supply_at = now(); break;
     case web::Request::Done: flow.close_requested(now()); break;
     default: break;
     }
@@ -482,6 +484,7 @@ static void tell_phone() {
     status.drive_checked = drive_list.checked;
     status.drive_ready = drive_ready;
   }
+  status.drive_checking = check_asked;
   web::publish(status, settings, on_display());
 }
 
@@ -755,6 +758,27 @@ static bool open_downloaded(Which which, Opened &photo, Problem &problem) {
   return false;
 }
 
+static void supplied(Problem problem, int downloaded) {
+  if (settings.source != Source::Drive)
+    return;
+  if (problem != Problem::None)
+    return trouble = problem, flow.source_late(problem);
+  if (is_far(trouble))
+    trouble = Problem::None;
+  flow.source_ok();
+  if (downloaded && (flow.state().shown == Screen::NoPhotos || flow.state().shown == Screen::Problem))
+    flow.photos_added(now());
+}
+
+// Only the list, because people are waiting for it. The photos come right after.
+static void check_drive() {
+  int downloaded = 0;
+  if (settings.source == Source::Drive)
+    supplied(download(0, true, true, downloaded), downloaded);
+  check_asked = false;
+  supply_at = now();
+}
+
 // The photos for the next changes, so that they go on without internet. During a refresh, and from time to time as long as the
 // frame is awake. On battery the WiFi is turned on only when few are left, or once a day to see whether there are new ones.
 static void stock_up() {
@@ -777,15 +801,7 @@ static void stock_up() {
   Serial.printf("Drive: %d of the next photos are missing%s\n", stock.missing, old ? ", and the list is old" : "");
   int downloaded;
   const Problem problem = download(kAhead, old, false, downloaded);
-  if (settings.source != Source::Drive)
-    return;
-  if (problem != Problem::None)
-    return trouble = problem, flow.source_late(problem);
-  if (is_far(trouble))
-    trouble = Problem::None;
-  flow.source_ok();
-  if (downloaded && (flow.state().shown == Screen::NoPhotos || flow.state().shown == Screen::Problem))
-    flow.photos_added(now());
+  supplied(problem, downloaded);
 }
 
 // While the display refreshes: if the next photo has to be converted, it is done now, and its copy on the card will be ready.
@@ -1040,7 +1056,7 @@ void loop() {
     flow.tick(second);
   }
   if (at_home && now() >= supply_at && !flow.busy() && !flow.pending())
-    stock_up();
+    check_asked ? check_drive() : stock_up();
   run_commands();
   test::run(flow, settings, now());
   delay(10);

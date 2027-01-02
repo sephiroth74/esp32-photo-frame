@@ -100,6 +100,7 @@ With `photos.source` = `drive`, the requests about photos are about those alread
 | `POST drive/finish` | `{"state":"…","code":"…"}` | Ends the sign-in with what was in the address |
 | `GET drive/folders?in=root` | | `{"folders":[{"id":"1aB","name":"2026"}],"photos":12,"more":false}`: what is in a folder. `in` is an `id`, `root`, or `shared` for the folders of other people. `more` = Google has other files there, and `photos` is not complete |
 | `POST drive/folder` | `{"id":"1aB","name":"2026"}` | From now on the photos come from that folder |
+| `POST drive/check` | | Looks at once whether there are new photos in the folder. In the status there is `drive.checking` until it has finished: if `checked` is still the same, Google did not answer. `409` = the source is not Google Drive, or there is no WiFi |
 | `POST drive/out` | | Signs out. The frame forgets the authorization, and the photos that it had downloaded, in any case: a problem means that Google does not know it |
 
 When something goes wrong with Google the answer is `502 {"problem":"…"}`:

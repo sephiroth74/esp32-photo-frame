@@ -11,8 +11,9 @@ namespace pf {
 struct DrivePhoto {
   enum class Kind : uint8_t {
     Prepared, // a .pfr1 file, which is downloaded as it is
-    Readable, // JPEG or PNG
+    Readable, // JPEG
     Other,    // HEIC and the like: only Google can make a JPEG of it
+    Png,      // the board can read it. In the JPEG made by Google what is transparent becomes black
   };
   const char *path; // once downloaded, in the folder of the frame. It ends with .jpg, unless it is Prepared
   const char *id;
@@ -160,6 +161,7 @@ private:
   DriveAnswer download_link(const Buffer<char> &link, Buffer<uint8_t> &data, size_t &length);
   DriveAnswer download_original(const DrivePhoto &photo, Buffer<uint8_t> &data, size_t &length);
   bool opens(const DrivePhoto &photo) const;
+  bool better_whole(const DrivePhoto &photo) const;
   void leave_out_what_does_not_fit(const char *folder, const Turn &turn, Wanted &wanted);
   bool keep(const Turn &turn, size_t which, const Buffer<uint8_t> &data, size_t length);
   bool make_room(const char *folder, const Turn &turn, size_t which, size_t bytes);

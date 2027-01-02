@@ -88,8 +88,10 @@ static DrivePhoto::Kind kind_of(const char *name, const char *kind, bool &photo)
   photo = true;
   if (is_pfr(name))
     return Kind::Prepared;
-  if (!std::strcmp(kind, "image/jpeg") || !std::strcmp(kind, "image/png"))
+  if (!std::strcmp(kind, "image/jpeg"))
     return Kind::Readable;
+  if (!std::strcmp(kind, "image/png"))
+    return Kind::Png;
   photo = !std::strncmp(kind, "image/", 6) && std::strcmp(kind, "image/svg+xml");
   return Kind::Other;
 }
@@ -482,8 +484,14 @@ bool DrivePhotos::use_list(DriveList &list) {
 
 bool DrivePhotos::opens(const DrivePhoto &photo) const {
   return (photo.kind == DrivePhoto::Kind::Prepared && photo.bytes <= kLargest) ||
-         (photo.kind == DrivePhoto::Kind::Readable && photo.bytes <= std::min(config_.limits.bytes, kLargest) &&
-          int64_t(photo.size.w) * photo.size.h <= config_.limits.pixels);
+         ((photo.kind == DrivePhoto::Kind::Readable || photo.kind == DrivePhoto::Kind::Png) &&
+          photo.bytes <= std::min(config_.limits.bytes, kLargest) && int64_t(photo.size.w) * photo.size.h <= config_.limits.pixels);
+}
+
+// Without asking Google for a smaller copy. Drawings and logos are small PNG files; the large ones are photos.
+bool DrivePhotos::better_whole(const DrivePhoto &photo) const {
+  constexpr uint32_t kSmall = 500000;
+  return photo.kind == DrivePhoto::Kind::Prepared || (photo.kind == DrivePhoto::Kind::Png && photo.bytes <= kSmall && opens(photo));
 }
 
 // How long the long side has to be, for the short one to be enough whichever way the frame hangs.
@@ -661,7 +669,7 @@ DrivePhotos::Outcome DrivePhotos::fetch(const Turn &turn, int ahead, bool again,
       DriveAnswer answer = DriveAnswer::Refused;
       if (pass == 1)
         answer = download_link(links[i], data, length);
-      else if (photo.kind != DrivePhoto::Kind::Prepared)
+      else if (!better_whole(photo))
         answer = ask_link(photo, links[i]);
       if (pass == 0 && answer == DriveAnswer::Ok && links[i].size()) {
         going = host_.go_on();

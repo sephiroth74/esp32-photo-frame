@@ -298,6 +298,20 @@ const api = {
   async drive_finish(state, code) { return (await this.drive("POST", "finish", { state, code })).problem; },
   async drive_look(folder) { return this.drive("GET", "folders?in=" + folder); },
   async drive_choose({ id, name }) { return !(await this.drive("POST", "folder", { id, name })).problem; },
+  // false = Google did not answer.
+  async drive_check() {
+    this.busy++;
+    try {
+      const { checked } = this.state.drive;
+      if ((await this.call("POST", "drive/check")).status !== 200) return false;
+      for (let i = 0; i < 90; i++) { // it may be changing the photo
+        await this.wait(1000);
+        this.take(await this.call("GET", "status"));
+        if (!this.state.drive.checking) break;
+      }
+      return this.state.drive.checked !== checked;
+    } finally { this.busy--; }
+  },
   async drive_out() { return (await this.drive("POST", "out")).problem; },
 
   async setup(home, settings) {

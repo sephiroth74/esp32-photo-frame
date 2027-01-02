@@ -208,6 +208,8 @@ static void test_status() {
   CHECK(has(status_of(s, settings), "\"photos\":12}"));
   s.drive_checked = 1798840000, s.drive_ready = 3;
   CHECK(has(status_of(s, settings), "\"photos\":12,\"ready\":3,\"checked\":1798840000000}"));
+  s.drive_checking = true;
+  CHECK(has(status_of(s, settings), "\"checking\":true,\"photos\":12"));
 
   const FolderName folders[] = {{"2025"}, {"2025/mare"}};
   Buffer<char> list;

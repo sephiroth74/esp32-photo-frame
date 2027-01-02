@@ -135,6 +135,7 @@ People sign in to their own Drive, on Google's page: the password is never enter
 - **Coming back** is automatic. If there is no folder yet, the page asks for it at once.
 - **The folder:** you open one after the other, starting from My Drive or from those shared with you. Each one says how many photos it has, to recognise the right one. The photos in the folders inside it count too. My Drive as a whole cannot be chosen.
 - **Photos:** how many there are in the folder, and how many are already on the frame. Show these photos makes Google Drive the source.
+- **Check now** reads the folder again at once, and says how many more photos there are. Otherwise the frame does it every hour on the USB cable, and once a day on battery.
 - **Sign out** tells Google too, and erases the photos that the frame had downloaded. Those in the Drive stay where they are.
 
 | If this happens | What you see |

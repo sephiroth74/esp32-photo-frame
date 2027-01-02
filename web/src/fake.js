@@ -57,6 +57,7 @@ const Fake = (() => {
 
   return {
     networks: [["Rossi", 3], ["Studio", 2], ["Vicini", 1], ["Ospiti", 2, "open"]],
+    added: 11, // photos that someone put on Google Drive
     still: false,
     async load() {
       const query = new URLSearchParams(location.search);
@@ -140,6 +141,7 @@ const Fake = (() => {
       return { problem: "", folders: (found[id] || []).map(([name]) => ({ id: name, name })), photos: counts[id] || 0, more: counts[id] === 300 };
     },
     async drive_choose({ name }) { drive(); state.drive.folder = name; return true; },
+    async drive_check() { await wait(1200); if (Fake.google) return false; state.drive.photos += Fake.added; state.drive.checked = "2027-01-01T14:02"; return true; },
     async drive_out() { await wait(900); state.drive = { state: "off" }; if (state.settings.photos.source === "drive") { state.settings.photos.source = "card"; state.photos = Scenes; } return Fake.google || ""; },
   };
 })();

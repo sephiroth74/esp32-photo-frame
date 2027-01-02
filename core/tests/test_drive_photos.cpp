@@ -413,6 +413,16 @@ static void test_failures() {
   }
 }
 
+// Google turns what is transparent into black. A large PNG, instead, is a photo.
+static void test_drawings() {
+  Google google;
+  google.files = {{"small", {"small.png", "top", "image/png"}}, {"large", {"large.png", "top", "image/png"}}, {"photo", {"photo.jpg"}}};
+  google.files["small"].bytes = google.files["photo"].bytes = 400000;
+  DrivePhotos::Turn turn;
+  CHECK(DrivePhotos(google, config()).fetch(turn, 3, false, 1).downloaded == 3);
+  CHECK(google.count("alt=media") == 1 && google.count("small?alt=media") == 1 && google.count("fields=thumbnailLink") == 2);
+}
+
 static void test_room() {
   Google google;
   for (int i = 1; i <= 9; i++)
@@ -467,6 +477,7 @@ int main() {
   test_download();
   test_changes();
   test_failures();
+  test_drawings();
   test_room();
   test_many();
   return test_result();
