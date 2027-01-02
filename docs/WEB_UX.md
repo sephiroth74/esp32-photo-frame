@@ -49,7 +49,7 @@ It only appears to those who type the address: the QR code already contains the 
 |---|---|
 | Wrong code | How many attempts are left |
 | Five wrong codes | How long to wait, one minute |
-| The frame is asleep or the phone is on another network | "The frame isn't answering" and how to wake it up |
+| The frame is asleep or the phone is on another network | "The frame isn't answering" and how to wake it up. The page keeps looking for it, and opens again by itself |
 
 ## Photos
 
@@ -109,6 +109,8 @@ The list shows the photos already on the frame, and the title says how many ther
 <img src="images/web/frame.png" width="180"> <img src="images/web/frame-other.png" width="180"> <img src="images/web/frame-texts.png" width="180">
 
 All the [settings](SETTINGS.md), in seven rows. Changing the source does not change the display by itself: "Update now" shows a photo of the new one. Google Drive is always among the sources: as long as there is no folder, choosing it or pressing its link leads to [its page](#google-drive). Each row shows its current value without being opened. The small frame stays at the top while you scroll. Opening "Photos turned the other way" shows one of those photos as an example.
+
+"When they change" goes from every 15 minutes to every week, or "Only manually": then the photo changes only with NEXT, or with "Change photo" on the Photos page. With "Your phone" as the source this row is disabled, because nothing changes until other photos are sent.
 
 For brightness, contrast and saturation, 0 is the value recommended for the panel.
 

@@ -1,5 +1,6 @@
 // Who may use the web interface, and the messages it exchanges with the pages.
 #include "photoframe/web_api.h"
+#include "photoframe/local_name.h"
 #include "test_util.h"
 #include <set>
 
@@ -31,6 +32,59 @@ static void test_names() {
     CHECK_MSG(is_our_host(ours, names, ip), "%s", ours);
   for (const char *other : {"", ":80", "captive.apple.com", "photoframe-0c.local", "192.168.1.8", "192.168.1.870", "photoframe-0b.local.evil.com"})
     CHECK_MSG(!is_our_host(other, names, ip), "%s", other);
+}
+
+// A question as computers send it: kinds are those asked about the same name, written in full only the first time.
+static std::vector<uint8_t> question(const char *host, std::vector<int> kinds) {
+  std::vector<uint8_t> packet = {0x12, 0x34, 0, 0, 0, uint8_t(kinds.size()), 0, 0, 0, 0, 0, 0};
+  for (size_t i = 0; i < kinds.size(); i++) {
+    if (i) {
+      packet.insert(packet.end(), {0xC0, 12});
+    } else {
+      packet.push_back(uint8_t(std::strlen(host)));
+      packet.insert(packet.end(), host, host + std::strlen(host));
+      const uint8_t local[] = {5, 'l', 'o', 'c', 'a', 'l', 0};
+      packet.insert(packet.end(), local, local + sizeof(local));
+    }
+    packet.insert(packet.end(), {0, uint8_t(kinds[i]), 0x80, 1});
+  }
+  return packet;
+}
+
+static void test_local_name() {
+  const char host[] = "photoframe-0b";
+  uint8_t answer[kMostNoIpv6];
+  const auto ask = [&](const std::vector<uint8_t> &q, bool to_all) { return say_no_ipv6(q.data(), q.size(), host, to_all, answer); };
+  constexpr int kIpv4 = 1, kPointer = 12, kIpv6 = 28, kHttps = 65;
+
+  const std::string name = std::string("\x0d") + host + "\x05local" + '\0';
+  const std::string only_ipv4 = name + std::string("\0\x01\x40", 3);
+  CHECK(ask(question("PhotoFrame-0B", {kIpv4, kIpv6}), true) == 12 + name.size() + 10 + only_ipv4.size()); // capitals do not count
+  CHECK(!std::memcmp(answer, "\0\0\x84\0\0\0\0\1\0\0\0\0", 12) && !std::memcmp(answer + 12, name.data(), name.size()));
+  CHECK(!std::memcmp(answer + 12 + name.size(), "\0\x2f\x80\1\0\0\0\x78\0", 9) && answer[12 + name.size() + 9] == only_ipv4.size());
+  CHECK(!std::memcmp(answer + 12 + name.size() + 10, only_ipv4.data(), only_ipv4.size()));
+
+  // Programs that ask by themselves want their question back.
+  CHECK(ask(question(host, {kIpv6}), false) == 12 + name.size() + 4 + name.size() + 10 + only_ipv4.size());
+  CHECK(!std::memcmp(answer, "\x12\x34\x84\0\0\1\0\1", 8) && !std::memcmp(answer + 12 + name.size(), "\0\x1c\0\1", 4));
+  CHECK(!ask(question(host, {kIpv4, kIpv6}), false) && ask(question(host, {kHttps}), true));
+
+  CHECK(!ask(question(host, {kIpv4}), true) && !ask(question(host, {kPointer}), true)); // others answer to these
+  for (const char *other : {"photoframe-0c", "photoframe-0", "photoframe-0bb", "b"})
+    CHECK_MSG(!ask(question(other, {kIpv6}), true), "%s", other);
+  std::vector<uint8_t> packet = question(host, {kIpv6});
+  packet[2] = 0x84; // the answer of someone else
+  CHECK(!ask(packet, true));
+
+  // Cut anywhere, or made to never end.
+  const std::vector<uint8_t> whole = question(host, {kIpv4, kIpv6});
+  for (size_t size = 0; size < whole.size(); size++)
+    CHECK_MSG(!ask(std::vector<uint8_t>(whole.begin(), whole.begin() + long(size)), true), "%zu", size);
+  for (const std::vector<uint8_t> &name : std::vector<std::vector<uint8_t>>{{0xC0, 12}, {1, 'a', 0xC0, 12}, {0xC0, 200}, {0xFF, 0xFF}, {64}, {63, 'a'}}) {
+    packet = {0, 0, 0, 0, 0xFF, 0xFF, 0, 0, 0, 0, 0, 0};
+    packet.insert(packet.end(), name.begin(), name.end());
+    CHECK(!ask(packet, true));
+  }
 }
 
 static void test_code() {
@@ -272,6 +326,7 @@ int main() {
   test_details();
   test_photos();
   test_names();
+  test_local_name();
   test_code();
   test_sessions();
   test_status();

@@ -116,7 +116,7 @@ void run(Flow &flow, Settings &settings, uint32_t now_s) {
       while (true)
         delay(1000);
     } else {
-      Serial.println("commands: status, settings, set JSON, press MS, every SECONDS, usb on|off|auto, battery PERCENT [N], home on|off, clock, crash, hang");
+      Serial.println("commands: status, settings, set JSON, press MS, every SECONDS, usb on|off|auto, battery PERCENT [N], home on|off, card on|off, clock, crash, hang");
     }
     Serial.println("done");
   }

@@ -2,7 +2,7 @@
 
 What the [web pages](WEB_UX.md) ask the frame, and what an app can ask too. The server is `firmware/src/network/web.cpp`; the JSON is written and read by `core/src/app/web_api.cpp`, tested in `core/tests/test_web.cpp`.
 
-Everything is under `http://<address>/api/v1/`, in JSON. Any other path answers with the page. The address is the one on the Connect screen: a number, or `photoframe-a7.local`, where the last two characters differ for every frame. On the network created by the frame it is always `192.0.2.1`.
+Everything is under `http://<address>/api/v1/`, in JSON. Any other path answers with the page. The address is the one on the Connect screen: a number, or `photoframe-a7.local`, where the last two characters differ for every frame. On the network created by the frame it is always `192.0.2.1`. The frame has no IPv6 address, and says so to those who look for it: otherwise computers wait five seconds at every request.
 
 ## Who can ask
 

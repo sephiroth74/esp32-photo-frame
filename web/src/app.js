@@ -13,8 +13,8 @@ const day = date => new Date(date + "T12:00").toLocaleDateString(locale, { day: 
 const amount = (n, unit, unitDisplay = "long") => new Intl.NumberFormat(locale, { style: "unit", unit, unitDisplay, maximumFractionDigits: 1 }).format(n);
 const chipSize = n => n >= 1048576 ? amount(n / 1048576, "megabyte", "short") : amount(Math.round(n / 1024), "kilobyte", "short"); // as chips count it
 const bytes = n => n >= 1e9 ? amount(n / 1e9, "gigabyte", "short") : amount(n / 1e6, "megabyte", "short");
-const every = minutes => minutes % 10080 === 0 ? amount(minutes / 10080, "week") : minutes % 1440 === 0 ? amount(minutes / 1440, "day")
-  : minutes % 60 === 0 ? amount(minutes / 60, "hour") : amount(minutes, "minute");
+const every = minutes => (minutes % 10080 === 0 ? amount(minutes / 10080, "week") : minutes % 1440 === 0 ? amount(minutes / 1440, "day")
+  : minutes % 60 === 0 ? amount(minutes / 60, "hour") : amount(minutes, "minute")).replace(/^1\s/, ""); // every hour, not every 1 hour
 
 // --- Elements ---
 
@@ -873,10 +873,12 @@ const pages = {
           S.drive && driveSource(),
         ].filter(Boolean).map(([value, note, disabled, elsewhere]) => choice("source", value, photos.source, t("frame.source." + value), note, value => { if (!elsewhere) return save({ photos: { source: value } }); go(elsewhere); show(); }, disabled))),
         photos.source === "card" && S.card.present && picker("folder", t("frame.folder"), [["", t("frame.folder.all")], ...new Set([...S.folders || [], photos.folder].filter(Boolean))].map(one => Array.isArray(one) ? one : [one, one]), photos.folder, folder => save({ photos: { folder } }))),
-      !direct() && row("change", t("frame.change"), !change.by_itself ? t("frame.change.press") : t(change.night_pause ? "frame.change.summary_night" : "frame.change.summary", { every: every(change.every_minutes), from: clock(change.night_from), to: clock(change.night_to) }),
-        toggle("by_itself", change.by_itself, t("frame.change.by_itself"), !change.by_itself && t("frame.change.press"), by_itself => save({ change: { by_itself } })),
+      direct() ? h("div", { class: "off", "aria-disabled": "true" }, h("b", {}, t("frame.change")), h("span", {}, t("frame.change.phone")))
+      : row("change", t("frame.change"), !change.by_itself ? t("frame.change.manual") : t(change.night_pause ? "frame.change.summary_night" : "frame.change.summary", { every: every(change.every_minutes), from: clock(change.night_from), to: clock(change.night_to) }),
+        picker("every", t("frame.change.when"), [...[...new Set([15, 30, 60, 120, 240, 480, 720, 1440, 10080, change.every_minutes])].sort((a, b) => a - b).map(n => [n, t("frame.change.summary", { every: every(n) })]), ["manual", t("frame.change.manual")]],
+          change.by_itself ? change.every_minutes : "manual", n => save({ change: n === "manual" ? { by_itself: false } : { by_itself: true, every_minutes: +n } })),
+        !change.by_itself && h("small", {}, t("frame.change.manual.what")),
         change.by_itself && [
-          picker("every", t("frame.change.every"), [15, 30, 60, 120, 240, 480, 720, 1440, 10080].map(n => [n, every(n)]), change.every_minutes, n => save({ change: { every_minutes: +n } })),
           h("small", {}, t("frame.change.battery")),
           toggle("night", change.night_pause, t("frame.change.night"), "", night_pause => save({ change: { night_pause } })),
           change.night_pause && h("div", { class: "pair" }, ["from", "to"].map(end => h("label", {}, h("b", {}, t("frame.change." + end)), h("input", field("night" + end, { type: "time", value: change["night_" + end], onchange: e => e.target.value && save({ change: { ["night_" + end]: e.target.value } }) }))))),
@@ -1060,7 +1062,7 @@ const pages = {
       : h("p", {}, t("setup.ready.own"))];
   },
 
-  away: () => [h("h1", {}, t("away.title")), h("p", {}, t("away.what")), h("p", {}, t("away.check")), h("div", { class: "buttons" }, button(t("retry"), async () => { S.mode = await api.reach(); show(); }, "main"))],
+  away: () => [h("h1", {}, t("away.title")), h("p", {}, t("away.what")), h("p", {}, t("away.check")), h("div", { class: "buttons" }, button(t("retry"), async () => { S.mode = await during(t("away.looking"), () => api.reach()); show(); }, "main"))],
   finished: () => [h("h1", {}, t("finished.title")), h("p", {}, t("finished.what")), h("p", {}, t("finished.again"))],
 };
 

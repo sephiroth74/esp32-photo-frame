@@ -1,4 +1,5 @@
 #include "network/radio.h"
+#include "photoframe/local_name.h"
 #include <DNSServer.h>
 #include <ESPmDNS.h>
 #include <WiFi.h>
@@ -6,6 +7,8 @@
 #include <atomic>
 #include <esp_mac.h>
 #include <esp_wifi.h>
+#include <lwip/tcpip.h>
+#include <lwip/udp.h>
 #include <mutex>
 
 using namespace pf;
@@ -83,6 +86,38 @@ static void answer_to_name() {
   MDNS.addService("http", "tcp", 80);
 }
 
+// The library that answers to the name never says that there is no IPv6 address, and computers wait for it. So the questions come
+// here first. It runs in the task of the network, which has little stack.
+static udp_recv_fn library = nullptr;
+constexpr uint16_t kMdnsPort = 5353;
+
+static void hear(void *arg, udp_pcb *pcb, pbuf *packet, const ip_addr_t *from, u16_t port) {
+  static const FrameNames mine = names();
+  static uint8_t query[512], answer[kMostNoIpv6];
+  const bool to_all = port == kMdnsPort;
+  const size_t size = packet && IP_IS_V4(from) && packet->tot_len <= sizeof(query) ? pbuf_copy_partial(packet, query, sizeof(query), 0) : 0;
+  if (const size_t length = size ? say_no_ipv6(query, size, mine.host, to_all, answer) : 0)
+    if (pbuf *out = pbuf_alloc(PBUF_TRANSPORT, u16_t(length), PBUF_RAM)) {
+      const ip_addr_t everybody = IPADDR4_INIT_BYTES(224, 0, 0, 251);
+      pbuf_take(out, answer, u16_t(length));
+      udp_sendto_if(pcb, out, to_all ? &everybody : from, port, ip_current_input_netif());
+      pbuf_free(out);
+    }
+  library(arg, pcb, packet, from, port);
+}
+
+static void hear_questions() {
+  static std::atomic<uint32_t> looked{0};
+  if (!announced || millis() - looked < 1000) // the library starts and stops listening when it wants
+    return;
+  looked = millis();
+  LOCK_TCPIP_CORE();
+  for (udp_pcb *pcb = udp_pcbs; pcb; pcb = pcb->next)
+    if (pcb->local_port == kMdnsPort && pcb->recv && pcb->recv != hear)
+      library = pcb->recv, pcb->recv = hear;
+  UNLOCK_TCPIP_CORE();
+}
+
 void join(const JoinRequest &network, bool worked_before) {
   std::lock_guard lock(busy);
   begin();
@@ -99,6 +134,7 @@ void join(const JoinRequest &network, bool worked_before) {
 }
 
 Joining state() {
+  hear_questions();
   if (joining == Joining::Trying && millis() - started > kMostWait + 5000) {
     joining = reason();
     esp_wifi_disconnect();

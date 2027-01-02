@@ -1,21 +1,21 @@
 // The real frame. Every function here is a request described in docs/API.md.
 const api = {
   state: null,
-  quiet: false, // the page asked for something by itself: it does not keep the frame awake
   busy: 0, // requests during which the status is not asked for
   saves: 0,
 
-  async send(method, path, body, seconds, read) {
+  // quiet: the page asks for it by itself, so it does not keep the frame awake.
+  async send(method, path, body, seconds, read, quiet) {
     const stop = new AbortController(), timer = setTimeout(() => stop.abort(), seconds * 1000);
     try {
-      return await read(await fetch("/api/v1/" + path, { method, body: body && JSON.stringify(body), signal: stop.signal, cache: "no-store", headers: { "X-Photo-Frame": this.quiet ? "quiet" : "1" } }));
+      return await read(await fetch("/api/v1/" + path, { method, body: body && JSON.stringify(body), signal: stop.signal, cache: "no-store", headers: { "X-Photo-Frame": quiet ? "quiet" : "1" } }));
     } finally { clearTimeout(timer); }
   },
-  call(method, path, body, seconds = 8) {
+  call(method, path, body, seconds = 15, quiet = false) { // finding the frame may take five seconds more
     return this.send(method, path, body, seconds, async answer => {
       const text = await answer.text();
       return { status: answer.status, ...(text[0] === "[" ? { list: JSON.parse(text) } : text ? JSON.parse(text) : {}) };
-    });
+    }, quiet);
   },
   wait: ms => new Promise(done => setTimeout(done, ms)),
 
@@ -46,30 +46,30 @@ const api = {
   },
 
   plain() { return JSON.stringify({ ...this.state, list: 0, photos: 0, shown: 0, details: 0 }); }, // without the images
-  // Looks every few seconds if the frame is still there and if something changed.
+  // Looks every few seconds if the frame is still there, or if it is back, and if something changed.
   watch(changed) {
-    let missed = 0;
+    let missed = 0, asking = false;
     setInterval(async () => {
-      if (document.hidden || this.busy || this.state.mode !== "ready") return;
+      if (document.hidden || this.busy || asking || (this.state.mode !== "ready" && this.state.mode !== "away")) return;
       const before = this.plain(), { saves, state: { picture } } = this;
-      this.quiet = true;
+      asking = true;
       try {
-        const status = await this.call("GET", "status", null, 5);
+        const status = await this.call("GET", "status", null, 12, true);
         missed = 0;
         if (this.saves !== saves || this.busy) return; // the answer may be older than what was just chosen
         this.take(status);
-        await this.see();
-      } catch { if (++missed === 3) this.state.mode = "away"; } finally { this.quiet = false; }
+        await this.see(true);
+      } catch { if (++missed === 3) this.state.mode = "away"; } finally { asking = false; }
       if (this.plain() !== before) changed(this.state.picture !== picture);
     }, 5000);
   },
 
   // The picture on the display, when there is a new one. The original photos received until now were those after the old one.
-  async see() {
+  async see(quiet) {
     const { state } = this, { picture: tag, outdated } = state;
     if (state.mode !== "ready") return;
     if (state.seen === tag) { if (state.shown && !outdated) state.shown.look = look(); return; }
-    const shown = tag && await this.send("GET", "photo", null, 15, async answer => answer.ok && Engine.open(new Uint8Array(await answer.arrayBuffer())));
+    const shown = tag && await this.send("GET", "photo", null, 15, async answer => answer.ok && Engine.open(new Uint8Array(await answer.arrayBuffer())), quiet);
     Object.assign(state, { seen: tag, photos: [], looked: {}, shown: shown ? { tag, pixels: shown, look: outdated ? "" : look() } : null });
   },
   // An original photo of the card, in small, from the current one onwards. null if there are no others. A rough one is the
@@ -225,13 +225,13 @@ const api = {
       await this.call("POST", path, body);
       for (let missed = 0; missed < 3;) {
         await this.wait(1000);
-        try { this.take(await this.call("GET", "status", null, 5)); missed = 0; } catch { missed++; continue; }
+        try { this.take(await this.call("GET", "status", null, 12)); missed = 0; } catch { missed++; continue; }
         if (!this.state.refreshing) break;
       }
       await this.see();
     } finally { this.busy--; }
   },
-  async reach() { try { return this.take(await this.call("GET", "status", null, 5)).mode; } catch { return "away"; } },
+  async reach() { try { return this.take(await this.call("GET", "status")).mode; } catch { return "away"; } },
   async retry() { await this.reach(); },
 
   async sign_in(code) {
