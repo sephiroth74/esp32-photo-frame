@@ -105,7 +105,8 @@ const Fake = (() => {
     async upload(photo, progress) {
       for (let i = 1; i <= 12; i++) { await wait(90); progress(i / 12); }
       if (Fake.gone) throw "gone";
-      Object.assign(photo, { id: Math.max(0, ...Scenes.map(s => s.id), ...state.photos.map(s => s.id)) + 1, path: "Photo Frame/" + photo.file, pixels: null, wide: photo.source.width > photo.source.height });
+      photo.source ||= await canvasOf(photo.body); // here the photos stay whole
+      Object.assign(photo, { id: Math.max(0, ...Scenes.map(s => s.id), ...state.photos.map(s => s.id)) + 1, path: "Photo Frame/" + photo.file, pixels: photo.prepared ? photo.pixels : null });
       state.photos = [photo, ...state.photos];
       return "";
     },

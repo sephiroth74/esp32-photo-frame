@@ -93,15 +93,21 @@ const toStep = (name, value) => Math.round(10 * Math.log(value / ADJUST[name][0]
 const fromStep = (name, step) => ADJUST[name][0] * ADJUST[name][1] ** (step / 10);
 
 // The one that people put together with this photo, if it is known.
-const companion = photo => photo?.adjust.with && (S.list?.includes(photo) ? S.list : S.photos).find(one => one.path === photo.adjust.with);
+const companion = photo => photo?.adjust.with && (chosenPhotos().includes(photo) ? chosenPhotos() : S.list?.includes(photo) ? S.list : S.photos).find(one => one.path === photo.adjust.with);
+// The photos that share the screen with this one because people said so, in the order of the display.
+function together(photo) {
+  const other = companion(photo), wide = one => one.source ? one.source.width > one.source.height : one.wide;
+  if (!other || [photo, other].some(one => wide(one) === !portrait())) return [photo];
+  return photo.adjust.second ? [other, photo] : [photo, other];
+}
 function partsFor(photo) {
-  const joined = turned(photo) && companion(photo), together = joined && joined.source && turned(joined);
-  const fit = together ? "pairs" : turned(photo) ? photo.adjust.fit || S.settings.photos.turned_other_way : "crop";
+  const joined = turned(photo) && companion(photo), both = joined && joined.source && turned(joined);
+  const fit = both ? "pairs" : turned(photo) ? photo.adjust.fit || S.settings.photos.turned_other_way : "crop";
   const part = one => ({ photo: one, pixels: pixelsOf(one), image: { ...S.settings.image, ...one.adjust }, fit: fit === "pairs" ? "whole" : fit });
-  if (together) return photo.adjust.second ? [part(joined), part(photo)] : [part(photo), part(joined)];
-  if (fit !== "pairs") return [part(photo)];
+  if (both) return photo.adjust.second ? [part(joined), part(photo)] : [part(photo), part(joined)];
+  if (fit !== "pairs" || direct() || chosenPhotos().includes(photo)) return [part(photo)]; // without the card, no others will be there
   const index = S.photos.indexOf(photo);
-  const other = [...S.photos.slice(index + 1), ...S.photos.slice(0, Math.max(0, index))].find(one => one.id !== photo.id && turned(one) && !one.adjust.with && (one.adjust.fit || "pairs") === "pairs");
+  const other = [...S.photos.slice(index + 1), ...S.photos.slice(0, Math.max(0, index))].find(one => one.path !== photo.path && turned(one) && !one.adjust.with && (one.adjust.fit || "pairs") === "pairs");
   return other ? [part(photo), part(other)] : [part(photo)];
 }
 
@@ -129,7 +135,7 @@ function better(draw) {
   return photo ? { ...photo.from, photo } : null;
 }
 // What is in the preview, and what it still needs from the frame. On the page of a single photo, maybe the other one of a pair.
-const drawn = () => show.page === "photo" ? opened : preview().draw;
+const drawn = () => show.page === "photo" ? opened : show.page === "new" ? chosen?.items[chosen.at]?.photo : preview().draw;
 function missing() {
   if (show.page === "frame") return preview().missing;
   if (show.page !== "photo" || !api.example || !opened?.ready || opened.prepared || companion(opened)) return null;
@@ -194,7 +200,7 @@ async function loadPhoto(photo) {
       const { file, shape, ...about } = got;
       Object.assign(photo, about);
       await take(got, false);
-    } else if (still()) { photo.problem = "damaged"; }
+    } else if (still() && photo.problem === "missing") S.stale = true; // the list was older than this
   } catch (error) { console.error(error); await api.wait(4000); } // and it tries again
   photo.opening = false;
   if (still() && !photo.ready) show(false, true);
@@ -390,17 +396,17 @@ async function save(patch, visible) {
 const go = hash => { location.hash = hash; };
 const photoAt = argument => argument && S.list?.find(photo => photo.path === decodeURIComponent(argument));
 function show(slowly, keepMessage) {
-  const focus = document.activeElement?.dataset.key, scroll = scrollY;
+  const focus = document.activeElement?.dataset.key, scroll = scrollY, along = document.querySelector(".strip")?.scrollLeft;
   let [name, argument] = location.hash.slice(1).split("/");
   const ready = S.mode === "ready";
   if (!ready) name = S.mode;
-  else if (!(S.pages.includes(name) || name === "skipped") && !(["photo", "pair"].includes(name) && photoAt(argument))) name = S.pages[0];
+  else if (!(S.pages.includes(name) || name === "skipped" || (name === "new" && chosen)) && !(["photo", "pair"].includes(name) && photoAt(argument))) name = S.pages[0];
   if (!ready) $("page").inert = false; // the frame is gone while it was doing something
   document.documentElement.lang = locale;
   const view = { wall: "", photo: null, back: null, bar: () => bar(null) };
   const content = pages[name](argument, view);
   show.page = name;
-  const tab = { photo: "photos", pair: "photos", skipped: "photos" }[name] || name;
+  const tab = { photo: "photos", pair: "photos", new: "photos", skipped: "photos" }[name] || name;
   document.title = ready ? `${t("nav." + tab)} – Photo Frame` : "Photo Frame";
   const walled = ready && S.pages.includes("frame");
   document.body.className = walled ? "walled" : ready ? "" : "alone";
@@ -411,7 +417,7 @@ function show(slowly, keepMessage) {
   $("nav").replaceChildren(...S.pages.map(page => h("a", { href: "#" + page, "aria-current": page === tab && "page" }, h("i", {}, icon(page)), t("nav." + page))));
   $("top").replaceChildren(...[
     view.back && button(icon("back"), view.back, "", { "aria-label": t("back") }),
-    ready && S.display === "connect" && name !== "photos" && button(t("done"), finish, "end"),
+    ready && S.display === "connect" && name !== "photos" && name !== "new" && button(t("done"), finish, "end"),
     (name === "setup" || name === "code") && button(NAMES[locale === "it" ? "en" : "it"], () => language(locale === "it" ? "en" : "it"), "end"),
   ].filter(Boolean));
   document.body.classList.toggle("back", !!view.back);
@@ -425,6 +431,7 @@ function show(slowly, keepMessage) {
   setBar(view.bar, keepMessage);
   if (focus) document.querySelector(`[data-key="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
   if (show.last === name + argument) scrollTo(0, scroll); else scrollTo(0, 0);
+  if (along) document.querySelector(".strip")?.scrollTo(along, 0);
   show.last = name + argument;
 }
 function language(code) {
@@ -548,7 +555,7 @@ async function putTogether(first, second) {
   await new Promise(done => addEventListener("hashchange", done, { once: true })); // it draws the page, and would hide the message
   [first, second].some(isShown) ? saved(t("pair.joined")) : say(t("pair.joined"));
 }
-const isShown = photo => S.photo.some(one => one.path === photo.path);
+const isShown = photo => S.photo.some(one => one.path === photo.path) || leaving.includes(photo);
 
 let listing = false;
 async function fetchList() {
@@ -566,27 +573,73 @@ async function erase(photos) {
   say(failed ? tn("photos.not_deleted", failed) : tn("photos.deleted", photos.length));
 }
 
-// The photos are prepared and sent one at a time. Those that have not arrived stay in the queue, to try again.
+// Photos chosen on the phone that are still there: people look at them and adjust them before they leave. at: the one being
+// adjusted. They all stay in the memory of the phone, and sending the most takes about one minute with this page open.
+const MOST = 20;
+let chosen = null;
+const chosenPhotos = () => chosen ? chosen.items.map(item => item.photo).filter(Boolean) : [];
+const openFile = item => item.opening ||= Files.open(item.file, S.panel).then(photo => {
+  photo.wide = photo.source.width > photo.source.height;
+  return item.photo = Object.assign(photo, { path: "new/" + item.number, id: "new/" + item.number, known: true });
+});
+const unopened = (item, why) => why === "panel" ? `${item.file.name}: ${t("skipped.panel")}` : t("photos.unreadable", { name: item.file.name });
 async function addFiles(files) {
   if (direct() && files.length > 2) return ask(t("direct.too_many"), t("direct.too_many.what"), t("ok"), "main", "");
-  queue = files.map(file => ({ file, progress: 0 }));
-  if (direct() && files.length === 2) {
-    show();
-    try {
-      const both = [];
-      for (const item of queue) both.push(item.photo = await Files.open(item.file, S.panel));
-      if (await cannotJoin(...both.map(({ source, name, prepared }) => ({ name, prepared, wide: source.width > source.height })))) { queue = []; return show(); }
-    } catch {} // sendQueue() says which one cannot be opened
+  if (files.length > MOST) {
+    if (!await ask(t("new.too_many", { n: MOST }), t("new.too_many.what", { total: files.length, n: MOST }), t("new.first", { n: MOST }), "main")) return;
+    files = files.slice(0, MOST);
   }
-  await sendQueue();
+  const mine = chosen = { items: files.map((file, number) => ({ file, number, progress: 0 })), at: 0 };
+  go("new");
+  for (const item of [...mine.items]) {
+    try { await openFile(item); } catch (why) {
+      if (chosen !== mine) return;
+      await ask(t("photos.skipped.one", { n: 1 }), unopened(item, why), t("ok"), "main", "");
+      const index = mine.items.indexOf(item);
+      mine.items.splice(index, 1);
+      if (mine.at > index || mine.at === mine.items.length) mine.at = Math.max(0, mine.at - 1);
+    }
+    if (chosen !== mine) return;
+    if (!mine.items.length) return leaveChosen();
+    show(false, true);
+  }
+  if (!direct() || mine.items.length < 2) return;
+  const [first, second] = chosenPhotos();
+  if (await cannotJoin(first, second)) { if (chosen === mine) leaveChosen(); return; }
+  pairChosen(first, second);
+}
+function leaveChosen() { chosen = null; go("photos"); show(); }
+function pairChosen(first, second) {
+  first.adjust.with = second.path; second.adjust.with = first.path;
+  second.adjust.second = true; delete first.adjust.second;
+  chosen.items.sort((a, b) => !!a.photo.adjust.second - !!b.photo.adjust.second);
+  show(false, true);
+}
+// Only those in the preview stay open.
+function openChosen(needed) {
+  for (const photo of chosenPhotos()) {
+    if (photo.prepared) continue;
+    if (!needed.includes(photo)) photo.source = photo.pixels = null;
+    else if (!photo.source && !photo.opening) photo.opening = canvasOf(photo.body).then(source => { Object.assign(photo, { source, pixels: null, opening: null }); show(false, true); });
+  }
+}
+function sendChosen() {
+  queue = chosen.items;
+  chosen = null;
+  go("photos");
+  return sendQueue();
 }
 // Without the SD card and without Drive, the frame only has the photo that the phone sent last, or the two that share the
 // screen. They go straight to the display and stay there until others take their place: there is no list.
 const direct = () => S.settings.photos.source === "internal";
-async function showSent(first, second) {
-  if (second && !await join(first, second)) return show();
-  await changePhoto(first);
-  S.list = null; // those before are gone
+let leaving = []; // those on their way to the display, which still shows the ones before
+async function showSent(...photos) {
+  if (photos.length === 2 && !await join(...photos)) return show();
+  leaving = photos;
+  await changePhoto(photos[0]);
+  leaving = [];
+  S.list = (S.list || []).filter(photo => photos.includes(photo)); // those before are gone
+  if (S.display === "connect") return finish(); // it was chosen to see it there
   show(true);
 }
 async function sendQueue() {
@@ -595,8 +648,8 @@ async function sendQueue() {
   for (const item of waiting) {
     show();
     const skip = (title, text, action, other) => { queue = queue.filter(one => one !== item); return ask(title, text, action, "main", other); };
-    try { item.photo ||= await Files.open(item.file, S.panel); } catch (why) {
-      if (await skip(t("photos.skipped.one", { n: 1 }), why === "panel" ? `${item.file.name}: ${t("skipped.panel")}` : t("photos.unreadable", { name: item.file.name }), t("continue"))) continue;
+    try { await openFile(item); } catch (why) {
+      if (await skip(t("photos.skipped.one", { n: 1 }), unopened(item, why), t("continue"))) continue;
       queue = queue.filter(one => one.done);
       break;
     }
@@ -613,7 +666,11 @@ async function sendQueue() {
     if (error) { await skip(t("photos.skipped.one", { n: 1 }), `${item.file.name}: ${t("skipped.damaged")}`, t("continue"), ""); continue; }
     item.done = true;
     item.added = S.list[0];
-    if (api.example) item.photo = null; // the list has its thumbnail
+    if (direct() && api.example) { // the page can go on adjusting it, without asking the frame for it
+      const { source, pixels } = item.photo;
+      if (source) { Object.assign(item.added, { source, pixels, known: true, ready: true }); loaded.add(item.added); }
+    }
+    if (api.example) item.photo = item.opening = null; // the list has its thumbnail
   }
   const added = queue.filter(item => item.done);
   queue = [];
@@ -699,13 +756,32 @@ const tile = (photo, label, onclick, ...over) => h("button", {
 }, square(photo), photo.with && h("span", { class: "joined" }, drawing(portrait(), portrait() ? [[6, 6, 36, 29], [6, 39, 36, 29]] : [[6, 6, 29, 36], [39, 6, 29, 36]])), over);
 const nameAt = path => S.list.find(photo => photo.path === path)?.name || path;
 const dithering = name => name === "ordered" ? t("adjust.ordered") : name.replace(/(^|-)\w/g, letter => letter.toUpperCase());
-const strengthSlider = (value, onchange) => slider("strength", t("adjust.strength"), Math.round(value * 100) + "%", { min: 0, max: 100, step: 5, value: value * 100, class: "plain" }, (value, final) => { onchange(value / 100, final); return value + "%"; });
+const strengthSlider = (value, onchange, key = "") => slider(key + "strength", t("adjust.strength"), Math.round(value * 100) + "%", { min: 0, max: 100, step: 5, value: value * 100, class: "plain" }, (value, final) => { onchange(value / 100, final); return value + "%"; });
+// What people can adjust of one photo. key: for those of the second one, when there are two on the page.
+function controls(photo, keep, key = "") {
+  const image = { ...S.settings.image, ...photo.adjust }, own = Object.keys(photo.adjust).filter(name => name !== "with" && name !== "second");
+  const change = (name, value, final = true) => { if (value == null) delete photo.adjust[name]; else photo.adjust[name] = value; final ? keep(photo) : paint(photo); };
+  return [
+    sliders(image, change, key),
+    picker(key + "dithering", t("adjust.dithering"), [["", `${t("photo.fit.default")} (${dithering(S.settings.image.dithering)})`], ...Engine.dithering.map(name => [name, dithering(name)])], photo.adjust.dithering || "", value => change("dithering", value || null)),
+    strengthSlider(image.dithering_strength, (value, final) => change("dithering_strength", value, final), key),
+    own.length > 0 && link(t("adjust.reset"), () => { own.forEach(name => delete photo.adjust[name]); keep(photo); }),
+  ];
+}
+// A photo turned the other way, on its own.
+const fitting = (photo, keep) => picker("fit", t("photo.fit"), [["", t("photo.fit.default")], ...(direct() ? ["crop", "whole"] : ["pairs", "crop", "whole"]).map(fit => [fit, t("frame.other." + fit)])], photo.adjust.fit || "", value => { if (value) photo.adjust.fit = value; else delete photo.adjust.fit; keep(photo); });
+const alone = photo => !direct() && (photo.adjust.fit || S.settings.photos.turned_other_way) === "pairs" && h("p", { class: "small", style: "margin:6px 0 0" }, t("pair.auto"));
+// The two photos of a pair, one below the other: the name alone does not say which one is being adjusted.
+const both = (photos, keep, more = () => null) => photos.map((photo, index) => h("section", { class: "one" },
+  h("div", { class: "which" }, h("span", { class: "tile" }, square(photo)),
+    h("div", {}, h("h2", {}, t(portrait() ? index ? "pair.under" : "pair.above" : index ? "pair.right" : "pair.left")), h("p", { class: "small" }, photo.name, photo.taken && [h("br"), day(photo.taken)])), more(photo)),
+  photo.problem ? h("p", { class: "error" }, t("skipped." + photo.problem)) : !photo.known ? loading(t("photo.loading"), "gap") : controls(photo, keep, index ? "second_" : "")));
 
 const pages = {
   photos(_, view) {
     view.wall = "big";
     const source = S.settings.photos.source, far = source === "drive"; // the frame can only read there
-    const input = h("input", { type: "file", multiple: true, accept: "image/*,.pfr1", hidden: true, onchange: e => addFiles([...e.target.files]) });
+    const input = h("input", { type: "file", multiple: true, accept: "image/*,.pfr1", hidden: true, onchange: e => e.target.files.length && addFiles([...e.target.files]) });
     const problem = S.problems.find(p => ({ card_missing: "card", internal: "internal", drive_login: "drive", drive_unreachable: "drive", network: "drive" })[p.id] === source);
     const missing = problem?.id === "card_missing";
     const notices = [
@@ -723,15 +799,15 @@ const pages = {
     const sending = waiting.length > 0 && !cut.length && h("p", {}, h("b", {}, t("photos.sending", { n: queue.length - waiting.length + 1, total: queue.length })));
 
     if (direct()) {
-      const mine = S.photo.map(one => photoAt(encodeURIComponent(one.path))).filter(Boolean);
+      const mine = leaving.length ? leaving : S.photo.map(one => photoAt(encodeURIComponent(one.path))).filter(Boolean); // those before are about to go
       view.bar = () => bar(!waiting.length && button([icon("add"), t("direct.choose")], () => input.click(), "fab", { disabled: changing() }), "add");
       return [
         notices, interrupted, sending,
         waiting.length > 0 ? h("div", { class: "grid" }, arriving)
-          : S.photo.length ? [h("h1", {}, t("photos.on_frame")), h("p", {}, changing() ? t("wall.refreshing") : t(behind ? "wall.connect" : "direct.stays"))]
+          : S.photo.length ? [h("h1", {}, t(behind ? "direct.ready" : "photos.on_frame")), h("p", {}, changing() ? t("wall.refreshing") : t(behind ? "wall.connect" : "direct.stays"))]
           : [h("h1", {}, t("direct.title")), h("p", {}, t("direct.what")), h("p", {}, t("direct.two." + (portrait() ? "landscape" : "portrait")))],
-        h("div", { class: "buttons" }, behind && S.photo.length > 0 && button(t("done"), finish, "", { disabled: waiting.length > cut.length || redrawing }),
-          !waiting.length && mine.some(photo => !photo.prepared) && h("a", { class: "button", href: "#photo/" + encodeURIComponent(mine[0].path) }, t("photo.adjust"))),
+        h("div", { class: "buttons" }, behind && S.photo.length > 0 && button(t("photo.show"), finish, "main", { disabled: waiting.length > cut.length || redrawing }),
+          !waiting.length && mine.some(photo => !photo.prepared) && h("a", { class: "button", href: "#photo/" + encodeURIComponent(mine[0].path) }, t(mine.length === 2 ? "pair.adjust" : "photo.adjust"))),
         input,
       ];
     }
@@ -768,7 +844,7 @@ const pages = {
     return [
       notices,
       !missing && h("div", { class: "on_wall" }, wallText && (changing() ? loading(t("wall.refreshing")) : h("p", {}, wallText)), h("div", { class: "buttons" },
-        behind && button(t("done"), finish, "", { disabled: waiting.length > cut.length }), (S.list?.length > 1 || S.shown) && button(t("wall.change"), () => changePhoto(), "", { disabled: changing(), "data-key": "change" }))),
+        behind && S.photo.length > 0 && button(t("photo.show"), finish, "main", { disabled: waiting.length > cut.length || redrawing }), (S.list?.length > 1 || S.shown) && button(t("wall.change"), () => changePhoto(), "", { disabled: changing(), "data-key": "change" }))),
       interrupted, sending,
       !missing && h("div", { class: "heading" }, S.list ? h("h2", {}, tn("photos." + source, far ? Math.max(S.drive.photos || 0, good.length) : good.length)) : loading(t("photos.looking")), good.length > 0 && !waiting.length && !selecting && link(t("photos.select"), () => { selecting = new Set(); show(); })),
       far && S.list && !selecting && h("p", { class: "small", style: "margin-top:2px" }, S.drive.photos > good.length && [tn("photos.drive.ready", good.length), " "], inDrive),
@@ -789,36 +865,57 @@ const pages = {
     ];
   },
 
+  // Before they leave.
+  new(_, view) {
+    const { items, at } = chosen, photo = items[at]?.photo, pair = photo ? together(photo) : [], many = !direct() && items.length > 1;
+    const ready = direct() ? items.every(item => item.photo) && (items.length < 2 || pair.length === 2) : !!photo;
+    openChosen(pair);
+    Object.assign(view, { wall: "medium", photo: photo || {}, waiting: !photo || (!photo.source && !photo.prepared), back: leaveChosen });
+    view.bar = () => bar(h("div", { class: "choices" }, h("div", { class: "buttons" }, button(t("cancel"), leaveChosen, "least"),
+      button(direct() ? t("photo.show") : tn("new.add", items.length), sendChosen, "main", { disabled: !ready || (direct() && changing()) }))));
+    const keep = () => show();
+    return [
+      h("h1", {}, many ? t("new.title", { n: items.length }) : t("direct.ready")),
+      !photo ? loading(t("new.opening")) : h("p", {}, t(photo.prepared && !many ? "photo.prepared" : "new.what")),
+      many && h("div", { class: "strip" }, items.map((item, index) => h("button", field("new" + item.number, {
+        type: "button", class: "tile", "aria-label": item.photo?.name || item.file.name, "aria-pressed": String(index === at), disabled: !item.photo, onclick: () => { chosen.at = index; show(); },
+      }), item.photo && square(item.photo)))),
+      photo && many && h("h2", { class: "gap" }, photo.name),
+      photo?.prepared ? many && h("p", { class: "small", style: "margin-top:4px" }, t("photo.prepared"))
+        : pair.length === 2 ? [h("div", { class: "buttons" }, button(t("pair.swap"), () => pairChosen(...pair.toReversed()))), both(pair, keep)]
+        : photo?.source && [photo.wide === portrait() && [fitting(photo, keep), alone(photo)], controls(photo, keep)],
+    ];
+  },
+
   photo(argument, view) {
-    const photo = photoAt(argument), shown = isShown(photo);
-    if (api.view) openPhoto(photo); else opened = Object.assign(photo, { known: true, ready: true });
-    Object.assign(view, { wall: "medium", photo, waiting: !photo.ready && !photo.problem, back: () => go("photos") });
-    const change = (name, value) => { if (value == null) delete photo.adjust[name]; else photo.adjust[name] = value; };
-    const keep = async () => { show(); await api.adjust(photo).catch(() => false) ? (shown ? saved() : say(t("saved"))) : say(t("saved.not")); };
+    const photo = photoAt(argument);
+    if (api.view) openPhoto(photo); else for (const one of [opened = photo, companion(photo)]) if (one) Object.assign(one, { known: true, ready: true });
+    const pair = together(photo), two = pair.length === 2, shown = pair.some(isShown);
+    Object.assign(view, { wall: "medium", photo, waiting: pair.some(one => !one.ready && !one.problem), back: () => go("photos") });
+    const keep = async one => { show(); await api.adjust(one).catch(() => false) ? (shown ? saved() : say(t("saved"))) : say(t("saved.not")); };
     if (shown) view.bar = changesBar;
-    const image = { ...S.settings.image, ...photo.adjust }, other = companion(photo), sideways = photo.source && turned(photo);
-    const own = Object.keys(photo.adjust).filter(name => name !== "with" && name !== "second");
+    const sideways = photo.source && turned(photo);
+    const remove = (one, kind) => !direct() && S.settings.photos.source !== "drive" && kind(t("delete"), async () => {
+      if (!await ask(t("photos.delete.name", { name: one.name }), t("photos.delete.card"), t("delete"))) return;
+      one.gone = true; go("photos"); await erase([one]);
+    });
+    const send = !direct() && !photo.problem && button(t(S.display === "connect" ? "photo.choose" : "photo.show"), async () => { go("photos"); await changePhoto(photo); if (S.display === "connect") say(t("photo.shown.done")); }, "main", { disabled: changing() });
+    if (photo.with && !photo.known && !photo.problem && photo.wide !== !portrait()) return [h("h1", {}, t("pair.title")), loading(t("photo.loading"))];
+    if (two) return [
+      h("h1", {}, t("pair.title")), h("p", {}, t("pair.with.what"), " ", t("pair.adjust.what")),
+      h("div", { class: "buttons" }, send,
+        button(t("pair.swap"), async () => { if (await during(t("pair.swapping"), () => join(...pair.toReversed()))) shown ? saved() : (show(true), say(t("saved"))); }),
+        !direct() && button(t("pair.part"), async () => { if (await during(t("pair.parting"), () => join(photo))) { show(true); say(t("pair.parted")); } })),
+      both(pair, keep, one => remove(one, link)),
+    ];
     return [
       h("h1", {}, photo.name), photo.taken && h("p", {}, day(photo.taken)),
-      photo.problem && h("p", { class: "error" }, t("skipped.damaged")),
-      !direct() && h("div", { class: "buttons" },
-        !photo.problem && button(t("photo.show"), async () => { go("photos"); await changePhoto(photo); if (S.display === "connect") say(t("photo.shown.done")); }, "main", { disabled: changing() }),
-        S.settings.photos.source !== "drive" && button(t("delete"), async () => {
-          if (!await ask(tn("photos.delete", 1) + "?", t("photos.delete.card"), t("delete"))) return;
-          photo.gone = true; go("photos"); await erase([photo]);
-        })),
-      photo.prepared ? h("p", { class: "small gap" }, t("photo.prepared")) : !photo.known ? !photo.problem && loading(t("photo.loading"), "gap") : [
-        sideways && other && [h("h2", { class: "gap" }, t("pair.with", { name: other.name })), h("p", { class: "small", style: "margin-top:4px" }, t("pair.with.what")),
-          h("div", { class: "buttons" }, button(t("pair.swap"), async () => { if (await during(t("pair.swapping"), () => join(...photo.adjust.second ? [photo, other] : [other, photo]))) shown ? saved() : (show(true), say(t("saved"))); }),
-            !direct() && button(t("pair.part"), async () => { if (await during(t("pair.parting"), () => join(photo))) { show(true); say(t("pair.parted")); } }), h("a", { class: "button", href: "#photo/" + encodeURIComponent(other.path) }, t("photos.open", { name: other.name })))],
+      photo.problem && h("p", { class: "error" }, t("skipped." + photo.problem)),
+      !direct() && h("div", { class: "buttons" }, send, photo.problem !== "missing" && remove(photo, button)),
+      photo.prepared ? h("p", { class: "small gap" }, t("photo.prepared")) : photo.problem ? null : !photo.known ? loading(t("photo.loading"), "gap") : [
         h("h2", { class: "gap" }, t("photo.adjust")), h("p", { class: "small", style: "margin-top:4px" }, t("photo.adjust.what")),
-        sideways && !other && [picker("fit", t("photo.fit"), [["", t("photo.fit.default")], ...(direct() ? ["crop", "whole"] : ["pairs", "crop", "whole"]).map(fit => [fit, t("frame.other." + fit)])], photo.adjust.fit || "", value => { change("fit", value || null); keep(); }),
-          !direct() && [(photo.adjust.fit || S.settings.photos.turned_other_way) === "pairs" && h("p", { class: "small", style: "margin:6px 0 0" }, t("pair.auto")),
-            h("div", { class: "buttons" }, h("a", { class: "button", href: "#pair/" + argument }, t("pair.choose")))]],
-        sliders(image, (name, value, final) => { change(name, value); final ? keep() : paint(photo); }),
-        picker("dithering", t("adjust.dithering"), [["", `${t("photo.fit.default")} (${dithering(S.settings.image.dithering)})`], ...Engine.dithering.map(name => [name, dithering(name)])], photo.adjust.dithering || "", value => { change("dithering", value || null); keep(); }),
-        strengthSlider(image.dithering_strength, (value, final) => { change("dithering_strength", value); final ? keep() : paint(photo); }),
-        own.length > 0 && link(t("adjust.reset"), () => { own.forEach(name => delete photo.adjust[name]); keep(); }),
+        sideways && [fitting(photo, keep), alone(photo), !direct() && h("div", { class: "buttons" }, h("a", { class: "button", href: "#pair/" + argument }, t("pair.choose")))],
+        controls(photo, keep),
       ],
     ];
   },
@@ -1083,9 +1180,9 @@ function slider(key, title, text, props, onchange) {
   })));
 }
 const signed = step => step > 0 ? "+" + step : step < 0 ? "−" + -step : "0";
-const sliders = (image, onchange) => Object.keys(ADJUST).map(name => {
+const sliders = (image, onchange, key = "") => Object.keys(ADJUST).map(name => {
   const now = toStep(name, image[name]);
-  return slider(name, t("adjust." + name), signed(now), { min: -10, max: 10, step: 1, value: now }, (step, final) => { onchange(name, step ? fromStep(name, step) : ADJUST[name][0], final); return signed(step); });
+  return slider(key + name, t("adjust." + name), signed(now), { min: -10, max: 10, step: 1, value: now }, (step, final) => { onchange(name, step ? fromStep(name, step) : ADJUST[name][0], final); return signed(step); });
 });
 
 // The card may hold thousands of photos: until they are counted, it is only there.

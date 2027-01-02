@@ -113,8 +113,8 @@ const api = {
       let wide = {};
       try { wide = JSON.parse(localStorage.wide || "{}"); } catch {}
       this.state.list = list.sort((a, b) => b.changed - a.changed || a.path.localeCompare(b.path))
-        .map(photo => known.get(photo.path)?.changed === photo.changed ? Object.assign(known.get(photo.path), { with: photo.with })
-          : { ...photo, name: name(photo.path), prepared: /\.pfr1$/i.test(photo.path), adjust: {}, wide: wide[photo.path + "|" + photo.changed] });
+        .map(photo => known.get(photo.path)?.changed === photo.changed || known.get(photo.path)?.fresh // just sent: the clock of the phone may be different
+          ? Object.assign(known.get(photo.path), { with: photo.with, changed: photo.changed, fresh: false }) : { ...photo, name: name(photo.path), prepared: /\.pfr1$/i.test(photo.path), adjust: {}, wide: wide[photo.path + "|" + photo.changed] });
       return;
     }
   },
@@ -144,14 +144,15 @@ const api = {
     const [name, id, taken, shape, drawn] = ["Name", "Id", "Taken", "Shape", "Drawn"].map(key => answer.headers.get("X-Photo-" + key) || "");
     return { id, name: decodeURIComponent(name), taken, shape: shape ? shape.split("x") : null, drawn: drawn.split(","), file: await answer.blob() };
   },
-  // The browser keeps them, until the file changes. null if the photo cannot be opened.
+  // The browser keeps them, until the file changes. null if the photo cannot be opened, and photo.problem says why.
   async picture(kind, photo, still = () => true) {
     while (still()) {
       const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 60000);
       try {
         const answer = await fetch(`/api/v1/photos/${kind}?path=${encodeURIComponent(photo.path)}&v=${photo.changed}`, { signal: stop.signal, headers: { "X-Photo-Frame": "1" } });
         if (answer.ok) return await this.about(answer);
-        if (answer.status !== 503) return null;
+        if (answer.status !== 503 && kind !== "view") return null;
+        if (answer.status === 404 || answer.status === 415) { photo.problem = answer.status === 404 ? "missing" : "damaged"; return null; }
       } finally { clearTimeout(timer); }
       await this.wait(1500);
     }
@@ -167,8 +168,13 @@ const api = {
       await this.wait(1500);
     }
   },
+  // Only what belongs to the photo: not the other one of a pair.
+  adjusted({ adjust }) {
+    const values = ["brightness", "contrast", "saturation", "dithering", "dithering_strength", "fit"].map(name => [name, adjust[name] ?? null]);
+    return Object.fromEntries(values.map(([name, value]) => [name, typeof value === "number" ? Math.round(value * 1000) / 1000 : value]));
+  },
   async adjust(photo) {
-    const values = Object.fromEntries(["brightness", "contrast", "saturation", "dithering", "dithering_strength", "fit"].map(name => [name, photo.adjust[name] ?? null]));
+    const values = this.adjusted(photo);
     return (await this.call("PATCH", "photos/own?path=" + encodeURIComponent(photo.path), values, 100)).status === 200;
   },
 
@@ -188,9 +194,10 @@ const api = {
 
   // Empty if all went well, otherwise full or refused. An error if the frame does not answer, even trying again.
   async upload(photo, progress) {
+    const own = Object.fromEntries(Object.entries(this.adjusted(photo)).filter(([, value]) => value != null));
     const once = () => new Promise((done, failed) => {
       const request = new XMLHttpRequest(); // fetch does not say how much was sent
-      request.open("POST", "/api/v1/photos?name=" + encodeURIComponent(photo.file));
+      request.open("POST", "/api/v1/photos?name=" + encodeURIComponent(photo.file) + "&own=" + encodeURIComponent(JSON.stringify(own)));
       request.setRequestHeader("X-Photo-Frame", "1");
       request.timeout = 300000;
       request.upload.onprogress = e => progress(e.loaded / e.total);
@@ -204,7 +211,7 @@ const api = {
         const { status, responseText } = await once().catch(() => ({ status: 0 }));
         if (status === 200) {
           const { path } = JSON.parse(responseText), { list } = this.state;
-          const added = { path, name: photo.name, taken: photo.taken, bytes: photo.body.size, changed: Math.floor(Date.now() / 1000), prepared: !!photo.prepared, adjust: {}, wide: photo.source.width > photo.source.height, thumb: { file: photo.small } };
+          const added = { path, name: photo.name, taken: photo.taken, bytes: photo.body.size, changed: Math.floor(Date.now() / 1000), prepared: !!photo.prepared, adjust: own, wide: photo.wide, thumb: { file: photo.small }, fresh: true };
           this.state.list = [added, ...(list || []).filter(one => one.path !== path)];
           return "";
         }

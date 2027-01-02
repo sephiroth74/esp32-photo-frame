@@ -53,14 +53,15 @@ It only appears to those who type the address: the QR code already contains the 
 
 ## Photos
 
-<img src="images/web/photos.png" width="180"> <img src="images/web/photos-sending.png" width="180"> <img src="images/web/photos-select.png" width="180"> <img src="images/web/photos-no-card.png" width="180"> <img src="images/web/photo.png" width="180"> <img src="images/web/photo-pair.png" width="180">
+<img src="images/web/photos.png" width="180"> <img src="images/web/photos-sending.png" width="180"> <img src="images/web/photos-select.png" width="180"> <img src="images/web/photos-no-card.png" width="180"> <img src="images/web/photo.png" width="180"> <img src="images/web/photo-pair.png" width="180"> <img src="images/web/photos-new.png" width="180">
 
-- **On battery** the display is showing the code: the page shows the photo that comes back with Done. Change photo picks another one in a few seconds, because the display is only drawn at the end.
-- **On the USB cable** the display is showing the photo: Change photo redraws it, and there is no Done.
+- **On battery** the display is showing the code: the page shows the photo that will take its place with "Send to the frame". Change photo, or "Choose this photo" on the page of a photo, picks another one in a few seconds, because the display is only drawn at the end. The other pages have Done, at the top, which does the same.
+- **On the USB cable** the display is showing the photo: Change photo redraws it, "Send to the frame" is on the page of each photo, and there is no Done.
 - **The list** has the newest photos first. They are whole, so you see at once which ones are portrait and which ones landscape. The filters above it show only one folder, or only one orientation: tap the filter again to see all of them. It grows while you scroll, and asks only for the thumbnails that are on the screen: the card can hold thousands of photos.
 - **Orientation:** the frame has to open the photos to know it. The first time it takes about 20 seconds for 800 photos, and the page says how many are left. Then the phone remembers it.
-- **Adding:** choose the photos and they leave. The phone makes them smaller first: the shortest side becomes as long as the longest one of the display, so the photo is still good when you turn the frame. It also converts formats that the board cannot read, if the phone can open them. The date stays in the photo; where it was taken does not leave the phone. They go into the folder chosen on the Frame page, or into `Photo Frame`.
+- **Adding:** choose the photos, up to 20 at a time. Before they leave you see them in a row: tap one to see how it will look and adjust it, as on the page of a photo already on the card. Add sends them all, Cancel sends none. The phone makes them smaller first: the shortest side becomes as long as the longest one of the display, so the photo is still good when you turn the frame. It also converts formats that the board cannot read, if the phone can open them. The date stays in the photo; where it was taken does not leave the phone. They go into the folder chosen on the Frame page, or into `Photo Frame`.
 - **One photo:** how it will look, Send to the frame, Delete, and its own brightness, contrast, saturation, dithering and way of filling the screen. It shows its thumbnail at once, and a better copy when it arrives: from 3 seconds to 10 for the largest photos. Photos already prepared (`.pfr1`) stay as they are, and a date that is already on them is not written again.
+- **The page of a pair** shows both photos one below the other, in the order they have on the display. Each has its thumbnail, its name, its own adjustments and Delete, and the preview shows the two together.
 - **Two together:** two photos turned the other way from the frame can share the screen every time. Select them in the list and press Put together, or open one and press Choose the other photo. The first one chosen goes above, or on the left, and Swap them turns them round. The list marks them, and Separate undoes it. Photos already prepared cannot be put together, and the page says so.
 - **Waiting:** the frame may need a few seconds to answer. Whatever was pressed shows at once that it is being done: a message at the bottom, with what was chosen already marked, a line under the small frame while a better copy of the photo arrives, a wheel next to what is still missing. Meanwhile the page does not ask for anything else, so that what people want comes before thumbnails and orientations.
 - **Select:** to delete several photos together, or to put two of them together.
@@ -69,7 +70,9 @@ It only appears to those who type the address: the QR code already contains the 
 |---|---|
 | There are no photos | How to add them |
 | The upload is interrupted | How many are missing, and Try again. Those that arrived stay |
+| You choose more than 20 photos | How many you chose, and the choice between taking the first 20 and none |
 | The phone cannot open a file | Its name. The other photos go on |
+| You open a photo that someone else has just deleted | It is no longer on the frame |
 | The SD card is full | To delete some. The photos that arrived stay |
 | The SD card is missing | The same words as the display, Try again, or another source |
 | Some photos can't be shown | How many, and a list with the reason and the remedy for each one |
@@ -77,12 +80,12 @@ It only appears to those who type the address: the QR code already contains the 
 
 ### Without the SD card and without Google Drive
 
-<img src="images/web/direct-empty.png" width="180"> <img src="images/web/direct.png" width="180">
+<img src="images/web/direct-empty.png" width="180"> <img src="images/web/direct-new.png" width="180"> <img src="images/web/direct.png" width="180">
 
 With "Your phone" as the source, the frame keeps only what it shows: one photo, or two that share the screen. There is no list, and nothing changes by itself.
 
-- **Sending:** choose one photo, or two turned the other way from the frame. They go straight to the display and stay there until others take their place. The ones before are deleted only when the new ones are on the display, so if something goes wrong the frame does not remain empty.
-- **Adjust this photo** opens the same page as for the photos of the card, without Delete and without choosing another photo to go with it.
+- **Sending:** choose one photo, or two turned the other way from the frame. The page shows how they will look, and you can adjust each one and swap them. "Send to the frame" puts them on the display, also when it was showing the code, and they stay there until others take their place. The ones before are deleted only when the new ones are on the display, so if something goes wrong the frame does not remain empty.
+- **Adjust this photo** is there as soon as the photos have left, also while the display is still changing. It opens the same page as for the photos of the card, without Delete and without choosing another photo to go with it.
 - **The Frame page** does not show how often the photos change, nor their order.
 
 | If this happens | What you see |

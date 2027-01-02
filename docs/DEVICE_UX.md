@@ -207,7 +207,7 @@ The bar takes a white strip at the top or at the bottom, and covers that part of
 | Gesture | Effect |
 |---|---|
 | Short or long | Closes and goes back to the photo |
-| "Done" on the phone | As above |
+| "Send to the frame" or "Done" on the phone | As above |
 | By itself | Closes after 10 minutes without activity on the phone |
 
 | If this happens | What you see | The frame |

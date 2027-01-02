@@ -401,9 +401,12 @@ struct Picture {
                   unsigned(millis() - ready));
     return result;
   }
+  // Without enough memory it is only a matter of waiting: the other task is using it.
   esp_err_t fail(httpd_req_t *request, Status status) {
-    const char *why = file.gave_up() ? kBusy : (status == Status::ReadFailed ? "404 Not Found" : "415 Unsupported Media Type");
-    return web::send(request, why, "{}");
+    const bool later = file.gave_up() || status == Status::OutOfMemory;
+    if (!file.gave_up() && status != Status::ReadFailed) // otherwise it was not there, or someone else came first
+      Serial.printf("picture for the phone NOT sent: %s\n", to_string(status));
+    return web::send(request, later ? kBusy : (status == Status::ReadFailed ? "404 Not Found" : "415 Unsupported Media Type"), "{}");
   }
 };
 using PicturePointer = std::unique_ptr<Picture>;
@@ -415,7 +418,7 @@ static esp_err_t send_example(httpd_req_t *request) {
   const bool rough = query.number("rough");
   const PicturePointer p(new (std::nothrow) Picture(kPreviewSide));
   if (!p)
-    return send(request, "500 Internal Server Error", "{}");
+    return send(request, kBusy, "{}");
   {
     std::lock_guard lock(guard);
     p->settings = choices;
@@ -451,7 +454,7 @@ static esp_err_t send_picture(httpd_req_t *request, bool large) {
   const Query query(request);
   const PicturePointer p(new (std::nothrow) Picture(large ? kPreviewSide : kThumbnailSide));
   if (!p)
-    return send(request, "500 Internal Server Error", "{}");
+    return send(request, kBusy, "{}");
   query.read("path", p->path, sizeof(p->path));
   if (!Library::valid(p->path))
     return refuse(request);
@@ -499,8 +502,9 @@ static PhotoPaths displayed() {
 
 static esp_err_t add_photo(httpd_req_t *request) {
   const Query query(request);
-  char name[300], path[PhotoPosition::kMostPath];
+  char name[300], adjusted[300], path[PhotoPosition::kMostPath];
   query.read("name", name, sizeof(name));
+  query.read("own", adjusted, sizeof(adjusted)); // together with the photo: it may go to the display at once
   Buffer<uint8_t> photo;
   const uint32_t from = millis();
   store::stop(); // it may take a while to arrive
@@ -510,6 +514,9 @@ static esp_err_t add_photo(httpd_req_t *request) {
   const Settings settings = current_settings();
   if (settings.source == Source::Drive)
     return send(request, kNotHere, "{}");
+  PhotoOwn own;
+  if (*adjusted && !read_own(adjusted, strlen(adjusted), own).ok)
+    return refuse(request);
   if (!use_photos(request, settings.source, kMostSaving))
     return ESP_OK;
   Library library = library_for(settings);
@@ -521,6 +528,15 @@ static esp_err_t add_photo(httpd_req_t *request) {
                 unsigned(arrived - from), unsigned(millis() - arrived));
   if (status != Status::Ok)
     return send(request, status == Status::WriteFailed ? "507 Insufficient Storage" : "415 Unsupported Media Type", "{}");
+  if (*adjusted) { // the same photo may have already been there
+    if (settings.source == Source::Card) {
+      const PhotoOwn before = library.own(path);
+      strlcpy(own.with, before.with, sizeof(own.with));
+      own.second = before.second;
+    }
+    if (!(own == library.own(path)) && !library.set_own(path, own))
+      return send(request, "507 Insufficient Storage", "{}");
+  }
   post(Request::Added);
   Buffer<char> json;
   return send(request, write_text("path", path, json), json);

@@ -26,7 +26,7 @@ The frame cannot use https: anyone who can record the traffic of the same networ
 | `POST photo/next` | | The following photo |
 | `POST photo/show` | `{"path":"2025/sea.jpg"}` | That photo. The turn of the others does not change |
 | `GET photos` | | [The list](#photos) |
-| `POST photos?name=sea.jpg` | The file | `{"path":"Photo Frame/sea.jpg"}`: where it was written. `415` = not a photo that the frame can show, `507` = the card is full |
+| `POST photos?name=sea.jpg&own={…}` | The file | `{"path":"Photo Frame/sea.jpg"}`: where it was written. `own` is optional: [what was adjusted](#one-photo) before sending it, percent-encoded. The whole address is at most 512 characters. `415` = not a photo that the frame can show, `507` = the card is full |
 | `POST photos/delete` | `{"photos":["2025/sea.jpg"]}` | `{"failed":0}`: how many are still there. At most 16 KB |
 | `GET photos/thumbnail`, `GET photos/view` | | [A photo in small](#one-photo) |
 | `GET photos/own`, `PATCH photos/own` | Only the values to change | [What was adjusted](#one-photo) for that photo alone |
@@ -85,6 +85,7 @@ With `?path=2025/sea.jpg`, percent-encoded, in all these requests.
 - **`photos/thumbnail`** is a JPEG of about 160 pixels: the one written in the photo by the phone, or by whoever prepared the `.pfr1`. Otherwise the frame makes it, in about one second.
 - **`photos/view`** is for the preview: a JPEG with the shortest side of 480 pixels, or the whole `.pfr1` file, always in version 2.
 - **`v=`** with the value of `changed` in both of them: the browser may keep the answer forever, and the address changes together with the file.
+- **Errors** of both: `404` = it is no longer there, `415` = it cannot be opened, `503` = the frame is busy, ask again in a while.
 - **Headers:** those of [the preview](#photos-for-the-preview), and `X-Photo-Drawn`: `date`, `name` or `date,name` if they are already written on the photo.
 - **`photos/own`** is `{"brightness":1.8,"contrast":1.4,"saturation":1.2,"dithering":"stucki","dithering_strength":0.8,"fit":"crop"}`, only with the values that are different from the [settings](SETTINGS.md). `fit` is `pairs`, `crop` or `whole`. `with` is there if the photo was put together with another one, and `"second":true` if the other one goes first: only `photos/together` changes them. To go back to those of all the photos, send `null`. They do nothing on `.pfr1` files.
 

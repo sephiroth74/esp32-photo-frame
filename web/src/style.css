@@ -134,6 +134,7 @@ body.alone #top, body.desk #top { position: absolute; }
 #bar .choices .link { --text: var(--primary); }
 #bar .buttons { width: 100%; margin: 0; flex-wrap: nowrap; }
 #bar .buttons .button { flex: 1; }
+#bar .buttons .least { flex: none; }
 #bar.add { display: flex; justify-content: flex-end; padding: 0 16px 16px; }
 .button.fab { --fill: var(--primary); --text: var(--on-primary); min-height: 60px; padding: 0 24px 0 20px; border-radius: var(--medium); font-size: 17px; box-shadow: var(--lift); }
 .button.fab:active { border-radius: 30px; }
@@ -151,6 +152,18 @@ body.alone #top, body.desk #top { position: absolute; }
 #wall::after { content: ""; position: absolute; bottom: 9px; left: calc(50% - 60px); width: 120px; height: 5px; border-radius: 3px; opacity: 0; transition: opacity .2s; background: linear-gradient(var(--primary), var(--primary)) 0 0 / 40% 100% no-repeat rgb(255 255 255 / .6); }
 #wall:has(.working)::after { opacity: 1; animation: passing 1.3s ease-in-out infinite; }
 @keyframes passing { from { background-position: -70% 0; } to { background-position: 170% 0; } }
+
+/* The photos just chosen, in a row: the one being adjusted is marked like those selected in the list */
+.strip { display: flex; align-items: center; gap: 6px; margin: 16px calc(var(--side) * -1) 0; padding: 4px var(--side); overflow-x: auto; scrollbar-width: none; }
+.strip .tile { flex: none; width: 76px; }
+.strip .tile:disabled { animation: waiting 1.6s ease-in-out infinite alternate; }
+/* One photo of a pair, above what was adjusted for it */
+.one { margin-top: 28px; }
+.one + .one { margin-top: 32px; padding-top: 28px; border-top: 1px solid var(--line); }
+.which { display: flex; align-items: center; gap: 14px; }
+.which .tile { flex: none; width: 76px; }
+.which > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.which p { margin: 2px 0 0; }
 
 /* Notices: something needs fixing */
 .notice { margin: 0 0 20px; padding: 16px 20px; border-radius: var(--medium); background: var(--soft-error); color: var(--on-soft-error); }
