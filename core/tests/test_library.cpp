@@ -752,8 +752,8 @@ static void test_together() {
   folder.write("5.jpg", header(400, 300, 100), 1700000100);
   CHECK(round() == "2+4 3 6 "); // it is found out now
   shows("1 2+4 3 6 ");
-  folder.write("5.jpg", header(300, 400, kRed), 1700000200);
-  shows("1 2+4 3 5 6 ");
+  folder.write("5.jpg", header(300, 400, kRed), 1700000200); // turned like the frame, but the other one is not
+  shows("2+4 3 5+1 6 ");
   CHECK(library.erase("5.jpg") && !*library.own("1.jpg").with && library.own("1.jpg").dither == int(Dither::Stucki));
   folder.write("5.jpg", red, 1700000300);
   CHECK(!*library.own("1.jpg").with && !*library.own("5.jpg").with);
@@ -764,10 +764,24 @@ static void test_together() {
   CHECK(library.join("1.jpg", "6.jpg") == Status::Ok && library.join("6.jpg", "") == Status::Ok && folder.copies(".own").empty());
   CHECK(library.join("1.jpg", "") == Status::Ok); // it was alone
   shows("1+2 3 4+5 6 ");
-  for (const char *wrong : {"1.jpg", "3.jpg", "7.pfr1", "8.jpg", "../2.jpg"})
+  for (const char *wrong : {"1.jpg", "7.pfr1", "8.jpg", "../2.jpg"})
     CHECK(library.join("1.jpg", wrong) == Status::BadArgument);
-  CHECK(library.join("3.jpg", "1.jpg") == Status::BadArgument && library.join("../2.jpg", "") == Status::BadArgument);
+  CHECK(library.join("../2.jpg", "") == Status::BadArgument);
   CHECK(folder.copies(".own").empty());
+
+  // Only one of them has to be turned the other way: the other one fills its half all the same, cropped.
+  folder.write("portrait.jpg", header(300, 400, kGreen));
+  CHECK(library.join("3.jpg", "portrait.jpg") == Status::BadArgument); // both are turned like the frame
+  for (const bool second : {true, false}) {
+    CHECK(library.join(second ? "1.jpg" : "portrait.jpg", second ? "portrait.jpg" : "1.jpg") == Status::Ok);
+    PhotoPosition at;
+    std::strcpy(at.path, "1.jpg");
+    Library one(c);
+    CHECK(one.load(at, frame) == Status::Ok && one.outcome().pair && !std::strcmp(one.outcome().paths.second, second ? "portrait.jpg" : "1.jpg"));
+    for (const int x : {2, 240, 477}) // from side to side
+      CHECK(ink_at(frame, c, x, second ? 700 : 100) == kGreen && ink_at(frame, c, x, second ? 100 : 700) != kGreen);
+  }
+  CHECK(library.join("1.jpg", "") == Status::Ok && library.erase("portrait.jpg") && folder.copies(".own").empty());
 
   // With only some of the photos, a pair needs both.
   folder.write("sea/a.jpg", red), folder.write("sea/b.jpg", red), folder.write("sea/c.jpg", red);

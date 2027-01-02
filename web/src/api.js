@@ -87,6 +87,11 @@ const api = {
       else return photo;
     }
   },
+  // The one that people put together with the current photo.
+  async other(path) {
+    const photo = { path, changed: Math.floor(Date.now() / 1000) }, got = await this.picture("view", photo);
+    return got && { ...got, path, adjust: await this.own(photo), rough: false };
+  },
   async list_folders() {
     for (let i = 0; i < 30; i++) {
       const { status, list } = await this.call("GET", "folders", null, 20);
@@ -235,9 +240,9 @@ const api = {
   },
 
   next() { return this.change("photo/next"); },
-  show(photo) { return this.change("photo/show", { path: photo.path }); },
+  show(photo, see = true) { return this.change("photo/show", { path: photo.path }, see); },
   refresh() { return this.change("photo/redraw"); },
-  async change(path, body) {
+  async change(path, body, see = true) {
     this.busy++;
     try {
       await this.call("POST", path, body);
@@ -246,7 +251,7 @@ const api = {
         try { this.take(await this.call("GET", "status", null, 12)); missed = 0; } catch { missed++; continue; }
         if (!this.state.refreshing) break;
       }
-      await this.see();
+      if (see) await this.see();
     } finally { this.busy--; }
   },
   async reach() { try { return this.take(await this.call("GET", "status")).mode; } catch { return "away"; } },

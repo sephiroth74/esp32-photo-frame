@@ -30,7 +30,7 @@ The frame cannot use https: anyone who can record the traffic of the same networ
 | `POST photos/delete` | `{"photos":["2025/sea.jpg"]}` | `{"failed":0}`: how many are still there. At most 16 KB |
 | `GET photos/thumbnail`, `GET photos/view` | | [A photo in small](#one-photo) |
 | `GET photos/own`, `PATCH photos/own` | Only the values to change | [What was adjusted](#one-photo) for that photo alone |
-| `POST photos/together` | `{"photos":["2025/sea.jpg","2026/Lake.jpg"]}` | From now on they share the screen, the first one above or on the left. With only one, that photo is on its own again. `409` = one of them is already prepared, or is not turned the other way from the frame |
+| `POST photos/together` | `{"photos":["2025/sea.jpg","2026/Lake.jpg"]}` | From now on they share the screen, the first one above or on the left. With only one, that photo is on its own again. `409` = one of them is already prepared, or neither is turned the other way from the frame |
 | `POST photos/sizes` | `{"photos":["2025/sea.jpg","x.jpg"]}` | `[[4000,3000],null]`: width and height as people see them. `null` = it cannot be opened. Up to 50 photos, and maybe fewer answers than questions |
 | `GET photos/example` | | A photo that the settings can change, [in small](#photos-for-the-preview) |
 | `GET folders` | | `["2025","2025/sea"]`: the folders of the card, at most 100. `503` = the frame is using the card, ask again in a while |

@@ -253,13 +253,17 @@ bool Library::example(const PhotoPosition &position, bool only_turned, int n, ch
   return found;
 }
 
-bool Library::is_example(const char *path, bool only_turned, PhotoLabel &label) const {
+bool Library::can_open(const char *path, PhotoInfo &info) const {
   char full[kMostFullPath];
   FileReader file;
-  PhotoInfo info;
   Status failure;
-  if (!full_path(path, full) || file.open(full) != Status::Ok || !read_info(file, info) || too_large(file, info) ||
-      known_failure(hash_path(path), origin_of(file, way_for(hash_path(path)).options), failure) || (only_turned && !turned(info)))
+  return full_path(path, full) && file.open(full) == Status::Ok && read_info(file, info) && !too_large(file, info) &&
+         !known_failure(hash_path(path), origin_of(file, way_for(hash_path(path)).options), failure);
+}
+
+bool Library::is_example(const char *path, bool only_turned, PhotoLabel &label) const {
+  PhotoInfo info;
+  if (!can_open(path, info) || (only_turned && !turned(info)))
     return false;
   label = label_for(path, info.taken);
   return true;
@@ -321,7 +325,7 @@ Status Library::open(PhotoPosition &position, const Companion &companion, Others
   First first = {file, name, origin, way.options};
   const auto in_a_pair = [&] {
     if (companion.found)
-      return open_with(first, companion.second ? position.path : companion.path, frame, status) == Tried::Done;
+      return open_with(first, companion.second ? position.path : companion.path, true, frame, status) == Tried::Done;
     return way.pairs && readable && turned(info) && open_pair(first, others, frame, position.partner, status);
   };
   if (is_pfr(path)) {
@@ -367,7 +371,7 @@ bool Library::open_pair(First &first, Others others, Frame &frame, uint64_t &par
       if (companion.found)
         continue;
     }
-    const Tried tried = open_with(first, path, frame, status);
+    const Tried tried = open_with(first, path, false, frame, status);
     if (tried == Tried::Done) {
       if (outcome_.pair)
         partner = name;
@@ -379,8 +383,9 @@ bool Library::open_pair(First &first, Others others, Frame &frame, uint64_t &par
 }
 
 // Draws the two photos. The copy has the name of the first one, and is good only for these two together. Done: status tells how
-// the first one went, and if it is Ok there is a pair. Otherwise the other one cannot be used.
-Library::Tried Library::open_with(First &first, const char *path, Frame &frame, Status &status) {
+// the first one went, and if it is Ok there is a pair. Otherwise the other one cannot be used. chosen: people put them together,
+// so the other one does not have to be turned the other way from the frame.
+Library::Tried Library::open_with(First &first, const char *path, bool chosen, Frame &frame, Status &status) {
   const Panel &panel = *config_.panel;
   const Size viewer = panel.viewer(config_.options.rotation);
   char full[kMostFullPath];
@@ -392,7 +397,7 @@ Library::Tried Library::open_with(First &first, const char *path, Frame &frame, 
   const uint32_t origin = origin_of(other, way.options);
   Status other_status;
   PhotoInfo info;
-  if (known_failure(name, origin, other_status) || !read_info(other, info) || !turned(info) || too_large(other, info))
+  if (known_failure(name, origin, other_status) || !read_info(other, info) || (!chosen && !turned(info)) || too_large(other, info))
     return Tried::Unsuitable;
   const uint32_t parts[] = {first.origin, origin, uint32_t(name >> 32), uint32_t(name)};
   const uint32_t crc = crc32(reinterpret_cast<const uint8_t *>(parts), sizeof(parts)), both = crc ? crc : 1;
@@ -439,10 +444,16 @@ bool Library::chosen_with(const char *path, PhotoOwn &own) const {
   return !std::strcmp(other.with, path) && other.second != own.second;
 }
 
-// It can be one of a pair: the frame converts it, and it is turned the other way.
-bool Library::shares(const char *path) const {
-  PhotoLabel label;
-  return config_.convert && is_photo(path) && valid(path) && is_example(path, true, label);
+// The frame converts both, and at least one is turned the other way.
+bool Library::can_share(const char *first, const char *second) const {
+  bool one_turned = false;
+  for (const char *path : {first, second}) {
+    PhotoInfo info;
+    if (!config_.convert || !is_photo(path) || !valid(path) || !can_open(path, info))
+      return false;
+    one_turned |= turned(info);
+  }
+  return one_turned;
 }
 
 void Library::look_for(const char *path, Companion &companion) const {
@@ -450,7 +461,7 @@ void Library::look_for(const char *path, Companion &companion) const {
   if (!*path || !chosen_with(path, own))
     return;
   const size_t length = std::strlen(config_.inside);
-  if ((length && (std::strncmp(own.with, config_.inside, length) || own.with[length] != '/')) || !shares(path) || !shares(own.with))
+  if ((length && (std::strncmp(own.with, config_.inside, length) || own.with[length] != '/')) || !can_share(path, own.with))
     return;
   companion.found = true;
   companion.second = own.second;
@@ -472,7 +483,7 @@ bool Library::leave(const char *path) const {
 }
 
 Status Library::join(const char *first, const char *second) const {
-  if (!valid(first) || (*second && (!std::strcmp(first, second) || !shares(first) || !shares(second))))
+  if (!valid(first) || (*second && (!std::strcmp(first, second) || !can_share(first, second))))
     return Status::BadArgument;
   if (!leave(first) || (*second && !leave(second)))
     return Status::WriteFailed;

@@ -207,7 +207,10 @@ static esp_err_t get_photo(const Call &call) {
     return send(call.request, "404 Not Found", "{}");
   httpd_resp_set_type(call.request, "application/octet-stream");
   httpd_resp_set_hdr(call.request, "Cache-Control", "no-store");
-  return httpd_resp_send(call.request, reinterpret_cast<const char *>(file.data()), file.size());
+  const uint32_t from = millis();
+  const esp_err_t result = httpd_resp_send(call.request, reinterpret_cast<const char *>(file.data()), file.size());
+  Serial.printf("picture for the phone: %u KB, %s in %u ms\n", unsigned(file.size() / 1024), result == ESP_OK ? "sent" : "NOT sent", unsigned(millis() - from));
+  return result;
 }
 
 // The display changes: until the main task knows, the page must already see it.

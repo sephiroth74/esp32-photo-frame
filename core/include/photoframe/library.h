@@ -137,8 +137,8 @@ public:
   PhotoOwn own(const char *path) const;
   bool set_own(const char *path, const PhotoOwn &own) const;
   // From now on these two share the screen, first above or on the left, when it is the turn of first. It lasts as long as both
-  // are there and are turned the other way from the frame. Each of them leaves the one it was with: if second is empty, this is
-  // all. BadArgument if they cannot share the screen.
+  // are there and at least one is turned the other way from the frame. The other one may not be: it is cropped to fill its half.
+  // Each of them leaves the one it was with: if second is empty, this is all. BadArgument if they cannot share the screen.
   Status join(const char *first, const char *second) const;
   // Width and height, as people see it.
   bool size_of(const char *path, Size &size) const;
@@ -169,6 +169,7 @@ private:
     char path[PhotoPosition::kMostPath] = "";
   };
 
+  bool can_open(const char *path, PhotoInfo &info) const;
   bool is_example(const char *path, bool only_turned, PhotoLabel &label) const;
   bool scan(const PhotoPosition &after);
   bool scan_folder(const PhotoPosition &after, char *path, int depth);
@@ -190,10 +191,10 @@ private:
   };
   enum class Tried : uint8_t { Done, Unsuitable, Failed };
   bool open_pair(First &first, Others others, Frame &frame, uint64_t &partner, Status &status);
-  Tried open_with(First &first, const char *path, Frame &frame, Status &status);
+  Tried open_with(First &first, const char *path, bool chosen, Frame &frame, Status &status);
   bool chosen_with(const char *path, PhotoOwn &own) const;
   void look_for(const char *path, Companion &companion) const;
-  bool shares(const char *path) const;
+  bool can_share(const char *first, const char *second) const;
   bool leave(const char *path) const;
   Way way_for(uint64_t name) const;
   PhotoOwn read_own(uint64_t name) const;

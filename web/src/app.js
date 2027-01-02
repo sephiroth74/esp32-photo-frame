@@ -94,14 +94,15 @@ const fromStep = (name, step) => ADJUST[name][0] * ADJUST[name][1] ** (step / 10
 
 // The one that people put together with this photo, if it is known.
 const companion = photo => photo?.adjust.with && (chosenPhotos().includes(photo) ? chosenPhotos() : S.list?.includes(photo) ? S.list : S.photos).find(one => one.path === photo.adjust.with);
-// The photos that share the screen with this one because people said so, in the order of the display.
+// The photos that share the screen with this one because people said so, in the order of the display. At least one of them is
+// turned the other way from the frame: the other one is cropped, if it has to be.
 function together(photo) {
   const other = companion(photo), wide = one => one.source ? one.source.width > one.source.height : one.wide;
-  if (!other || [photo, other].some(one => wide(one) === !portrait())) return [photo];
+  if (!other || [photo, other].every(one => wide(one) === !portrait())) return [photo];
   return photo.adjust.second ? [other, photo] : [photo, other];
 }
 function partsFor(photo) {
-  const joined = turned(photo) && companion(photo), both = joined && joined.source && turned(joined);
+  const joined = together(photo).length === 2 && companion(photo), both = joined && joined.source;
   const fit = both ? "pairs" : turned(photo) ? photo.adjust.fit || S.settings.photos.turned_other_way : "crop";
   const part = one => ({ photo: one, pixels: pixelsOf(one), image: { ...S.settings.image, ...one.adjust }, fit: fit === "pairs" ? "whole" : fit });
   if (both) return photo.adjust.second ? [part(joined), part(photo)] : [part(photo), part(joined)];
@@ -126,7 +127,9 @@ function preview() {
 // The next photo to ask for. null if those already here are enough.
 function another(other) {
   if (!S.looked.first) return { turned: false, n: 0 };
-  const side = S.settings.frame.orientation, enough = S.settings.photos.turned_other_way === "pairs" || currentPhoto()?.adjust.with ? 2 : 1;
+  const joined = currentPhoto()?.adjust.with;
+  if (!other && joined) return companion(currentPhoto()) ? null : { path: joined };
+  const side = S.settings.frame.orientation, enough = S.settings.photos.turned_other_way === "pairs" ? 2 : 1;
   if (!other && !(currentPhoto() && turned(currentPhoto()))) return null;
   return S.looked[side] === "all" || S.photos.filter(turned).length >= enough ? null : { turned: true, n: S.looked[side] || 0 };
 }
@@ -150,7 +153,7 @@ async function fetchPhotos() {
     for (let next; S.mode === "ready" && (next = missing());) {
       const { looked } = S, side = S.settings.frame.orientation;
       $("frame").classList.toggle("working", !next.photo);
-      const got = await api.example(next.turned, next.n, !next.photo);
+      const got = await (next.path ? api.other(next.path) : api.example(next.turned, next.n, !next.photo));
       const source = got && await canvasOf(got.file, got.shape).catch(() => null);
       if (looked !== S.looked) continue; // another photo is on the display: what arrived is of before
       if (next.photo) {
@@ -158,7 +161,8 @@ async function fetchPhotos() {
         if (source && got.id === next.photo.id) Object.assign(next.photo, { source, pixels: null });
       } else {
         if (source && !S.photos.some(one => one.id === got.id)) S.photos.push({ ...got, source, from: next });
-        if (next.turned) looked[side] = got ? next.n + 1 : "all";
+        if (next.path) { if (!source) delete currentPhoto().adjust.with; } // it is no longer there
+        else if (next.turned) looked[side] = got ? next.n + 1 : "all";
         else if (!got) Object.assign(looked, { first: true, portrait: "all", landscape: "all" });
         else { looked.first = true; S.current = got.id; }
       }
@@ -351,6 +355,8 @@ function showKeys() {
 }
 
 async function finish() { await api.done(); S.mode = "finished"; show(); }
+// The frame may still answer for a while, or for as long as its cable is plugged in.
+async function goOn() { S.mode = await during(t("away.looking"), () => api.reach()); show(); }
 const batteryLow = () => S.battery.percent != null && S.battery.percent < 20 && !S.battery.cable;
 // redrawing: the display is changing because of a button of this page. pending: something changed after it was last drawn.
 // again: it has to be drawn once more, as soon as it has finished.
@@ -539,7 +545,7 @@ async function join(first, second) {
 }
 function cannotJoin(first, second) {
   const ready = [first, second].find(photo => photo.prepared), other = portrait() ? "landscape" : "portrait";
-  const why = ready ? t("pair.prepared", { name: ready.name }) : [first, second].some(photo => photo.wide != null && !isSide(photo, other)) && t("pair.only." + other);
+  const why = ready ? t("pair.prepared", { name: ready.name }) : [first, second].every(photo => photo.wide != null && !isSide(photo, other)) && t("pair.only." + other);
   return why && ask(t("pair.cannot"), why, t("ok"), "main", "").then(() => true);
 }
 let joining = null; // the photo chosen to go with the one of this page
@@ -626,10 +632,11 @@ function leaveChosen() { chosen = null; go("photos"); show(); }
 // Without the card only what goes on the display can leave: one photo, or two turned the other way. Among those chosen on the
 // phone people tap the ones they want: picking has the first of two, and all the others wait in case they go back.
 const sideways = item => !!item.photo && !item.photo.prepared && isSide(item.photo, portrait() ? "landscape" : "portrait");
-function pick(item) {
-  const { picking } = chosen;
+async function pick(item) {
+  const { picking } = chosen, [first] = picking;
   if (picking.delete(item)) return show();
-  if (!sideways(item)) return pickChosen(item);
+  if (!first && !sideways(item)) return pickChosen(item);
+  if (first && await cannotJoin(first.photo, item.photo)) return;
   picking.add(item);
   if (picking.size === 2) pickChosen(...picking); else show();
 }
@@ -639,10 +646,27 @@ function pickChosen(...items) {
   scrollTo(0, 0);
 }
 function pickAgain() {
-  for (const { adjust } of chosenPhotos()) { delete adjust.with; delete adjust.second; }
+  partChosen();
   Object.assign(chosen, { items: chosen.all, all: null, picking: new Set() });
   show();
 }
+// Another one to put with the photo already chosen. Or one of the two is not wanted any more.
+async function addOther(file) {
+  const mine = chosen, [first] = mine.items, item = { file, number: Math.max(...(mine.all || mine.items).map(one => one.number)) + 1, progress: 0 };
+  try { await during(t("new.opening"), () => openFile(item)); } catch (why) {
+    return chosen === mine && ask(t("photos.skipped.one", { n: 1 }), unopened(item, why), t("ok"), "main", "");
+  }
+  if (chosen !== mine || await cannotJoin(first.photo, item.photo)) return;
+  mine.items = [first, item];
+  mine.all?.push(item);
+  pairChosen(first.photo, item.photo);
+}
+function dropChosen(photo) {
+  partChosen();
+  Object.assign(chosen, { items: chosen.items.filter(item => item.photo !== photo), at: 0 });
+  show();
+}
+function partChosen() { for (const { adjust } of chosenPhotos()) { delete adjust.with; delete adjust.second; } }
 function pairChosen(first, second) {
   first.adjust.with = second.path; second.adjust.with = first.path;
   second.adjust.second = true; delete first.adjust.second;
@@ -659,6 +683,8 @@ function openChosen(needed) {
 }
 function sendChosen() {
   queue = chosen.items;
+  const pair = queue.length === 2 && together(queue[0].photo).length === 2;
+  for (const item of queue) item.pair = pair;
   chosen = null;
   go("photos");
   return sendQueue();
@@ -671,10 +697,11 @@ let leaving = []; // those on their way to the display, which still shows the on
 async function showSent(...photos) {
   if (photos.length === 2 && !await join(...photos)) return show();
   leaving = photos;
-  await changePhoto(photos[0]);
+  const behind = S.display === "connect";
+  await redraw(() => api.show(photos[0], !behind)); // then this page is over, and the new picture can wait
   leaving = [];
   if (direct()) S.list = (S.list || []).filter(photo => photos.includes(photo)); // those before are gone
-  if (S.display === "connect") return finish(); // it was chosen to see it there
+  if (behind && S.display === "connect") return finish(); // it was chosen to see it there
   show(true);
 }
 // Always on the screen until all of them have arrived. While there is nothing to measure, the line moves by itself.
@@ -722,8 +749,10 @@ async function sendQueue() {
   }
   const added = queue.filter(item => item.done);
   queue = [];
-  if (direct() && added.length) return showSent(...added.map(item => item.added));
-  if (fromPhone() && (added.length === 1 || (added.length && !S.photo.length))) return showSent(added[0].added); // the others wait in the list
+  const photos = added.map(item => item.added), pair = added.length === 2 && added[0].pair;
+  if (direct() && added.length) return showSent(...photos);
+  if (fromPhone() && added.length && (pair || added.length === 1 || !S.photo.length)) return showSent(...pair ? photos : [photos[0]]); // the others wait in the list
+  if (pair) await join(...photos);
   show(true);
   if (added.length) say(tn("photos.added", added.length));
 }
@@ -917,8 +946,10 @@ const pages = {
   // Before they leave.
   new(_, view) {
     if (chosen.picking) return pages.pick(view);
-    const { items, at } = chosen, photo = items[at]?.photo, pair = photo ? together(photo) : [], many = !direct() && items.length > 1;
-    const straight = direct() || (fromPhone() && items.length === 1); // to the display
+    const { items, at } = chosen, photo = items[at]?.photo, pair = photo ? together(photo) : [], many = items.length > 1 && pair.length < 2 && !direct();
+    const straight = direct() || (fromPhone() && !many); // to the display
+    const one = items.length === 1 && photo?.source && photo.wide === portrait(); // there is room for another one
+    const input = one && h("input", { type: "file", accept: "image/*", hidden: true, onchange: e => e.target.files.length && addOther(e.target.files[0]) });
     const ready = direct() ? items.every(item => item.photo) && (items.length < 2 || pair.length === 2) : !!photo;
     openChosen(pair);
     Object.assign(view, { wall: "medium", photo: photo || {}, waiting: !photo || (!photo.source && !photo.prepared), back: chosen.all ? pickAgain : leaveChosen });
@@ -933,8 +964,9 @@ const pages = {
       }), item.photo && square(item.photo)))),
       photo && many && h("h2", { class: "gap" }, photo.name),
       photo?.prepared ? many && h("p", { class: "small", style: "margin-top:4px" }, t("photo.prepared"))
-        : pair.length === 2 ? [h("div", { class: "buttons" }, button(t("pair.swap"), () => pairChosen(...pair.toReversed()))), both(pair, keep)]
-        : photo?.source && [photo.wide === portrait() && [fitting(photo, keep), alone(photo)], controls(photo, keep)],
+        : pair.length === 2 ? [h("div", { class: "buttons" }, button(t("pair.swap"), () => pairChosen(...pair.toReversed()))), both(pair, keep, one => link(t("new.drop"), () => dropChosen(one)))]
+        : photo?.source && [one && [h("div", { class: "buttons" }, button([icon("add"), t("new.other")], () => pickFiles(input))), h("p", { class: "small", style: "margin-top:8px" }, t("new.other.what")), input],
+          photo.wide === portrait() && [fitting(photo, keep), alone(photo)], controls(photo, keep)],
     ];
   },
 
@@ -942,14 +974,14 @@ const pages = {
     const { items, picking } = chosen, side = portrait() ? "portrait" : "landscape";
     openChosen([]);
     view.back = leaveChosen;
-    view.bar = () => bar(h("div", { class: "choices" }, picking.size > 0 && h("span", {}, t("pick.other")), h("div", { class: "buttons" }, button(t("cancel"), leaveChosen, picking.size ? "least" : ""),
+    view.bar = () => bar(h("div", { class: "choices" }, picking.size > 0 && h("span", {}, t("pick.other." + side)), h("div", { class: "buttons" }, button(t("cancel"), leaveChosen, picking.size ? "least" : ""),
       picking.size > 0 && button(t("pick.alone"), () => pickChosen(...picking)))));
     return [
       h("h1", {}, t("pick.title")), h("p", {}, t("pick.what." + side)),
       items.some(item => !item.photo) && loading(t("pick.opening", { n: items.filter(item => item.photo).length, total: items.length }), "small"),
       h("div", { class: "grid" }, items.map(item => h("button", field("pick" + item.number, {
         type: "button", class: "tile", "aria-label": item.photo?.name || item.file.name, "aria-pressed": String(picking.has(item)), disabled: !item.photo, onclick: () => pick(item),
-      }), item.photo && square(item.photo), picking.size > 0 && sideways(item) && h("span", { class: "mark" })))),
+      }), item.photo && square(item.photo), picking.size > 0 && item.photo && !item.photo.prepared && h("span", { class: "mark" })))),
     ];
   },
 
@@ -966,7 +998,7 @@ const pages = {
       one.gone = true; go("photos"); await erase([one]);
     });
     const send = !direct() && !photo.problem && button(t(S.display === "connect" ? "photo.choose" : "photo.show"), async () => { go("photos"); await changePhoto(photo); if (S.display === "connect") say(t("photo.shown.done")); }, "main", { disabled: changing() });
-    if (photo.with && !photo.known && !photo.problem && photo.wide !== !portrait()) return [h("h1", {}, t("pair.title")), loading(t("photo.loading"))];
+    if (photo.with && !photo.known && !photo.problem) return [h("h1", {}, t("pair.title")), loading(t("photo.loading"))];
     if (two) return [
       h("h1", {}, t("pair.title")), h("p", {}, t("pair.with.what"), " ", t("pair.adjust.what")),
       h("div", { class: "buttons" }, send,
@@ -986,19 +1018,19 @@ const pages = {
     ];
   },
 
-  // The other photo of a pair: only those that can share the screen with this one.
+  // The other photo of a pair: first those turned the other way from the frame, which are cropped less.
   pair(argument, view) {
     const photo = photoAt(argument), way = portrait() ? "landscape" : "portrait";
     if (api.view) openPhoto(photo); else photo.ready = true;
     Object.assign(view, { wall: "medium", photo, waiting: !photo.ready && !photo.problem, back: () => go("photo/" + argument) });
-    const others = (S.list || []).filter(one => one !== photo && !one.problem && !one.prepared), fitting = others.filter(one => isSide(one, way));
+    const others = (S.list || []).filter(one => one !== photo && !one.problem && !one.prepared).sort((a, b) => isSide(b, way) - isSide(a, way));
     todo = others.filter(one => one.wide === undefined);
     measure();
     return [
       h("h1", {}, t("pair.choose")), h("p", {}, t(portrait() ? "pair.below" : "pair.beside", { name: photo.name })),
-      todo.length > 0 ? loading(t("photos.measuring", { n: others.length - todo.length, total: others.length }), "small") : !fitting.length && h("p", {}, t("pair.none." + way)),
-      h("div", { class: "grid" }, fitting.slice(0, most).map(one => tile(one, one.name, () => putTogether(photo, one), one === joining && h("span", { class: "mark" })))),
-      fitting.length > most && h("div", { id: "more" }),
+      todo.length > 0 ? loading(t("photos.measuring", { n: others.length - todo.length, total: others.length }), "small") : h("p", { class: others.length && "small" }, t(others.length ? "pair.cropped." + way : "pair.none")),
+      h("div", { class: "grid" }, others.slice(0, most).map(one => tile(one, one.name, () => putTogether(photo, one), one === joining && h("span", { class: "mark" })))),
+      others.length > most && h("div", { id: "more" }),
     ];
   },
 
@@ -1230,8 +1262,8 @@ const pages = {
       : h("p", {}, t("setup.ready.own"))];
   },
 
-  away: () => [h("h1", {}, t("away.title")), ownNetwork() || [h("p", {}, t("away.what")), h("p", {}, t("away.check"))], h("div", { class: "buttons" }, button(t("retry"), async () => { S.mode = await during(t("away.looking"), () => api.reach()); show(); }, "main"))],
-  finished: () => [h("h1", {}, t("finished.title")), h("p", {}, t("finished.what")), h("p", {}, t("finished.again"))],
+  away: () => [h("h1", {}, t("away.title")), ownNetwork() || [h("p", {}, t("away.what")), h("p", {}, t("away.check"))], h("div", { class: "buttons" }, button(t("retry"), goOn, "main"))],
+  finished: () => [h("h1", {}, t("finished.title")), h("p", {}, t("finished.what")), h("p", {}, t("finished.again")), h("div", { class: "buttons" }, button(t("back"), goOn))],
 };
 
 function slider(key, title, text, props, onchange) {
