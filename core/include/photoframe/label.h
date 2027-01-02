@@ -22,7 +22,9 @@ struct PhotoLabels {
   bool operator==(const PhotoLabels &) const = default;
 };
 
-enum class BarSize : uint8_t { Normal, Small }; // of the status bar over the photo
+// The white strip over the photo. Status: time, WiFi, battery and problems. Day: the day and the weather.
+enum class Bar : uint8_t { None, Status, Day };
+enum class BarSize : uint8_t { Normal, Small }; // of the status bar; the other one has a single size
 
 // Where it is written on the photo.
 enum class LabelPlace : uint8_t { BottomLeft, BottomCenter, BottomRight, TopLeft, TopCenter, TopRight };

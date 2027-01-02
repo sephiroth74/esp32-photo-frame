@@ -186,6 +186,32 @@ static bool outline(float d, float thickness) { return d <= 0 && d > -thickness;
 
 static constexpr int kClear = -1;
 
+static float cloud(float x, float y) {
+  return std::fmin(std::fmin(disc(x, y, 0.30f, 0.56f, 0.18f), disc(x, y, 0.52f, 0.42f, 0.24f)),
+                   std::fmin(disc(x, y, 0.75f, 0.57f, 0.17f), box(x, y, 0.52f, 0.60f, 0.38f, 0.14f, 0.13f)));
+}
+
+// Yellow with a black edge: yellow alone cannot be seen on white.
+static int sun(float x, float y, float cx, float cy, float size) {
+  constexpr float t = 0.032f;
+  float shape = disc(x, y, cx, cy, 0.20f * size);
+  for (int i = 0; i < 8; i++) {
+    static const float ax[] = {1, 0.7071f, 0, -0.7071f, -1, -0.7071f, 0, 0.7071f};
+    const float dx = ax[i] * size, dy = ax[(i + 6) % 8] * size;
+    shape = std::fmin(shape, segment(x, y, cx + 0.34f * dx, cy + 0.34f * dy, cx + 0.43f * dx, cy + 0.43f * dy, 0.055f * size));
+  }
+  return shape > 0 ? kClear : (shape > -t ? int(kBlack) : int(kYellow));
+}
+
+static bool inside_bolt(float x, float y) {
+  static const float px[] = {0.60f, 0.20f, 0.46f, 0.38f, 0.80f, 0.54f}, py[] = {0.05f, 0.56f, 0.56f, 0.95f, 0.40f, 0.40f};
+  bool inside = false;
+  for (int i = 0, j = 5; i < 6; j = i++)
+    if ((py[i] > y) != (py[j] > y) && x < (px[j] - px[i]) * (y - py[i]) / (py[j] - py[i]) + px[i])
+      inside = !inside;
+  return inside;
+}
+
 // Ink of an icon at point (x, y), with coordinates 0..1; kClear where the background shows.
 static int icon_ink(Icon icon, float x, float y, int level) {
   constexpr float t = 0.06f;
@@ -238,20 +264,50 @@ static int icon_ink(Icon icon, float x, float y, int level) {
           return kBlack;
     return kClear;
   }
-  case Icon::Bolt: {
-    static const float px[] = {0.60f, 0.20f, 0.46f, 0.38f, 0.80f, 0.54f}, py[] = {0.05f, 0.56f, 0.56f, 0.95f, 0.40f, 0.40f};
-    bool inside = false;
-    for (int i = 0, j = 5; i < 6; j = i++)
-      if ((py[i] > y) != (py[j] > y) && x < (px[j] - px[i]) * (y - py[i]) / (py[j] - py[i]) + px[i])
-        inside = !inside;
-    return inside ? int(kBlack) : kClear;
-  }
+  case Icon::Bolt: return inside_bolt(x, y) ? int(kBlack) : kClear;
   case Icon::Cloud: {
-    const float shape = std::fmin(std::fmin(disc(x, y, 0.30f, 0.56f, 0.18f), disc(x, y, 0.52f, 0.42f, 0.24f)),
-                                  std::fmin(disc(x, y, 0.75f, 0.57f, 0.17f), box(x, y, 0.52f, 0.60f, 0.38f, 0.14f, 0.13f)));
+    const float shape = cloud(x, y);
     if (shape > 0)
       return kClear;
     return outline(shape, t) ? kBlack : kWhite;
+  }
+  case Icon::Sun: return sun(x, y, 0.5f, 0.5f, 1.1f);
+  case Icon::SunCloud: {
+    const float shape = cloud((x - 0.02f) / 0.84f, (y - 0.22f) / 0.84f) * 0.84f;
+    if (shape > 0)
+      return sun(x, y, 0.66f, 0.34f, 0.78f);
+    return outline(shape, 0.05f) ? kBlack : kWhite;
+  }
+  case Icon::Clouds: {
+    const float front = cloud((x - 0.0f) / 0.86f, (y - 0.20f) / 0.86f) * 0.86f;
+    const float back = cloud((x - 0.36f) / 0.62f, (y - 0.06f) / 0.62f) * 0.62f;
+    if (front <= 0)
+      return outline(front, 0.05f) ? kBlack : kWhite;
+    return back > 0 || front < 0.035f ? kClear : (outline(back, 0.05f) ? kBlack : kWhite);
+  }
+  case Icon::Fog:
+  case Icon::Rain:
+  case Icon::Snow:
+  case Icon::Storm: {
+    const float above = cloud(x, y + 0.16f);
+    if (icon == Icon::Storm) { // the lightning is in front of the cloud
+      const float bx = (x - 0.28f) / 0.46f, by = (y - 0.46f) / 0.54f;
+      constexpr float e = 0.075f;
+      if (inside_bolt(bx, by))
+        return inside_bolt(bx - e, by) && inside_bolt(bx + e, by) && inside_bolt(bx, by - e) && inside_bolt(bx, by + e) ? kYellow : kBlack;
+    }
+    if (above <= 0)
+      return outline(above, 0.05f) ? kBlack : kWhite;
+    for (int i = 0; i < 3; i++) {
+      const float cx = 0.30f + 0.22f * i;
+      if (icon == Icon::Rain && segment(x, y, cx + 0.03f, 0.72f, cx - 0.04f, 0.90f, 0.032f) <= 0)
+        return kBlue;
+      if (icon == Icon::Snow && disc(x, y, cx, i == 1 ? 0.90f : 0.76f, 0.055f) <= 0)
+        return kBlue;
+      if (icon == Icon::Fog && i < 2 && segment(x, y, 0.20f + 0.1f * i, 0.76f + 0.13f * i, 0.72f + 0.1f * i, 0.76f + 0.13f * i, 0.025f) <= 0)
+        return kBlack;
+    }
+    return kClear;
   }
   }
   return kClear;

@@ -121,11 +121,13 @@ The list shows the photos already on the frame, and the title says how many ther
 
 ## Frame
 
-<img src="images/web/frame.png" width="180"> <img src="images/web/frame-other.png" width="180"> <img src="images/web/frame-texts.png" width="180">
+<img src="images/web/frame.png" width="180"> <img src="images/web/frame-other.png" width="180"> <img src="images/web/frame-texts.png" width="180"> <img src="images/web/frame-bar.png" width="180">
 
-All the [settings](SETTINGS.md), in seven rows. Changing the source does not change the display by itself: "Update now" shows a photo of the new one. Google Drive is always among the sources: as long as there is no folder, choosing it or pressing its link leads to [its page](#google-drive). Each row shows its current value without being opened. The small frame stays at the top while you scroll. Opening "Photos turned the other way" shows one of those photos as an example.
+All the [settings](SETTINGS.md), in eight rows. Changing the source does not change the display by itself: "Update now" shows a photo of the new one. Google Drive is always among the sources: as long as there is no folder, choosing it or pressing its link leads to [its page](#google-drive). Each row shows its current value without being opened. The small frame stays at the top while you scroll. Opening "Photos turned the other way" shows one of those photos as an example.
 
 "When they change" goes from every 15 minutes to every week, or "Only manually": then the photo changes only with NEXT, or with "Change photo" on the Photos page. With "Your phone" as the source this row is disabled, because nothing changes until other photos are sent.
+
+"Bar" has three choices: none, the status bar, or [the day and the weather](DEVICE_UX.md#the-day-and-the-weather). For the weather people look for their city by name and choose it from a list, because many have the same one. If the name has words that the weather service does not know, as in "Paris Texas", the page looks again without them and uses them to choose among the cities it finds. The temperatures start in °F for a city in a country that uses them, and in °C elsewhere: the setting is next to the position of the bar. The small frame shows the real forecast as soon as it has arrived. Until then, or without the home Wi-Fi, the page says why there is only the day. The name of the weather service is always below, as its license asks.
 
 For brightness, contrast and saturation, 0 is the value recommended for the panel.
 

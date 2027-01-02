@@ -84,7 +84,7 @@ const portrait = () => S.settings.frame.orientation === "portrait";
 const turned = photo => (photo.source.width > photo.source.height) === portrait();
 const currentPhoto = () => S.photos.find(photo => photo.id === S.current) || S.photos[0];
 // What changes how a photo is converted.
-const look = () => JSON.stringify([S.settings.frame.orientation, S.settings.photos.turned_other_way, S.settings.image]);
+const look = () => JSON.stringify([S.settings.frame.orientation, S.settings.photos.turned_other_way, S.settings.image, S.settings.on_photo.bar === "day" && S.settings.on_photo.bar_position]);
 const pixelsOf = photo => photo.pixels ||= photo.source.getContext("2d").getImageData(0, 0, photo.source.width, photo.source.height);
 
 // Same steps as a slider in both directions: 0 is the recommended value, 10 is the farthest one.
@@ -218,10 +218,12 @@ async function blurred(file) {
   return c.getImageData(0, 0, ...size);
 }
 
-// Much like core/src/ui/screens.cpp writes them. parts: name and date of the photo, or of the two of a pair.
-function writeTexts(c, w, h, parts) {
+// Much like core/src/ui/screens.cpp writes them. parts: name and date of the photo, or of the two of a pair. prepared: a .pfr1
+// file, which takes the whole screen, also below the bar with the day.
+function writeTexts(c, w, h, parts, prepared) {
   const on = S.settings.on_photo, paper = "#f7f7f7", ink = "#402944";
-  const small = on.status_bar_size === "small", low = on.status_bar_position === "bottom", bar = !on.status_bar ? 0 : small ? 27 : 41;
+  const small = on.bar_size === "small", low = on.bar_position === "bottom", bar = { none: 0, status: small ? 27 : 41, day: Engine.dayBar }[on.bar];
+  const halves = Engine.halves(prepared ? [0, 0, w, h] : Engine.room(w, h, on), parts.length);
   c.font = "17px Ubuntu"; c.textBaseline = "middle";
   const warn = on.problem_icons && (S.problems.length || batteryLow());
   parts.forEach((photo, index) => {
@@ -229,14 +231,14 @@ function writeTexts(c, w, h, parts) {
     const text = [missing("date") && photo.taken && day(photo.taken), missing("name") && photo.name].filter(Boolean).join(" · ");
     if (!text) return;
     const [vertical, side] = on.text_position.split("-");
-    const half = parts.length === 2 ? (h > w ? [0, index * h / 2, w, h / 2] : [index * w / 2, 0, w / 2, h]) : [0, 0, w, h];
-    const wide = c.measureText(text).width + 18, margin = 15;
+    const half = halves[index], wide = c.measureText(text).width + 18, margin = 15;
     const x = half[0] + (side === "left" ? margin : side === "right" ? half[2] - wide - margin : (half[2] - wide) / 2);
     const y = vertical === "top" ? half[1] + margin + (half[1] === 0 && !low ? bar : 0) : half[1] + half[3] - 30 - margin - (half[1] + half[3] === h && low ? bar : 0);
     c.fillStyle = paper; c.beginPath(); c.roundRect(x, y, wide, 30, 7); c.fill();
     c.fillStyle = ink; c.fillText(text, x + 9, y + 16);
   });
-  if (bar) {
+  if (on.bar === "day") writeDay(c, w, low ? h - bar : 0, bar, paper, ink);
+  if (on.bar === "status") {
     const top = low ? h - bar : 0, middle = top + bar / 2;
     c.fillStyle = paper; c.fillRect(0, top, w, bar);
     c.fillStyle = ink; c.fillRect(30, low ? top - 1 : bar, w - 60, 1);
@@ -248,11 +250,63 @@ function writeTexts(c, w, h, parts) {
       c.strokeStyle = ink; c.lineWidth = 2 * k; c.strokeRect(x - 34 * k, middle - 6 * k, 24 * k, 12 * k); c.fillRect(x - 31 * k, middle - 3 * k, 18 * k * S.battery.percent / 100, 6 * k); c.fillRect(x - 9 * k, middle - 3 * k, 3 * k, 6 * k);
     }
   }
-  if (warn && !bar) { // the bar has its own icons
+  if (warn && on.bar !== "status") { // the status bar has its own icons
+    if (low) h -= bar;
     c.fillStyle = paper; c.beginPath(); c.roundRect(w - 62, h - 62, 47, 47, 8); c.fill();
     c.fillStyle = "#c62c25"; c.beginPath(); c.moveTo(w - 38.5, h - 55); c.lineTo(w - 22, h - 25); c.lineTo(w - 55, h - 25); c.fill();
     c.fillStyle = paper; c.fillRect(w - 40, h - 45, 3, 10); c.fillRect(w - 40, h - 32, 3, 3);
   }
+}
+// The bar with the day on the left and the weather on the right.
+function writeDay(c, w, top, height, paper, ink) {
+  const { weather } = S, now = new Date(S.now || Date.now()), middle = top + height / 2, margin = 30;
+  const lines = (x, above, below) => {
+    c.fillStyle = ink;
+    c.font = "bold 22px Ubuntu"; c.fillText(above, x, middle - 12);
+    c.font = "17px Ubuntu"; c.fillText(below, x, middle + 15);
+  };
+  const wide = (...both) => Math.max(...["bold 22px Ubuntu", "17px Ubuntu"].map((font, i) => { c.font = font; return c.measureText(both[i]).width; }));
+  const name = part => now.toLocaleDateString(locale, { [part]: "long" });
+  c.fillStyle = paper; c.fillRect(0, top, w, height);
+  c.fillStyle = ink; c.font = "bold 46px Ubuntu"; c.fillText(now.getDate(), margin, middle + 2);
+  const left = margin + c.measureText(now.getDate()).width + 11;
+  lines(left, name("month"), name("weekday"));
+  if (!weather) return;
+  const degrees = `${weather.high}° / ${weather.low}°`, sky = t("sky." + weather.sky), x = w - margin - wide(degrees, sky);
+  lines(x, degrees, sky);
+  drawSky(c, weather.sky, x - 64, middle - 28, 55, paper, ink);
+  c.fillRect(Math.round((left + wide(name("month"), name("weekday")) + x - 64) / 2), middle - 23, 1.5, 46);
+}
+// The same shapes as core/src/ui/canvas.cpp, on a square of 1.
+function drawSky(c, sky, x, y, size, paper, ink) {
+  const cloud = (dx, dy, k) => [[ink, 0], [paper, .05]].forEach(([color, less]) => {
+    c.fillStyle = color;
+    for (const [px, py, r] of [[.3, .56, .18], [.52, .42, .24], [.75, .57, .17]]) { c.beginPath(); c.arc(dx + px * k, dy + py * k, r * k - less, 0, 7); c.fill(); }
+    c.beginPath(); c.roundRect(dx + .14 * k + less, dy + .46 * k + less, .76 * k - 2 * less, .28 * k - 2 * less, .13 * k - less); c.fill();
+  });
+  const line = (color, width, ...points) => { c.strokeStyle = color; c.lineWidth = width; c.beginPath(); points.forEach(([px, py], i) => i ? c.lineTo(px, py) : c.moveTo(px, py)); c.stroke(); };
+  const sun = (cx, cy, k) => [[ink, .032], ["#fff700", 0]].forEach(([color, more]) => {
+    c.fillStyle = color; c.beginPath(); c.arc(cx, cy, .2 * k + more, 0, 7); c.fill();
+    for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4, at = r => [cx + r * k * Math.cos(a), cy + r * k * Math.sin(a)]; line(color, 2 * (.055 * k + more), at(.34), at(.43)); }
+  });
+  c.save(); c.translate(x, y); c.scale(size, size); c.lineCap = "round"; c.lineJoin = "round";
+  if (sky === "clear") sun(.5, .5, 1.1);
+  else if (sky === "partly_cloudy") { sun(.66, .34, .78); cloud(.02, .22, .84); }
+  else if (sky === "cloudy") { cloud(.36, .06, .62); cloud(0, .2, .86); }
+  else {
+    cloud(0, -.16, 1);
+    for (let i = 0; i < 3; i++) {
+      const cx = .3 + .22 * i;
+      if (sky === "rain") line("#2f55c4", .064, [cx + .03, .72], [cx - .04, .9]);
+      if (sky === "snow") { c.fillStyle = "#2f55c4"; c.beginPath(); c.arc(cx, i === 1 ? .9 : .76, .055, 0, 7); c.fill(); }
+      if (sky === "fog" && i < 2) line(ink, .05, [.2 + .1 * i, .76 + .13 * i], [.72 + .1 * i, .76 + .13 * i]);
+    }
+    if (sky === "storm") {
+      const bolt = [[.6, .05], [.2, .56], [.46, .56], [.38, .95], [.8, .4], [.54, .4], [.6, .05]].map(([px, py]) => [.28 + .46 * px, .46 + .54 * py]);
+      line(ink, .07, ...bolt); c.fillStyle = "#fff700"; c.fill();
+    }
+  }
+  c.restore();
 }
 
 // photo: one to convert, or one already converted, such as S.shown.
@@ -266,7 +320,7 @@ function paint(photo, slowly) {
   if (!Engine.wasm) return;
   if (!ready && !photo?.source) photo = null; // it is arriving
   const parts = photo && !ready ? partsFor(photo) : [], shown = photo === S.shown ? S.photo : ready ? [photo] : parts.map(part => part.photo);
-  const key = JSON.stringify([w, ready && [photo.tag, photo.path, photo.rough, photo.drawn], parts.map(part => [part.photo.id, part.photo.path, part.photo.rough, part.image, part.fit]), S.settings.on_photo, S.battery, S.problems, locale]);
+  const key = JSON.stringify([w, ready && [photo.tag, photo.path, photo.rough, photo.drawn], parts.map(part => [part.photo.id, part.photo.path, part.photo.rough, part.image, part.fit]), S.settings.on_photo, S.weather, S.battery, S.problems, locale]);
   if (key === painted) return;
   painted = key;
   cancelAnimationFrame(dissolve);
@@ -274,8 +328,8 @@ function paint(photo, slowly) {
   canvas.width = w; canvas.height = h;
   canvas.setAttribute("aria-label", photo ? `${t("wall.label")}: ${shown.map(one => one.name).join(", ")}` : t("wall.label"));
   if (!photo) { c.fillStyle = "#f7f7f7"; c.fillRect(0, 0, w, h); return; }
-  c.putImageData(ready ? photo.pixels : Engine.render(portrait(), parts), 0, 0);
-  writeTexts(c, w, h, shown);
+  c.putImageData(ready ? photo.pixels : Engine.render(portrait(), parts, S.settings.on_photo), 0, 0);
+  writeTexts(c, w, h, shown, ready && (photo === S.shown ? S.prepared : photo.prepared));
   if (!before || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
 
   // The new photo takes the place of the old one a dot at a time, like ink.
@@ -1088,15 +1142,18 @@ const pages = {
           ["crop", t("frame.other.crop"), drawing(P, P ? [[8, 9, 32, 56]] : [[9, 8, 56, 32]])],
           ["whole", t("frame.other.whole"), drawing(P, P ? [[8, 25, 32, 24]] : [[25, 8, 24, 32]])],
         ], photos.turned_other_way, turned_other_way => save({ photos: { turned_other_way } }, true))),
-      row("texts", t("frame.texts"), what === "none" ? t(on.status_bar ? "frame.texts.only_bar" : "frame.texts.none") : t("frame.texts.summary", { what: t("frame.texts." + what), where }),
+      row("texts", t("frame.texts"), what === "none" ? t("frame.texts.none") : t("frame.texts.summary", { what: t("frame.texts." + what), where }),
         h("div", {}, ["date", "name"].map(name => toggle(name, on[name], t("frame.texts." + name), "", value => save({ on_photo: { [name]: value } }, true)))),
         what !== "none" && h("fieldset", {}, h("legend", {}, h("b", {}, t("frame.texts.position")), `: ${where}`), h("div", { class: "places" + (P ? "" : " landscape") },
           ["top-left", "top-center", "top-right", "bottom-left", "bottom-center", "bottom-right"].map(place => h("label", {}, h("input", field(place, { type: "radio", name: "place", checked: on.text_position === place, "aria-label": t("frame.texts." + place), onchange: () => save({ on_photo: { text_position: place } }, true) })))))),
-        h("div", {}, toggle("status_bar", on.status_bar, t("frame.texts.bar"), t("frame.texts.bar.what"), status_bar => save({ on_photo: { status_bar } }, true)),
-          on.status_bar && h("div", { class: "pair" },
-            picker("bar_position", t("frame.texts.position"), ["top", "bottom"].map(one => [one, t("frame.texts.bar." + one)]), on.status_bar_position, status_bar_position => save({ on_photo: { status_bar_position } }, true)),
-            picker("bar_size", t("frame.texts.bar.size"), ["normal", "small"].map(one => [one, t("frame.texts.bar." + one)]), on.status_bar_size, status_bar_size => save({ on_photo: { status_bar_size } }, true))),
-          !on.status_bar && toggle("icons", on.problem_icons, t("frame.texts.icons"), "", problem_icons => save({ on_photo: { problem_icons } }, true)))),
+        on.bar !== "status" && h("div", {}, toggle("icons", on.problem_icons, t("frame.texts.icons"), "", problem_icons => save({ on_photo: { problem_icons } }, true)))),
+      row("bar", t("frame.bar"), on.bar === "none" ? t("frame.bar.none") : [t("frame.bar.summary", { bar: t("frame.bar." + on.bar), where: t("frame.bar.in_" + on.bar_position) }), on.bar === "day" && s.weather.city].filter(Boolean).join(", "),
+        h("fieldset", {}, ["none", "status", "day"].map(bar => choice("bar", bar, on.bar, t("frame.bar." + bar), bar !== "none" && t(`frame.bar.${bar}.what`), bar => save({ on_photo: { bar } }, true)))),
+        on.bar !== "none" && h("div", { class: "pair" },
+          picker("bar_position", t("frame.bar.position"), ["top", "bottom"].map(one => [one, t("frame.bar." + one)]), on.bar_position, bar_position => save({ on_photo: { bar_position } }, true)),
+          on.bar === "status" ? picker("bar_size", t("frame.bar.size"), ["normal", "small"].map(one => [one, t("frame.bar." + one)]), on.bar_size, bar_size => save({ on_photo: { bar_size } }, true))
+            : picker("unit", t("frame.bar.unit"), [["celsius", "°C"], ["fahrenheit", "°F"]], s.weather.unit, unit => save({ weather: { unit } }, true))),
+        on.bar === "day" && cityField()),
       row("colors", t("frame.colors"), t(recommended ? "adjust.recommended" : "adjust.custom"),
         h("small", {}, t("frame.colors.what")), S.prepared && h("small", {}, t("frame.colors.prepared")),
         sliders(image, (name, value, final) => { image[name] = value; final ? save({ image: { [name]: value } }, true) : paint(preview().draw); }),
@@ -1356,6 +1413,54 @@ function networks({ joined, without, cancel, stays }) {
   };
   list();
   return box;
+}
+
+// The city of the weather: the one chosen, or the search of another. What was typed stays when the page is drawn again.
+const town = { text: "", found: null, error: "", looking: false, open: false };
+// The weather service wants the name as it is written in its list: for "Reggio Emilia" or "Paris Texas" it finds nothing. Then the last
+// words are left out, and they choose among the cities found with the others.
+async function findCity(name) {
+  const plain = text => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const words = name.split(/[\s,]+/).filter(Boolean);
+  let answer = await api.cities(name);
+  for (let most = words.length - 1; most > 0 && most > words.length - 3 && answer.list && !answer.list.length; most--) {
+    answer = await api.cities(words.slice(0, most).join(" "));
+    const others = plain(words.slice(most).join(" ")).filter(word => word.length > 2);
+    const close = answer.list?.filter(one => others.every(word => plain(`${one.name} ${one.where}`).some(other => other.startsWith(word))));
+    if (close?.length) answer.list = close;
+  }
+  return answer;
+}
+
+function cityField() {
+  const { city } = S.settings.weather, away = S.wifi.own || S.wifi.lost;
+  const choose = one => {
+    Object.assign(town, { text: "", found: null, error: "", open: false });
+    S.weather = null; // it was of the other city
+    const unit = !city && ["US", "BS", "BZ", "FM", "KY", "LR", "MH", "PW"].includes(one.country) ? { unit: "fahrenheit" } : {};
+    save({ weather: { city: one.name, latitude: one.latitude, longitude: one.longitude, ...unit } }, true);
+  };
+  const search = async e => {
+    e.preventDefault();
+    const name = town.text.trim();
+    if (!name) return document.querySelector("[data-key=city]").focus();
+    Object.assign(town, { found: null, error: "", looking: true });
+    show();
+    const { list, problem } = await findCity(name).catch(() => ({ problem: "unreachable" }));
+    Object.assign(town, { looking: false, found: list, error: problem ? t("frame.bar." + problem) : list.length ? "" : t("frame.bar.city.nothing") });
+    if (show.page === "frame") show();
+  };
+  const about = h("small", {}, h("a", { href: "https://open-meteo.com/", target: "_blank", rel: "noreferrer" }, t("frame.bar.source")));
+  if (city && !town.open) return h("div", { class: "field" }, h("span", {}, t("frame.bar.city")),
+    h("div", { class: "city" }, h("b", {}, city), link(t("frame.bar.city.change"), () => { town.open = true; show(); document.querySelector("[data-key=city]")?.focus(); }), link(t("frame.bar.city.remove"), () => choose({ name: "", latitude: 0, longitude: 0 }))),
+    !S.weather && h("p", {}, h("small", {}, t(away ? "frame.bar.no_wifi" : "frame.bar.waiting"))), h("small", {}, t("frame.bar.battery")), " ", about);
+  if (away) return h("small", {}, t("frame.bar.no_wifi"));
+  return h("form", { class: "field", onsubmit: search }, h("label", {}, h("span", {}, t("frame.bar.city")),
+      h("div", { class: "city" }, h("input", field("city", { type: "text", value: town.text, autocomplete: "off", enterkeyhint: "search", maxlength: 60, oninput: e => { town.text = e.target.value; } })), h("button", { class: "button", disabled: town.looking }, t("frame.bar.city.search")))),
+    town.looking ? loading(t("frame.bar.city.looking"), "small") : town.error ? h("p", { class: "error", role: "alert" }, town.error)
+      : town.found ? h("ul", { class: "list" }, town.found.map(one => h("li", {}, h("button", { type: "button", onclick: () => choose(one) }, h("span", {}, one.name, h("small", {}, one.where))))))
+      : h("p", {}, h("small", {}, t("frame.bar.city.without"))),
+    city && button(t("cancel"), () => { Object.assign(town, { text: "", found: null, error: "", open: false }); show(); }), about);
 }
 
 // --- Start ---

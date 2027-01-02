@@ -21,8 +21,13 @@ const Fake = (() => {
       change: { by_itself: true, every_minutes: 240, night_pause: true, night_from: "23:00", night_to: "07:00" },
       frame: { orientation: "portrait", upside_down: false, led: true },
       image: { brightness: 2.2, contrast: 1.6, saturation: 1.2, dithering: "floyd-steinberg", dithering_strength: 1, colors: "pure" },
-      on_photo: { problem_icons: true, status_bar: false, status_bar_size: "normal", status_bar_position: "top", date: false, name: false, text_position: "bottom-left" },
+      on_photo: { problem_icons: true, bar: "none", bar_size: "normal", bar_position: "top", date: false, name: false, text_position: "bottom-left" },
+      weather: { city: "", latitude: 0, longitude: 0, unit: "celsius" },
     },
+  };
+  const forecast = () => {
+    const { city, unit } = state.settings.weather, degrees = n => unit === "celsius" ? n : Math.round(n * 1.8 + 32);
+    state.weather = city ? { sky: "partly_cloudy", high: degrees(13), low: degrees(5) } : null;
   };
   const queued = (...items) => { state.queue = items.map(([id, progress]) => ({ photo: { ...Scenes[id] }, progress, done: progress === 1 })); };
   const cable = () => { state.display = "photo"; state.battery.cable = true; };
@@ -34,6 +39,7 @@ const Fake = (() => {
     setup_no_networks() { state.mode = "setup"; Fake.networks = []; },
     code() { state.mode = "code"; },
     cable,
+    day_bar() { cable(); Object.assign(state.settings.on_photo, { bar: "day", bar_position: "bottom" }); state.settings.weather.city = "Rome"; forecast(); },
     empty() { state.photos = []; },
     sending() { queued([4, 1], [6, .6], [9, 0]); },
     interrupted() { queued([4, 1], [6, null], [9, null]); },
@@ -67,7 +73,13 @@ const Fake = (() => {
       (scenes[query.get("scene")] || (() => {}))();
       return state;
     },
-    async save(patch) { for (const [section, values] of Object.entries(patch)) Object.assign(state.settings[section], values); },
+    async save(patch) { for (const [section, values] of Object.entries(patch)) Object.assign(state.settings[section], values); forecast(); },
+    async cities(name) {
+      await wait(900);
+      if (Fake.offline) return { problem: "unreachable" };
+      const known = [["Rome", "Lazio, Italy", 41.89, 12.48, "IT"], ["Rome", "Georgia, United States", 34.26, -85.16, "US"], ["Milan", "Lombardy, Italy", 45.46, 9.19, "IT"], ["Paris", "Île-de-France, France", 48.85, 2.35, "FR"]];
+      return { list: known.filter(([one]) => one.toLowerCase().startsWith(name.toLowerCase())).map(([name, where, latitude, longitude, country]) => ({ name, where, latitude, longitude, country })) };
+    },
     watch() {},
     async see() {},
     async done() {},

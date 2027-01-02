@@ -3,6 +3,7 @@
 #include "photoframe/canvas.h"
 #include "photoframe/flow.h"
 #include "photoframe/label.h"
+#include "photoframe/weather.h"
 
 namespace pf {
 
@@ -38,20 +39,23 @@ struct ScreenContent {
 // Draws a screen (not Photo) on an existing frame. Returns false if something does not fit.
 bool draw_screen(Screen screen, const ScreenContent &content, const Panel &panel, uint8_t rotation, Frame &frame);
 
-// Icons in the bottom right corner of the photo. badges = combination of Badge. Returns the width used.
-int draw_badges(uint8_t badges, const Panel &panel, uint8_t rotation, Frame &frame);
+// Icons in the bottom right corner of the photo, above what takes its last rows. badges = combination of Badge. Returns the
+// width used.
+int draw_badges(uint8_t badges, const Panel &panel, uint8_t rotation, Frame &frame, int above = 0);
 
 // Texts over the photo. They are settings: by default there is only draw_badges().
 struct PhotoOverlay {
   const char *locale = nullptr;
-  bool bar = false; // status bar; it already contains the problem icons
+  Bar bar = Bar::None;
   BarSize bar_size = BarSize::Normal;
   bool bar_at_bottom = false;
-  StatusBar status;
+  StatusBar status; // the status bar already contains the problem icons
+  Weather weather;  // for the bar with the day, which also needs the date of status
+  bool prepared = false; // a .pfr1 file, made for the whole screen: the bar with the day covers it, instead of having its own room
   bool pair = false;  // two photos: each one has its texts in its half
   PhotoLabels labels; // what is empty is not written
   LabelPlace place = LabelPlace::BottomLeft;
-  bool empty() const { return !bar && !status.badges && labels == PhotoLabels{}; }
+  bool empty() const { return bar == Bar::None && !status.badges && labels == PhotoLabels{}; }
 };
 bool draw_photo_overlay(const PhotoOverlay &overlay, const Panel &panel, uint8_t rotation, Frame &frame);
 

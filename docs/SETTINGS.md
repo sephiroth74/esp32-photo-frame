@@ -45,12 +45,18 @@ The web interface and the apps send and receive this same JSON. These are the de
   },
   "on_photo": {
     "problem_icons": true,
-    "status_bar": false,
-    "status_bar_size": "normal",
-    "status_bar_position": "top",
+    "bar": "none",
+    "bar_size": "normal",
+    "bar_position": "top",
     "date": false,
     "name": false,
     "text_position": "bottom-left"
+  },
+  "weather": {
+    "city": "",
+    "latitude": 0,
+    "longitude": 0,
+    "unit": "celsius"
   }
 }
 ```
@@ -72,10 +78,14 @@ The web interface and the apps send and receive this same JSON. These are the de
 | `image.dithering` | `floyd-steinberg`, `atkinson`, `stucki`, `jarvis`, `ordered` | How the six inks are mixed |
 | `image.dithering_strength` | 0 to 1 | |
 | `image.colors` | `pure`, `real` | Colors used to choose the inks: ideal, or those measured on the panel, if known |
-| `on_photo.problem_icons`, `status_bar`, `date`, `name` | `true`, `false` | What is drawn over the photo. Date and name: [where they come from](DEVICE_UX.md#2-photo) |
-| `on_photo.status_bar_size` | `normal`, `small` | 8 or 5 millimetres |
-| `on_photo.status_bar_position` | `top`, `bottom` | Where it covers the photo |
+| `on_photo.problem_icons`, `date`, `name` | `true`, `false` | What is drawn over the photo. Date and name: [where they come from](DEVICE_UX.md#2-photo) |
+| `on_photo.bar` | `none`, `status`, `day` | The status bar, or the bar with [the day and the weather](DEVICE_UX.md#the-day-and-the-weather) |
+| `on_photo.bar_size` | `normal`, `small` | 8 or 5 millimetres. Only for the status bar: the other one is always 16 |
+| `on_photo.bar_position` | `top`, `bottom` | Where the bar is. The status bar covers the photo, the other one has its own room |
 | `on_photo.text_position` | `bottom-left`, `bottom-center`, `bottom-right`, `top-left`, `top-center`, `top-right` | Where date and name are written. In a pair, in each half |
+| `weather.city` | a name | For people: what counts is the position. Empty = the bar only shows the day |
+| `weather.latitude`, `longitude` | -90 to 90, -180 to 180 | Rounded to two decimals, about one kilometre: the weather service does not need to know more |
+| `weather.unit` | `celsius`, `fahrenheit` | For the temperatures on the display |
 
 Rules, checked in [`core/tests/test_settings.cpp`](../core/tests/test_settings.cpp):
 
@@ -83,6 +93,7 @@ Rules, checked in [`core/tests/test_settings.cpp`](../core/tests/test_settings.c
 - **A value that makes no sense is refused**, together with its name, and the current one stays. The good values next to it are used.
 - **Adjustments of a single photo** are not here: they are small files in the hidden folder `.photoframe` of the card, and stay with that photo. So are the pairs chosen by people.
 - **Unknown names are ignored:** they may come from a newer version.
+- **The old names** `on_photo.status_bar`, `status_bar_size` and `status_bar_position` are still read, so that a file of the first versions keeps its bar. They are no longer written.
 - **If the power goes out while saving**, the previous settings remain.
 - **Missing or damaged file:** the frame starts from the default values.
 - **WiFi passwords and the Google sign-in are not in this file**, so it can be copied and shared.

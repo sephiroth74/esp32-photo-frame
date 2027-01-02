@@ -6,6 +6,8 @@
 #include "build.h"
 #include "hardware.h"
 #include "network/drive.h"
+#include "network/https.h"
+#include "network/weather.h"
 #include "network/radio.h"
 #include "page.h"
 #include "storage/internal.h"
@@ -782,6 +784,21 @@ static esp_err_t leave_drive(httpd_req_t *request) {
   return tell(request, answer);
 }
 
+// ---- Weather ----
+
+static esp_err_t send_cities(httpd_req_t *request) {
+  const Query query(request);
+  char name[3 * City::kMostName], language[8]; // percent-encoded
+  query.read("name", name, sizeof(name));
+  query.read("language", language, sizeof(language));
+  if (radio::state() != Joining::Joined) // there is no internet
+    return send(request, "409 Conflict", "{}");
+  store::stop();
+  Buffer<char> json;
+  const DriveAnswer answer = weather::find(name, language, json);
+  return answer == DriveAnswer::Ok ? send(request, true, json) : tell(request, answer);
+}
+
 static void finish(const Job &job, esp_err_t result) {
   const int socket = httpd_req_to_sockfd(job.request);
   httpd_req_async_handler_complete(job.request);
@@ -802,10 +819,10 @@ static void serve_photos(void *) {
     }
     if (store::wanted() || ++idle > kPatience)
       store::stop();
-    drive::rest();
+    https::rest();
   }
   store::stop();
-  drive::rest(true);
+  https::rest(true);
   while (xQueueReceive(jobs, &job, 0))
     finish(job, ESP_FAIL);
   working = false;
@@ -969,6 +986,7 @@ static constexpr Route kRoutes[] = {
     {HTTP_GET, "drive/folders", false, nullptr, send_drive_folder},
     {HTTP_POST, "drive/folder", false, nullptr, choose_drive_folder},
     {HTTP_POST, "drive/out", false, nullptr, leave_drive},
+    {HTTP_GET, "weather/cities", false, nullptr, send_cities},
 };
 
 static esp_err_t serve(httpd_req_t *request) {

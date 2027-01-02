@@ -136,7 +136,7 @@ Empty battery and NEXT for 20 seconds apply to every screen.
 | Short | Next photo |
 | Long | Opens Connect |
 | RST | Redraws the same photo |
-| By itself | Changes photo every 4 hours, never from 23:00 to 7:00. Both values can be set |
+| By itself | Changes photo every 4 hours, never from 23:00 to 7:00. Both values can be set. With [the day and the weather](#the-day-and-the-weather) it also redraws the same photo once a day |
 
 | If this happens | What you see | The frame |
 |---|---|---|
@@ -178,7 +178,8 @@ With a 4:3 photo on the 7.3" panel, cropping removes about 55% of the image, the
 | Photo change | every 4 hours | from 5 minutes to 30 days, or only with NEXT |
 | Night pause | 23:00 to 7:00 | other times, or no pause |
 | Problem icons | on | off |
-| Status bar on the photo | off | on: date and time, WiFi, battery; at the top or at the bottom, normal or small |
+| Bar on the photo | none | status bar: date and time, WiFi, battery; normal or small. Or [the day and the weather](#the-day-and-the-weather). Both at the top or at the bottom |
+| City, and unit of the temperatures | none, °C | any city; °F |
 | Text on the photo | none | date taken, photo name, or both |
 | Position of the text | bottom left | bottom or top; left, center or right |
 
@@ -190,13 +191,27 @@ With status bar and text turned on, with a small bar at the bottom, and with tex
 
 **Name:** the one of the file, without folder and extension. Emoji are left out. A name in an alphabet that the fonts do not have, like Greek or Chinese, is not written.
 
-In a pair each photo has its own text, in the same position of its half. The text never covers the status bar or the icons. Texts that are too long end with "…".
+In a pair each photo has its own text, in the same position of its half. The text never covers the bar or the icons. Texts that are too long end with "…".
 
-The bar takes a white strip at the top or at the bottom, and covers that part of the photo. It is 8 mm high, or 5 mm when it is small. The time is that of the last drawing, not the current one: this is why it says "Updated".
+The status bar takes a white strip at the top or at the bottom, and covers that part of the photo. It is 8 mm high, or 5 mm when it is small. The time is that of the last drawing, not the current one: this is why it says "Updated".
+
+### The day and the weather
+
+<img src="images/frame/2-photo-day-bar.png" width="240">
+
+Another bar, in place of the status bar: the day on the left, and on the right the weather of the whole day with the highest and the lowest temperature. They do not become old during the day, unlike the time or the current temperature.
+
+- **Room:** the bar is 16 mm high, too much to hide a part of the photo. So photos only get the rest of the screen: single ones, whole ones with their white borders, and pairs. Turning the bar on or off, or moving it, converts the photo again. `.pfr1` files are the exception: they were made for the whole screen and cannot be resized, so there the bar covers 16 mm.
+- **New day:** at the end of the night pause, or just after midnight without the pause, the frame redraws the same photo with the new day, even when photos only change with NEXT. The next photo comes when it would have come anyway. If it comes within the hour, the frame waits for that one instead of drawing twice.
+- **City:** people look for it by name on the phone. Without a city the bar only shows the day.
+- **Forecast:** from [Open-Meteo](https://open-meteo.com/), which receives the position of the city rounded to about one kilometre. With the cable the frame asks every 3 hours. On battery once a day, while the WiFi is on to correct the clock. Every answer has seven days, so the weather stays even if the internet is missing for a few days. After that, only the day is drawn.
+- **Symbol:** rain and snow count from one millimetre in the day. Without them, what counts is how long the sun shines: most of the day, part of it, or little.
+- **Problems:** there is no status bar to tell them, so they appear as icons in the corner of the photo, like without a bar.
+- **If the time is not known,** there is no day to write, and its strip stays white. After a restart the frame waits for the WiFi up to 15 seconds, on battery too.
 
 ## 3 Connect
 
-<img src="images/frame/3-connect.png" width="240"> <img src="images/frame/3-connect-without-home-wifi.png" width="240"> <img src="images/frame/3-connect-landscape.png" width="400">
+<img src="images/frame/3-connect.png" width="240"> <img src="images/frame/3-connect-without-home-wifi.png" width="240"> <img src="images/frame/3-connect-with-cable.png" width="240"> <img src="images/frame/3-connect-landscape.png" width="400">
 
 **When it appears:** with NEXT for 3 seconds, and after setting the WiFi.
 
@@ -208,7 +223,7 @@ The bar takes a white strip at the top or at the bottom, and covers that part of
 |---|---|
 | Short or long | Closes and goes back to the photo |
 | "Send to the frame" or "Done" on the phone | As above |
-| By itself | Closes after 10 minutes without activity on the phone |
+| By itself | Closes after 10 minutes without activity on the phone. On battery the network goes off, with the cable the frame stays reachable: this is why there the screen says "Always active while the cable is plugged in" instead of the time |
 
 | If this happens | What you see | The frame |
 |---|---|---|

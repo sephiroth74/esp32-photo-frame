@@ -7,7 +7,7 @@ namespace pf {
 
 enum class Align : uint8_t { Left, Center, Right };
 
-enum class Icon : uint8_t { Warning, Battery, Card, Photo, Wifi, Cloud, Bolt };
+enum class Icon : uint8_t { Warning, Battery, Card, Photo, Wifi, Cloud, Bolt, Sun, SunCloud, Clouds, Fog, Rain, Snow, Storm };
 
 class Canvas {
 public:

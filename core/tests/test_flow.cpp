@@ -457,6 +457,100 @@ static void test_button_only() {
   EXPECT(f.gesture(Gesture::Short), "Next");
 }
 
+// The bar with the day: it is drawn again once a day, and the photo changes when it would have changed anyway.
+static void test_new_day() {
+  FlowConfig c; // night 23-7
+  CHECK(seconds_to_new_day(c, 600, true) == kNever);
+  c.daily = true;
+  CHECK(seconds_to_new_day(c, -1, true) == kNever);
+  CHECK(seconds_to_new_day(c, 10 * 60, true) == 21 * 3600 && seconds_to_new_day(c, 10 * 60, false) == 21 * 3600);
+  CHECK(seconds_to_new_day(c, 3 * 60, true) == 28 * 3600 && seconds_to_new_day(c, 3 * 60, false) == 4 * 3600); // drawn at 3, it is right
+  CHECK(seconds_to_new_day(c, 7 * 60, false) == 24 * 3600);
+  c.night = false;
+  CHECK(seconds_to_new_day(c, 23 * 60 + 59, true) == 3 * 60 && seconds_to_new_day(c, 1, true) == 1441 * 60);
+
+  // Two days between two photos: at 7 only the day changes.
+  FlowConfig slow;
+  slow.interval_s = 48 * 3600, slow.daily = true;
+  Frame_ f(at(S::Photo), slow);
+  f.flow.clock(10 * 60);
+  EXPECT(f.boot(Boot::Timer), "Next Sleep");
+  CHECK(f.flow.sleep_seconds() == 21 * 3600 && f.flow.state().photo_left == 27 * 3600);
+  EXPECT(f.wake(Gesture::None), "Sleep"); // nothing happened: the plan does not change
+  CHECK(f.flow.state().photo_left == 27 * 3600);
+  Frame_ g(f.flow.state(), slow); // it is really another start
+  g.flow.clock(7 * 60);
+  EXPECT(g.boot(Boot::Timer), "Same Sleep");
+  CHECK(g.flow.sleep_seconds() == 24 * 3600 && g.flow.state().photo_left == 3 * 3600);
+  EXPECT(g.boot(Boot::Timer), "Same Sleep");
+  CHECK(g.flow.sleep_seconds() == 3 * 3600 && g.flow.state().photo_left == 0);
+  g.flow.clock(10 * 60);
+  EXPECT(g.boot(Boot::Timer), "Next Sleep");
+  CHECK(g.flow.sleep_seconds() == 21 * 3600);
+  EXPECT(g.wake(Gesture::Short), "Next Sleep"); // another photo: it starts waiting again
+  CHECK(g.flow.state().photo_left == 27 * 3600);
+
+  // Only with the button: the day changes anyway.
+  FlowConfig manual = slow;
+  manual.by_itself = false;
+  Frame_ h(at(S::Photo), manual);
+  h.flow.clock(10 * 60);
+  EXPECT(h.wake(Gesture::Short), "Next Sleep");
+  CHECK(h.flow.sleep_seconds() == 21 * 3600 && h.flow.state().photo_left == kNever);
+  h.flow.clock(7 * 60);
+  EXPECT(h.boot(Boot::Timer), "Same Sleep");
+  CHECK(h.flow.sleep_seconds() == 24 * 3600 && h.flow.state().photo_left == kNever);
+
+  // Photos that change often bring the new day with them, even if it comes some minutes late.
+  FlowConfig often;
+  often.daily = true;
+  for (int minute = 0; minute < 1440; minute += 7) {
+    Frame_ o(at(S::Photo), often);
+    o.flow.clock(minute);
+    EXPECT(o.boot(Boot::Timer), "Next Sleep");
+    CHECK(o.flow.state().photo_left == 0 && o.flow.sleep_seconds() == seconds_to_next_photo(often, minute));
+  }
+  often.night = false;
+  often.interval_s = 3600;
+  Frame_ o(at(S::Photo), often);
+  o.flow.clock(23 * 60 + 30);
+  EXPECT(o.boot(Boot::Timer), "Next Sleep");
+  CHECK(o.flow.sleep_seconds() == 3600 && o.flow.state().photo_left == 0);
+
+  // With the cable.
+  Frame_ u(at(S::Photo), slow);
+  u.flow.clock(22 * 60);
+  EXPECT(u.wake(Gesture::Short, BatteryLevel::Ok, true), "Next JoinHome");
+  const uint32_t before = u.flow.next_change(u.now);
+  EXPECT(u.wait(9 * 3600 - 40), "");
+  u.flow.clock(7 * 60);
+  EXPECT(u.wait(40), "Same");
+  CHECK_MSG(before - u.flow.next_change(u.now) - 9 * 3600 < 60, "%u", unsigned(before - u.flow.next_change(u.now)));
+  EXPECT(u.wait(24 * 3600 - 1), "");
+  EXPECT(u.wait(1), "Same");
+  EXPECT(u.wait(15 * 3600), "Next");
+
+  // The time arrives later. Connect has no day on it.
+  Frame_ v(at(S::Photo), manual);
+  EXPECT(v.wake(Gesture::None, BatteryLevel::Ok, true), "JoinHome");
+  EXPECT(v.wait(3600), "");
+  v.flow.clock(6 * 60);
+  EXPECT(v.wait(1), "");
+  EXPECT(v.gesture(Gesture::Long), "Connect");
+  v.flow.activity(v.now += 3500);
+  EXPECT(v.wait(200), "");
+  EXPECT(v.gesture(Gesture::Short), "Same");
+
+  // If the same photo cannot be drawn, nothing else changes.
+  Frame_ w(at(S::Photo), slow);
+  w.flow.clock(10 * 60);
+  w.boot(Boot::Timer);
+  w.photo = Problem::CardMissing;
+  w.flow.clock(7 * 60);
+  EXPECT(w.boot(Boot::Timer), "Same Sleep");
+  CHECK(w.shown() == S::Photo);
+}
+
 static void test_usb() {
   Frame_ f(at(S::Photo));
   f.flow.clock(12 * 60);
@@ -672,6 +766,7 @@ int main() {
   test_battery_level();
   test_battery();
   test_button_only();
+  test_new_day();
   test_usb();
   test_queue_and_upload();
   test_card_removed();

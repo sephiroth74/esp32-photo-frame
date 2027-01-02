@@ -280,6 +280,8 @@ uint32_t Library::origin_of(const FileReader &file, const RenderOptions &o) cons
   crc = crc32(reinterpret_cast<const uint8_t *>(numbers), sizeof(numbers), crc);
   const float values[] = {o.strength, o.brightness, o.contrast, o.saturation, o.focus.x, o.focus.y, o.focus.w, o.focus.h};
   crc = crc32(reinterpret_cast<const uint8_t *>(values), sizeof(values), crc);
+  if (!o.room.empty()) // only then, so that the copies made before there was one stay good
+    crc = crc32(reinterpret_cast<const uint8_t *>(&o.room), sizeof(o.room), crc);
   return crc ? crc : 1;
 }
 
@@ -414,7 +416,7 @@ Library::Tried Library::open_with(First &first, const char *path, bool chosen, F
   }
   RenderOptions halves[2] = {first.options, way.options};
   for (int i = 0; i < 2; i++)
-    halves[i].dest = pair_slot(viewer, i, pair_gap(panel));
+    halves[i].dest = pair_slot(photo_room(panel, config_.options), i, pair_gap(panel));
   // The other one goes first: if it cannot be opened, no time has been spent on this one yet.
   status = frame.create(panel);
   if (status != Status::Ok)

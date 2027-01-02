@@ -7,6 +7,7 @@ namespace internal {
 constexpr char kFolder[] = "/internal";
 constexpr char kSettings[] = "/internal/settings.json";
 constexpr char kState[] = "/internal/state.bin";
+constexpr char kWeather[] = "/internal/weather.bin";
 constexpr char kPhotos[] = "/internal/photos"; // those sent from the phone: to be used through storage/store.h
 
 // The first time it is formatted. false if it is faulty: everything works with the default settings.

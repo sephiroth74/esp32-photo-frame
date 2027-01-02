@@ -46,6 +46,7 @@ struct WebStatus {
   int drive_photos = -1;     // in the folder, the last time the frame asked Google; -1 = not yet
   int drive_ready = -1;      // those already downloaded; -1 = unknown
   int64_t drive_checked = 0; // when Google was asked, in seconds since 1970; 0 = unknown
+  Weather weather;           // of today, as it is written on the display
   bool drive_checking = false; // people asked whether there are new photos, and the frame has not finished looking
 };
 bool write_status(const WebStatus &status, const Settings &settings, Buffer<char> &json);

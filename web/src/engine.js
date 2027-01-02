@@ -12,22 +12,32 @@ const Engine = {
     this.wasm.HEAPU8.set(id, this.id);
     this.options = this.wasm._pf_alloc(15 * 4); // pf_options in photoframe.h
     this.gap = Math.floor(panel.ppi * 20 / 254);
+    this.dayBar = Math.floor((panel.ppi * 160 + 127) / 254);
   },
 
-  // parts: one photo, or the two of a pair. Each one: pixels (ImageData), image (settings), fit.
-  render(portrait, parts) {
+  // The part of the screen for photos, as [x, y, w, h]: all of it, or what the bar with the day leaves.
+  room(w, h, { bar, bar_position }) {
+    return bar !== "day" ? [0, 0, w, h] : [0, bar_position === "bottom" ? 0 : this.dayBar, w, h - this.dayBar];
+  },
+  // One photo, or the two of a pair, inside a room.
+  halves([x, y, w, h], count) {
+    if (count !== 2) return [[x, y, w, h]];
+    const side = (Math.max(w, h) - this.gap) >> 1;
+    return w > h ? [[x, y, side, h], [x + w - side, y, side, h]] : [[x, y, w, side], [x, y + h - side, w, side]];
+  },
+
+  // parts: one photo, or the two of a pair. Each one: pixels (ImageData), image (settings), fit. on: what is over the photo.
+  render(portrait, parts, on) {
     const { wasm, options, panel } = this;
     const handle = wasm._pf_image_create(this.id, (panel.height > panel.width) === portrait ? 0 : 1);
     const w = wasm._pf_image_width(handle), h = wasm._pf_image_height(handle);
+    const room = this.room(w, h, on), halves = this.halves(room, parts.length);
     parts.forEach(({ pixels, image, fit }, index) => {
-      let area = [0, 0, 0, 0];
-      if (parts.length === 2) {
-        const side = ((portrait ? h : w) - this.gap) >> 1;
-        area = portrait ? [0, index ? h - side : 0, w, side] : [index ? w - side : 0, 0, side, h];
-      } else if (fit === "whole") {
-        const scale = Math.min(w / pixels.width, h / pixels.height);
+      let area = halves[index];
+      if (parts.length === 1 && fit === "whole") {
+        const scale = Math.min(room[2] / pixels.width, room[3] / pixels.height);
         const size = [Math.round(pixels.width * scale), Math.round(pixels.height * scale)];
-        area = [(w - size[0]) >> 1, (h - size[1]) >> 1, ...size];
+        area = [room[0] + ((room[2] - size[0]) >> 1), room[1] + ((room[3] - size[1]) >> 1), ...size];
       }
       wasm._pf_default_options(options, this.id);
       wasm.HEAP32.set(area, options / 4 + 1);

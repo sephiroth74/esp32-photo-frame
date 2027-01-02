@@ -1,6 +1,7 @@
 #include "photoframe/screens.h"
 #include "pf_strings.h"
 #include "photoframe/render.h"
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 
@@ -78,6 +79,37 @@ public:
     return done();
   }
 
+  // White band with the day on the left and the weather on the right.
+  bool day_bar(const Weather &weather, int height, bool at_bottom) {
+    const int top = at_bottom ? canvas_.height() - height : 0, middle = top + height / 2;
+    const int margin = mm10(60), gap = mm10(22);
+    canvas_.fill({0, top, canvas_.width(), height}, kWhite);
+    char day[8], month[40], weekday[40];
+    std::snprintf(day, sizeof(day), "%d", date_.day);
+    word(texts_[int(Text::day_months)], date_.month - 1, month, sizeof(month));
+    word(texts_[int(Text::day_weekdays)], date_.weekday, weekday, sizeof(weekday));
+    int left = margin;
+    left += canvas_.text(left, middle + tall(*fonts_.code) / 2, day, *fonts_.code, kBlack) + gap;
+    left += two_lines(left, middle, month, weekday);
+    if (weather.sky != Sky::Unknown) {
+      static constexpr Icon kIcons[] = {Icon::Sun, Icon::SunCloud, Icon::Clouds, Icon::Fog, Icon::Rain, Icon::Snow, Icon::Storm};
+      static constexpr Text kNames[] = {Text::sky_clear, Text::sky_partly_cloudy, Text::sky_cloudy, Text::sky_fog,
+                                        Text::sky_rain, Text::sky_snow, Text::sky_storm};
+      const int kind = int(weather.sky) - 1, size = mm10(110);
+      char degrees[32];
+      std::snprintf(degrees, sizeof(degrees), "%d° / %d°", weather.high, weather.low);
+      const char *name = texts_[int(kNames[kind])];
+      const int wide = std::max(text_width(degrees, *fonts_.strong), text_width(name, *fonts_.small));
+      int right = canvas_.width() - margin - wide;
+      two_lines(right, middle, degrees, name);
+      right -= size + mm10(18);
+      canvas_.icon(kIcons[kind], right, middle - size / 2, size);
+      canvas_.fill({(left + right) / 2, middle - mm10(45), line(), mm10(90)}, kBlack);
+      fits_ &= right - left >= 2 * gap;
+    }
+    return done();
+  }
+
   // White box at one side of the area: date taken and name, shortened if needed.
   void photo_caption(const PhotoLabel &label, const Rect &area, LabelPlace place) {
     const Font &font = *fonts_.small;
@@ -111,6 +143,15 @@ public:
 
 private:
   int mm10(int tenths) const { return (tenths * ppi_ + 127) / 254; }
+
+  static int tall(const Font &font) { return -font.glyph('0').top; } // height of the digits
+  // A strong line with a small one below. Returns the width.
+  int two_lines(int x, int middle, const char *above, const char *below) {
+    const Font &strong = *fonts_.strong, &small = *fonts_.small;
+    const int space = mm10(20), top = middle - (tall(strong) + space + tall(small)) / 2;
+    const int first = canvas_.text(x, top + tall(strong), above, strong, kBlack);
+    return std::max(first, canvas_.text(x, top + tall(strong) + space + tall(small), below, small, kBlack));
+  }
 
   Item &add(Item::Kind kind, int gap, bool footer) {
     Item &item = footer ? footer_ : items_[count_ < kMaxItems ? count_++ : kMaxItems - 1];
@@ -507,7 +548,8 @@ bool draw_screen(Screen screen, const ScreenContent &content, const Panel &panel
       layout.item(Item::Code, 35);
     }
     if (connect)
-      layout.paragraph(content.until_hour < 0 ? Text::connect_minutes : Text::connect_until, *fonts.small, hotspot ? 25 : 45);
+      layout.paragraph(content.status.usb ? Text::connect_cable : (content.until_hour < 0 ? Text::connect_minutes : Text::connect_until),
+                       *fonts.small, hotspot ? 25 : 45);
     else if (content.card || content.drive)
       layout.paragraph(content.drive ? Text::photos_or_drive : Text::photos_or_card, *fonts.small, hotspot ? 25 : 45);
     layout.paragraph(connect ? Text::connect_close : Text::photos_help, *fonts.small, 0, true);
@@ -559,23 +601,27 @@ bool draw_photo_overlay(const PhotoOverlay &overlay, const Panel &panel, uint8_t
     return false;
   const Size view = panel.viewer(rotation);
   const bool at_top = overlay.place >= LabelPlace::TopLeft;
-  const int bar = overlay.bar ? layout.photo_bar_height(overlay.bar_size) : 0;
-  const bool ok = !overlay.bar || layout.photo_bar(overlay.bar_size, overlay.bar_at_bottom);
-  const int icons = overlay.bar ? 0 : draw_badges(overlay.status.badges, panel, rotation, frame);
+  const bool day = overlay.bar == Bar::Day && overlay.status.date.month > 0, status = overlay.bar == Bar::Status; // no day, no bar
+  const bool room = overlay.bar == Bar::Day && !overlay.prepared; // what is not of the photo stays white even without the day
+  const int bar = day || room ? day_bar_height(panel) : (status ? layout.photo_bar_height(overlay.bar_size) : 0);
+  const int bottom = view.h - (overlay.bar_at_bottom ? bar : 0);
+  const Rect whole = room ? room_beside_day_bar(panel, rotation, overlay.bar_at_bottom) : Rect{0, 0, view.w, view.h};
+  const bool ok = day ? layout.day_bar(overlay.weather, bar, overlay.bar_at_bottom) : !status || layout.photo_bar(overlay.bar_size, overlay.bar_at_bottom);
+  const int icons = status ? 0 : draw_badges(overlay.status.badges, panel, rotation, frame, overlay.bar_at_bottom ? bar : 0);
   for (int i = 0; i < (overlay.pair ? 2 : 1); i++) {
-    Rect area = overlay.pair ? pair_slot(view, i, pair_gap(panel)) : Rect{0, 0, view.w, view.h};
+    Rect area = overlay.pair ? pair_slot(whole, i, pair_gap(panel)) : whole;
     if (at_top && area.y == 0 && !overlay.bar_at_bottom)
       area.y += bar, area.h -= bar;
     if (!at_top && area.y + area.h == view.h && overlay.bar_at_bottom)
       area.h -= bar;
-    if (!at_top && area.x + area.w == view.w && area.y + area.h == view.h) // never together with the bar
+    if (!at_top && area.x + area.w == view.w && area.y + area.h == bottom)
       area.w -= icons;
     layout.photo_caption(i ? overlay.labels.second : overlay.labels.first, area, overlay.place);
   }
   return ok;
 }
 
-int draw_badges(uint8_t badges, const Panel &panel, uint8_t rotation, Frame &frame) {
+int draw_badges(uint8_t badges, const Panel &panel, uint8_t rotation, Frame &frame, int above) {
   constexpr int kCount = 4;
   const Icon icons[kCount] = {Icon::Battery, Icon::Wifi, Icon::Cloud, Icon::Card};
   int count = 0;
@@ -588,7 +634,7 @@ int draw_badges(uint8_t badges, const Panel &panel, uint8_t rotation, Frame &fra
   const int size = mm10(70), pad = mm10(12), margin = mm10(30);
   const int w = count * size + 2 * pad, h = size + 2 * pad;
   int x = canvas.width() - margin - w;
-  const int y = canvas.height() - margin - h;
+  const int y = canvas.height() - above - margin - h;
   canvas.round_rect({x, y, w, h}, mm10(20), kWhite);
   x += pad;
   for (int i = 0; i < kCount; i++) {

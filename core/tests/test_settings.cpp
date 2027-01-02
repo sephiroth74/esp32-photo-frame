@@ -24,7 +24,7 @@ static void test_defaults() {
   const Settings s = default_settings(kColor, kAll);
   CHECK(s.source == Source::Card && s.order == PhotoOrder::Random && !*s.folder);
   CHECK(s.timing.by_itself && s.timing.interval_s == 4 * 3600 && s.timing.night_start == 23 * 60 && s.timing.night_end == 7 * 60);
-  CHECK(s.image.brightness == suggested_options(kColor).brightness && s.led && s.icons && !s.bar);
+  CHECK(s.image.brightness == suggested_options(kColor).brightness && s.led && s.icons && s.bar == Bar::None && !s.city.chosen() && !s.fahrenheit);
   // The first source that the frame really has.
   CHECK(default_settings(kColor, {false, true, true, true}).source == Source::Internal);
   CHECK(default_settings(kColor, {false, false, true, true}).source == Source::Drive);
@@ -94,12 +94,18 @@ static void test_defaults() {
   },
   "on_photo": {
     "problem_icons": true,
-    "status_bar": false,
-    "status_bar_size": "normal",
-    "status_bar_position": "top",
+    "bar": "none",
+    "bar_size": "normal",
+    "bar_position": "top",
     "date": false,
     "name": false,
     "text_position": "bottom-left"
+  },
+  "weather": {
+    "city": "",
+    "latitude": 0,
+    "longitude": 0,
+    "unit": "celsius"
   }
 })";
   std::string json = json_of(s);
@@ -113,15 +119,17 @@ static void test_round_trip() {
     "change":{"by_itself":false,"every_minutes":5,"night_pause":false,"night_from":"00:00","night_to":"23:59"},
     "frame":{"orientation":"landscape","upside_down":true,"led":false},
     "image":{"brightness":0.75,"contrast":1,"saturation":0,"dithering":"jarvis","dithering_strength":0.5,"colors":"real"},
-    "on_photo":{"problem_icons":false,"status_bar":true,"status_bar_size":"small","status_bar_position":"bottom","date":true,"name":true,"text_position":"top-center"}})";
+    "on_photo":{"problem_icons":false,"bar":"day","bar_size":"small","bar_position":"bottom","date":true,"name":true,"text_position":"top-center"},
+    "weather":{"city":"Forlì","latitude":44.22268,"longitude":-12.0407,"unit":"fahrenheit"}})";
   CHECK(read(changed, s).ok());
   for (int i = 0; i < 2; i++) { // as read, and after writing and reading it again
     CHECK(s.source == Source::Drive && std::string(s.folder) == "Città/mare \"2026\"" && s.order == PhotoOrder::Name);
     CHECK(s.other_way == OtherWay::Whole && !s.timing.by_itself && s.timing.interval_s == 300 && !s.timing.night);
     CHECK(s.timing.night_start == 0 && s.timing.night_end == 23 * 60 + 59 && !s.portrait && s.upside_down && !s.led);
     CHECK(s.image.brightness == 0.75f && s.image.contrast == 1 && s.image.saturation == 0 && s.image.strength == 0.5f);
-    CHECK(s.image.dither == Dither::Jarvis && s.image.palette == kColor.measured && !s.icons && s.bar && s.date && s.name &&
+    CHECK(s.image.dither == Dither::Jarvis && s.image.palette == kColor.measured && !s.icons && s.bar == Bar::Day && s.date && s.name &&
           s.place == LabelPlace::TopCenter && s.bar_size == BarSize::Small && s.bar_at_bottom);
+    CHECK(!std::strcmp(s.city.name, "Forlì") && s.city.latitude == 44.22f && s.city.longitude == -12.04f && s.fahrenheit && timing_of(s).daily);
     const std::string json = json_of(s);
     s = default_settings(kColor, kAll);
     CHECK(read(json, s).ok());
@@ -138,6 +146,13 @@ static void test_partial() {
   for (const std::string &bad : {std::string("Europe Rome"), std::string("a;b"), std::string(64, 'A')})
     CHECK(read("{\"frame\":{\"time_zone\":\"" + bad + "\"}}", s).refused == 1 && !std::strcmp(s.time_zone, "<+0330>-3:30"));
   CHECK(read("{}", s).ok());
+  // As it was written before there were two bars.
+  CHECK(read(R"({"on_photo":{"status_bar":true,"status_bar_size":"small","status_bar_position":"bottom"}})", s).ok());
+  CHECK(s.bar == Bar::Status && s.bar_size == BarSize::Small && s.bar_at_bottom && !timing_of(s).daily);
+  CHECK(read(R"({"on_photo":{"status_bar":false}})", s).ok() && s.bar == Bar::None);
+  for (const std::string &bad : {std::string(R"("city":"a\nb")"), "\"city\":\"" + std::string(64, 'x') + '"', std::string("\"latitude\":91"),
+                                 std::string("\"longitude\":-181"), std::string("\"unit\":\"kelvin\"")})
+    CHECK_MSG(read("{\"weather\":{" + bad + "}}", s).refused == 1 && !s.city.chosen(), "%s", bad.c_str());
   CHECK(read(R"({"version":9,"new section":{"a":1},"photos":{"new value":[1,2]}})", s).ok());
   CHECK(read(R"({"photos":{"folder":"holidays/"}})", s).ok() && std::string(s.folder) == "holidays");
   CHECK(read(R"({"photos":{"folder":""}})", s).ok() && !*s.folder);
@@ -193,7 +208,14 @@ static void test_look() {
   CHECK(changes([](Settings &s) { s.image.saturation = 1; }) && changes([](Settings &s) { s.image.strength = .5f; }));
   CHECK(changes([](Settings &s) { s.image.dither = Dither::Atkinson; }) && changes([&](Settings &s) { s.image.palette = panel.measured; }));
   CHECK(changes([](Settings &s) { s.other_way = OtherWay::Crop; }) && changes([](Settings &s) { s.other_way = OtherWay::Whole; }));
-  CHECK(!changes([](Settings &s) { s.date = s.bar = true, s.led = false, s.timing.interval_s = 900, s.order = PhotoOrder::Name; }));
+  CHECK(!changes([](Settings &s) { s.date = true, s.bar = Bar::Status, s.led = false, s.timing.interval_s = 900, s.order = PhotoOrder::Name; }));
+  // The bar with the day takes its room from the photo, at the top or at the bottom.
+  CHECK(changes([](Settings &s) { s.bar = Bar::Day; }) && !changes([](Settings &s) { s.bar = Bar::Status, s.bar_at_bottom = true; }));
+  Settings day = before, low = before;
+  day.bar = low.bar = Bar::Day, low.bar_at_bottom = true;
+  CHECK(look_of(day, panel) != look_of(low, panel));
+  CHECK((render_options(day, panel).room == Rect{0, 81, 480, 719}) && (render_options(low, panel).room == Rect{0, 0, 480, 719}));
+  CHECK(render_options(before, panel).room.empty());
   CHECK(look_of(before, *find_panel("GDEB0709E01")) != look);
   Settings chosen = before, restarted = before; // what the page sends has more digits than the file
   CHECK(read(R"({"image":{"brightness":2.78721437,"dithering_strength":0.33333}})", chosen).ok() && read(json_of(chosen), restarted).ok());

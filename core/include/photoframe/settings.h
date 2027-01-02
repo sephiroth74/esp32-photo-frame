@@ -5,6 +5,7 @@
 #pragma once
 #include "photoframe/flow.h"
 #include "photoframe/library.h"
+#include "photoframe/weather.h"
 
 namespace pf {
 
@@ -46,10 +47,15 @@ struct Settings {
   RenderOptions image;
 
   // Drawn over the photo
-  bool icons = true, bar = false, date = false, name = false;
+  bool icons = true, date = false, name = false;
+  Bar bar = Bar::None;
   BarSize bar_size = BarSize::Normal;
   bool bar_at_bottom = false;
   LabelPlace place = LabelPlace::BottomLeft; // of date and name
+
+  // For the bar with the day
+  City city;
+  bool fahrenheit = false;
 };
 
 const char *to_string(Source source);
@@ -78,7 +84,7 @@ bool save_settings(const char *path, const Settings &settings);
 RenderOptions render_options(const Settings &settings, const Panel &panel);
 // A number that changes with the settings that change how a photo is converted. Never 0.
 uint32_t look_of(const Settings &settings, const Panel &panel);
-// When the photos change. Those sent from the phone stay.
+// When the photos change, and whether the display has to follow the days. The photos sent from the phone stay.
 FlowConfig timing_of(const Settings &settings);
 // Only the parts that people want to see over the photo.
 PhotoLabels shown_labels(const Settings &settings, PhotoLabels labels);

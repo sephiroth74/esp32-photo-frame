@@ -299,6 +299,44 @@ static void test_whole() {
       }
 }
 
+// The photo leaves a part of the screen to the bar with the day: it fills all the rest, and nothing else.
+static void test_room() {
+  std::printf("room beside the bar\n");
+  CHECK(day_bar_height(*find_panel("GDEP073E01")) == 81 && day_bar_height(*find_panel("GDEB0709E01")) == 178);
+  for (const char *id : {"GDEP073E01", "GDEB0709E01"})
+    for (uint8_t rotation = 0; rotation < 4; rotation++)
+      for (bool low : {false, true})
+        for (bool whole : {false, true})
+          for (const Size stored : {Size{640, 480}, Size{480, 640}, Size{500, 500}}) {
+            const Panel &panel = *find_panel(id);
+            const Size viewer = panel.viewer(rotation);
+            RenderOptions options;
+            options.rotation = rotation, options.whole_if_turned = whole;
+            options.room = room_beside_day_bar(panel, rotation, low);
+            const Rect &room = options.room, area = photo_area(panel, stored, options);
+            CHECK(room.w == viewer.w && room.h == viewer.h - day_bar_height(panel) && room.y == (low ? 0 : day_bar_height(panel)));
+            CHECK(area.x >= room.x && area.y >= room.y && area.x + area.w <= room.x + room.w && area.y + area.h <= room.y + room.h);
+            CHECK((area == room) == !(whole && wants_pair(viewer, stored)));
+            CHECK(std::abs((area.x - room.x) - (room.x + room.w - area.x - area.w)) <= 1 && std::abs((area.y - room.y) - (room.y + room.h - area.y - area.h)) <= 1);
+            const Rect a = pair_slot(room, 0, 6), b = pair_slot(room, 1, 6);
+            CHECK(a.x == room.x && a.y == room.y && b.x + b.w == room.x + room.w && b.y + b.h == room.y + room.h && a.w == b.w && a.h == b.h);
+            Frame frame;
+            Renderer renderer;
+            const std::vector<uint8_t> red = [&] { std::vector<uint8_t> row(size_t(stored.w) * 3); for (int x = 0; x < stored.w; x++) row[size_t(x) * 3] = 255; return row; }();
+            CHECK(frame.create(panel) == Status::Ok && renderer.begin(panel, stored, options, frame) == Status::Ok);
+            for (int y = 0; y < stored.h; y++)
+              renderer.push(red.data());
+            size_t inside = 0, all = 0;
+            for (int y = 0; y < viewer.h; y++)
+              for (int x = 0; x < viewer.w; x++) {
+                const Point p = to_native({x, y}, panel.native(), rotation);
+                const bool painted = frame.get(p.x, p.y) == kRed;
+                all += painted, inside += painted && x >= area.x && x < area.x + area.w && y >= area.y && y < area.y + area.h;
+              }
+            CHECK(all == inside && inside == size_t(area.w) * area.h);
+          }
+}
+
 static void test_measured_palette() {
   std::printf("measured palette\n");
   const Panel &panel = *find_panel("GDEB0709E01");
@@ -395,6 +433,7 @@ int main() {
   test_contain();
   test_pairs();
   test_whole();
+  test_room();
   test_measured_palette();
   test_measured_average();
   test_extreme_sizes();

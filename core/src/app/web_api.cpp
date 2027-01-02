@@ -119,6 +119,12 @@ bool write_status(const WebStatus &s, const Settings &settings, Buffer<char> &js
       }
     }
   }
+  if (s.weather.sky != Sky::Unknown) {
+    const JsonObject weather = document["weather"].to<JsonObject>();
+    weather["sky"] = to_string(s.weather.sky);
+    weather["high"] = s.weather.high;
+    weather["low"] = s.weather.low;
+  }
   const JsonObject memory = document["memory"].to<JsonObject>();
   memory["used"] = uint64_t(s.memory_used) * 1024;
   memory["total"] = uint64_t(s.memory_total) * 1024;

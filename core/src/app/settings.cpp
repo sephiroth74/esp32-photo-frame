@@ -17,9 +17,11 @@ static constexpr const char *kOrders[] = {"random", "name"};
 static constexpr const char *kOtherWays[] = {"pairs", "crop", "whole"};
 static constexpr const char *kPlaces[kLabelPlaceCount] = {"bottom-left", "bottom-center", "bottom-right",
                                                           "top-left",    "top-center",    "top-right"};
+static constexpr const char *kBars[] = {"none", "status", "day"};
 static constexpr const char *kBarSizes[] = {"normal", "small"};
 static constexpr const char *kBarPositions[] = {"top", "bottom"};
 static constexpr const char *kOrientations[] = {"landscape", "portrait"};
+static constexpr const char *kUnits[] = {"celsius", "fahrenheit"};
 static constexpr const char *kColors[] = {"pure", "real"}; // of the inks: see Panel
 
 const char *to_string(Source source) { return kSources[int(source)]; }
@@ -37,6 +39,8 @@ RenderOptions render_options(const Settings &settings, const Panel &panel) {
   RenderOptions options = settings.image;
   options.rotation = rotation_for(panel, settings.portrait, settings.upside_down);
   options.whole_if_turned = settings.other_way != OtherWay::Crop; // also for a photo left without a pair
+  if (settings.bar == Bar::Day)
+    options.room = room_beside_day_bar(panel, options.rotation, settings.bar_at_bottom);
   return options;
 }
 
@@ -47,6 +51,8 @@ uint32_t look_of(const Settings &settings, const Panel &panel) {
   uint32_t crc = crc32(reinterpret_cast<const uint8_t *>(panel.id), std::strlen(panel.id));
   crc = crc32(reinterpret_cast<const uint8_t *>(numbers), sizeof(numbers), crc);
   crc = crc32(reinterpret_cast<const uint8_t *>(values), sizeof(values), crc);
+  if (!o.room.empty()) // only then, so that the photos converted before there was one stay good
+    crc = crc32(reinterpret_cast<const uint8_t *>(&o.room), sizeof(o.room), crc);
   return crc ? crc : 1;
 }
 
@@ -64,6 +70,7 @@ PhotoLabels shown_labels(const Settings &settings, PhotoLabels labels) {
 FlowConfig timing_of(const Settings &settings) {
   FlowConfig timing = settings.timing;
   timing.by_itself = timing.by_itself && settings.source != Source::Internal;
+  timing.daily = settings.bar == Bar::Day;
   return timing;
 }
 
@@ -214,12 +221,29 @@ SettingsResult read_settings(const char *text, size_t length, const Panel &panel
 
   const Section on_photo = section("on_photo");
   on_photo.flag("problem_icons", settings.icons);
-  on_photo.flag("status_bar", settings.bar);
-  on_photo.choice("status_bar_size", kBarSizes, [&](int i) { return settings.bar_size = BarSize(i), true; });
-  on_photo.choice("status_bar_position", kBarPositions, [&](int i) { return settings.bar_at_bottom = i, true; });
+  on_photo.value<bool>("status_bar", [&](bool v) { return settings.bar = v ? Bar::Status : Bar::None, true; }); // as it was before 2027
+  for (const char *name : {"status_bar_size", "bar_size"})
+    on_photo.choice(name, kBarSizes, [&](int i) { return settings.bar_size = BarSize(i), true; });
+  for (const char *name : {"status_bar_position", "bar_position"})
+    on_photo.choice(name, kBarPositions, [&](int i) { return settings.bar_at_bottom = i, true; });
+  on_photo.choice("bar", kBars, [&](int i) { return settings.bar = Bar(i), true; });
   on_photo.flag("date", settings.date);
   on_photo.flag("name", settings.name);
   on_photo.choice("text_position", kPlaces, [&](int i) { return settings.place = LabelPlace(i), true; });
+
+  const Section weather = section("weather");
+  weather.value<JsonString>("city", [&](JsonString v) {
+    if (v.size() >= City::kMostName || std::any_of(v.c_str(), v.c_str() + v.size(), [](char c) { return uint8_t(c) < 32; }))
+      return false;
+    std::memcpy(settings.city.name, v.c_str(), v.size() + 1);
+    return true;
+  });
+  const auto position = [&](const char *name, float &to, float most) {
+    weather.value<float>(name, [&](float v) { return v >= -most && v <= most ? (to = float(std::round(double(v) * 100) / 100), true) : false; });
+  };
+  position("latitude", settings.city.latitude, 90);
+  position("longitude", settings.city.longitude, 180);
+  weather.choice("unit", kUnits, [&](int i) { return settings.fahrenheit = i, true; });
   return result;
 }
 
@@ -262,12 +286,18 @@ bool write_settings(const Settings &s, Buffer<char> &json) {
 
   const JsonObject on_photo = document["on_photo"].to<JsonObject>();
   on_photo["problem_icons"] = s.icons;
-  on_photo["status_bar"] = s.bar;
-  on_photo["status_bar_size"] = kBarSizes[int(s.bar_size)];
-  on_photo["status_bar_position"] = kBarPositions[s.bar_at_bottom];
+  on_photo["bar"] = kBars[int(s.bar)];
+  on_photo["bar_size"] = kBarSizes[int(s.bar_size)];
+  on_photo["bar_position"] = kBarPositions[s.bar_at_bottom];
   on_photo["date"] = s.date;
   on_photo["name"] = s.name;
   on_photo["text_position"] = kPlaces[int(s.place)];
+
+  const JsonObject weather = document["weather"].to<JsonObject>();
+  weather["city"] = s.city.name;
+  weather["latitude"] = rounded(s.city.latitude);
+  weather["longitude"] = rounded(s.city.longitude);
+  weather["unit"] = kUnits[s.fahrenheit];
 
   const size_t length = measureJsonPretty(document);
   return !document.overflowed() && json.resize(length + 1) && serializeJsonPretty(document, json.data(), json.size()) == length;

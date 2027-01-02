@@ -26,7 +26,8 @@ OTHERS = [chr(c) for c in range(0xA1, 0x100) if c != 0xAD] + list("–—‘’�
 DIGITS = list("0123456789 -")
 # role, file, size in points, weight for variable fonts, characters
 ROLES = (("title", "bold", 17, 600, ASCII + OTHERS), ("body", "regular", 12, 400, ASCII + OTHERS),
-         ("small", "regular", 9.5, 400, ASCII + OTHERS), ("tiny", "regular", 7.5, 400, ASCII + OTHERS), ("code", "bold", 26, 600, DIGITS))
+         ("small", "regular", 9.5, 400, ASCII + OTHERS), ("tiny", "regular", 7.5, 400, ASCII + OTHERS), ("code", "bold", 26, 600, DIGITS),
+         ("strong", "bold", 12.5, 600, ASCII + OTHERS))
 SAMPLE = "Inquadra il codice con il telefono e collegati a questa rete. Press NEXT to close 0123456789"
 SAMPLE_WIDTH = {"regular": 41.12, "bold": 42.09}  # width of SAMPLE with Ubuntu, in units of the font size
 LINE_HEIGHT, ASCENT = 1.15, 0.932                 # like Ubuntu: many fonts have a larger line spacing

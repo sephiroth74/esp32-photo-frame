@@ -7,15 +7,15 @@
 namespace pf {
 
 // Version, 10 bytes of FlowState and SavedState, round, partner, code, address, two labels, path of the position, paths of the
-// photos on the display, CRC32 of everything before it. A label: year, month, day, what is already drawn, length of the name,
+// photos on the display, what is left to the next photo, CRC32 of everything before it. A label: year, month, day, what is already drawn, length of the name,
 // name. A path: two bytes of length, path.
 //
-// Version 4 had no drawn in the labels, and ended with the path of the position, without its length. Losing the state would
-// mean going back to the first setup.
-static constexpr uint8_t kVersion = 5, kOldVersion = 4;
-static constexpr size_t kFixed = 33, kCode = 23, kLabel = 6, kCrc = 4;
+// Version 5 ended with the paths. Version 4 had no drawn in the labels, and ended with the path of the position, without its
+// length. Losing the state would mean going back to the first setup.
+static constexpr uint8_t kVersion = 6, kOldVersion = 5, kOldestVersion = 4;
+static constexpr size_t kFixed = 33, kCode = 23, kLabel = 6, kLeft = 4, kCrc = 4;
 static constexpr size_t kLeast = kFixed + 2 * (kLabel - 1) + kCrc;
-static constexpr size_t kMost = kFixed + 2 * (kLabel + PhotoLabel::kMostName) + 3 * (2 + PhotoPosition::kMostPath) + kCrc;
+static constexpr size_t kMost = kFixed + 2 * (kLabel + PhotoLabel::kMostName) + 3 * (2 + PhotoPosition::kMostPath) + kLeft + kCrc;
 
 static void put32(uint8_t *to, uint32_t value) {
   for (int i = 0; i < 4; i++)
@@ -82,6 +82,8 @@ bool save_state(const char *path, const SavedState &state) {
   bytes += write_label(data + bytes, state.labels.second);
   for (const char *one : {state.position.path, state.shown.first, state.shown.second})
     bytes += write_path(data + bytes, one);
+  put32(data + bytes, f.photo_left);
+  bytes += kLeft;
   put32(data + bytes, crc32(data, bytes));
   char temporary[200];
   if (std::snprintf(temporary, sizeof(temporary), "%s.tmp", path) >= int(sizeof(temporary)))
@@ -96,9 +98,9 @@ bool load_state(const char *path, SavedState &state) {
   if (file.open(path) != Status::Ok || file.size() < kLeast || file.size() >= kMost)
     return false;
   const size_t bytes = file.size() - kCrc;
-  const bool old = file.read(data, file.size()) == file.size() && data[0] == kOldVersion;
-  if ((data[0] != kVersion && !old) || crc32(data, bytes) != get32(data + bytes))
+  if (file.read(data, file.size()) != file.size() || data[0] < kOldestVersion || data[0] > kVersion || crc32(data, bytes) != get32(data + bytes))
     return false;
+  const bool old = data[0] == kOldestVersion;
   if (data[1] > uint8_t(Screen::ConfirmReset) || data[2] > uint8_t(Problem::Internal) || data[6] > uint8_t(Problem::Internal) ||
       data[9] > uint8_t(Link::HotspotHomeLost))
     return false;
@@ -135,6 +137,10 @@ bool load_state(const char *path, SavedState &state) {
       if (!used)
         return false;
       at += used;
+    }
+    if (data[0] > kOldVersion && bytes - at == kLeft) {
+      read.flow.photo_left = get32(data + at);
+      at += kLeft;
     }
     if (at != bytes)
       return false;

@@ -12,7 +12,9 @@
 #include "storage/store.h"
 #include "storage/vault.h"
 #include "network/drive.h"
+#include "network/https.h"
 #include "network/radio.h"
+#include "network/weather.h"
 #include "network/web.h"
 #include "photoframe/screens.h"
 #include "photoframe/state.h"
@@ -205,14 +207,18 @@ static void start_over() {
 
 static void use_settings(const Settings &chosen) {
   const bool other_times = !(timing_of(chosen) == timing_of(settings)), other_source = chosen.source != settings.source;
+  if (!(chosen.city == settings.city))
+    weather::forget();
   if (strcmp(chosen.folder, settings.folder))
     card_photos = -1; // those of the other folder
   settings = chosen;
   Serial.printf("settings from the phone %s\n", save_settings(internal::kSettings, settings) ? "saved" : "NOT saved");
   controls::use_light(settings.led);
   board_clock::start(settings.time_zone);
-  if (other_times)
+  if (other_times) {
     flow.configure(timing_of(settings), now());
+    changed = true; // it no longer sleeps as it was planned
+  }
   if (!other_source)
     return;
   if (settings.source == Source::Internal)
@@ -276,7 +282,7 @@ static void create_network() {
 static void stop_network() {
   delay(300); // the last answer to the phone must leave
   web::stop();
-  drive::rest(true);
+  https::rest(true);
   radio::stop();
   joining = at_home = only_clock = false;
   close_own_at = 0;
@@ -326,10 +332,16 @@ static bool join_briefly() {
   return true;
 }
 
-// On battery the WiFi is off, and during sleep the clock drifts. Once a day it is corrected while the display refreshes.
+// On battery the WiFi is off, and during sleep the clock drifts. Once a day it is corrected while the display refreshes. The
+// forecast arrives with it.
+constexpr uint32_t kHour = 3600;
 static void start_clock_correction() {
-  if (board_clock::stale() && level == BatteryLevel::Ok)
+  if ((board_clock::stale() || weather::due(settings, 20 * kHour)) && level == BatteryLevel::Ok)
     join_briefly();
+}
+
+static void update_weather() {
+  Serial.printf("the forecast %s\n", weather::fetch(settings.city) ? "has arrived" : "did NOT arrive");
 }
 
 // Joins the home WiFi if it is off, and waits. false if it does not answer.
@@ -347,13 +359,16 @@ static bool reach_home() {
 static void finish_clock_correction() {
   constexpr uint32_t kMostWait = 8000;
   const uint32_t from = millis();
-  while (only_clock && board_clock::stale() && radio::state() != Joining::Failed && millis() - from < kMostWait) {
+  const bool weather_too = weather::due(settings, 6 * kHour);
+  while (only_clock && (board_clock::stale() || (weather_too && !at_home)) && radio::state() != Joining::Failed && millis() - from < kMostWait) {
     watch_network();
     delay(50);
   }
   if (!only_clock)
     return;
   Serial.printf("clock %s, waited %u ms\n", board_clock::stale() ? "NOT corrected" : "corrected", unsigned(millis() - from));
+  if (weather_too && at_home)
+    update_weather();
   stop_network();
 }
 
@@ -485,6 +500,7 @@ static void tell_phone() {
     status.drive_ready = drive_ready;
   }
   status.drive_checking = check_asked;
+  status.weather = weather::today(settings);
   web::publish(status, settings, on_display());
 }
 
@@ -541,10 +557,12 @@ static StatusBar status_bar() {
 
 // After a restart the photo is ready long before the WiFi, and its status bar would have neither WiFi nor time until the next
 // change. With the cable the frame joins in any case: it does it now, and waits. Only once, or without WiFi every change would.
+// Without the time the bar with the day cannot be drawn at all: for that it waits on battery too.
 static void wait_for_home() {
   constexpr uint32_t kMostWait = 15000;
   static bool waited = false;
-  if (std::exchange(waited, true) || !settings.bar || !usb || !flow.state().home_wifi || !join_briefly()) // JoinHome will find it already there
+  const bool useful = settings.bar == Bar::Status ? usb : settings.bar == Bar::Day && !board_clock::known();
+  if (std::exchange(waited, true) || !useful || !flow.state().home_wifi || !join_briefly()) // JoinHome will find it already there
     return;
   const uint32_t from = millis();
   const auto hopeful = [] { return radio::state() == Joining::Trying || radio::state() == Joining::Joined; };
@@ -785,7 +803,6 @@ static void check_drive() {
 // frame is awake. On battery the WiFi is turned on only when few are left, or once a day to see whether there are new ones.
 static void stock_up() {
   constexpr int kAhead = 10, kFew = 3;
-  constexpr uint32_t kHour = 3600;
   if (settings.source != Source::Drive || supplying)
     return;
   supply_at = now() + 300;
@@ -862,14 +879,16 @@ static void change_behind(bool next) {
 }
 
 // What people want to see over the photo.
-static PhotoOverlay photo_overlay(const PhotoLabels &texts) {
+static PhotoOverlay photo_overlay(const PhotoLabels &texts, const char *path) {
   PhotoOverlay overlay;
   overlay.bar = settings.bar;
   overlay.bar_size = settings.bar_size;
   overlay.bar_at_bottom = settings.bar_at_bottom;
   overlay.status = status_bar();
-  if (!settings.icons && !settings.bar)
+  if (!settings.icons && settings.bar != Bar::Status)
     overlay.status.badges = 0;
+  overlay.weather = weather::today(settings);
+  overlay.prepared = Library::prepared(path);
   overlay.pair = !texts.second.empty();
   overlay.labels = shown_labels(settings, texts);
   overlay.place = settings.place;
@@ -898,7 +917,9 @@ static void show_photo(bool next) {
   // Texts and icons are drawn on a second frame: the copy must be clean, and saving it takes three seconds. They are spent
   // during the refresh.
   wait_for_home();
-  const PhotoOverlay overlay = photo_overlay(opens ? opened.labels : labels);
+  if (at_home && board_clock::known() && weather::due(settings, 6 * kHour)) // for example the city was chosen a moment ago
+    update_weather();
+  const PhotoOverlay overlay = opens ? photo_overlay(opened.labels, opened.paths.first) : photo_overlay(labels, shown.first);
   bool started;
   {
     Frame drawn;
@@ -1069,6 +1090,8 @@ void loop() {
   }
   if (at_home && now() >= supply_at && !flow.busy() && !flow.pending())
     check_asked ? check_drive() : stock_up();
+  if (at_home && board_clock::known() && !flow.busy() && !flow.pending() && weather::due(settings, 3 * kHour))
+    update_weather();
   run_commands();
   test::run(flow, settings, now());
   delay(10);

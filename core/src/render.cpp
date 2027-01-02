@@ -38,13 +38,20 @@ Rect contain_rect(Size viewer, Size upright) {
   return {(viewer.w - w) / 2, (viewer.h - h) / 2, w, h};
 }
 
+Rect photo_room(const Panel &panel, const RenderOptions &options) {
+  const Size viewer = panel.viewer(options.rotation);
+  return options.room.empty() ? Rect{0, 0, viewer.w, viewer.h} : options.room;
+}
+
 Rect photo_area(const Panel &panel, Size stored, const RenderOptions &options) {
   const Size viewer = panel.viewer(options.rotation), upright = upright_size(stored, options.exif);
   if (!options.dest.empty())
     return options.dest;
-  if (options.whole_if_turned && stored.w > 0 && stored.h > 0 && wants_pair(viewer, upright))
-    return contain_rect(viewer, upright);
-  return {0, 0, viewer.w, viewer.h};
+  const Rect room = photo_room(panel, options);
+  if (!options.whole_if_turned || stored.w <= 0 || stored.h <= 0 || !wants_pair(viewer, upright))
+    return room;
+  const Rect whole = contain_rect({room.w, room.h}, upright);
+  return {room.x + whole.x, room.y + whole.y, whole.w, whole.h};
 }
 
 // From the coordinates of the stored photo to those of the upright photo, up.w wide and up.h high.
@@ -172,14 +179,22 @@ bool wants_pair(Size viewer, Size upright) {
 
 int pair_gap(const Panel &panel) { return panel.ppi * 20 / 254; }
 
-Rect pair_slot(Size viewer, int index, int gap) {
+Rect pair_slot(const Rect &room, int index, int gap) {
   // The divider is taken from both halves: the original code only cut the second photo.
-  if (viewer.w > viewer.h) {
-    const int w = (viewer.w - gap) / 2;
-    return {index ? viewer.w - w : 0, 0, w, viewer.h};
+  if (room.w > room.h) {
+    const int w = (room.w - gap) / 2;
+    return {room.x + (index ? room.w - w : 0), room.y, w, room.h};
   }
-  const int h = (viewer.h - gap) / 2;
-  return {0, index ? viewer.h - h : 0, viewer.w, h};
+  const int h = (room.h - gap) / 2;
+  return {room.x, room.y + (index ? room.h - h : 0), room.w, h};
+}
+
+int day_bar_height(const Panel &panel) { return (panel.ppi * 160 + 127) / 254; }
+
+Rect room_beside_day_bar(const Panel &panel, uint8_t rotation, bool bar_at_bottom) {
+  const Size viewer = panel.viewer(rotation);
+  const int bar = day_bar_height(panel);
+  return {0, bar_at_bottom ? 0 : bar, viewer.w, viewer.h - bar};
 }
 
 } // namespace pf

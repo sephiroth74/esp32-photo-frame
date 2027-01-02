@@ -147,6 +147,14 @@ The headers `X-Photo-Path` and `X-Photo-Own` (the same as `photos/own`), both pe
 
 The whole photo is never sent: over WiFi the board manages about 100 KB a second, and 8 MB would take more than a minute.
 
+## Weather
+
+For the bar with [the day and the weather](DEVICE_UX.md#the-day-and-the-weather). The frame asks [Open-Meteo](https://open-meteo.com/), which needs no key.
+
+| Request | Answer |
+|---|---|
+| `GET weather/cities?name=Rome&language=en` | `[{"name":"Rome","where":"Lazio, Italy","latitude":41.89,"longitude":12.48,"country":"IT"}]`: up to 8, and `[]` if there are none. The chosen one is written in the [settings](SETTINGS.md). `409` = the frame is not on the home WiFi, `502` = the service did not answer, `503` = ask again in a while |
+
 ## Status
 
 ```json
@@ -170,6 +178,7 @@ The whole photo is never sent: over WiFi the board manages about 100 KB a second
   "prepared": false,
   "photo": [{ "path": "2026/Lake.jpg", "name": "Lake", "taken": "2026-05-01" }],
   "drive": { "state": "on", "account": "mario.rossi@example.com", "folder": "Holidays", "id": "1aB", "photos": 214, "ready": 12, "checked": "2027-01-01T13:45" },
+  "weather": { "sky": "partly_cloudy", "high": 13, "low": 5 },
   "memory": { "used": 204800, "total": 10354688 },
   "problems": [{ "id": "card_missing", "code": "SD-01" }],
   "settings": {}
@@ -191,5 +200,6 @@ The whole photo is never sent: over WiFi the board manages about 100 KB a second
 | `prepared` | The current photo is a `.pfr1` file: colors and crop cannot change |
 | `photo` | The current photo, or the two of a pair. `taken` is missing if it is not known. `drawn` is `["date"]`, `["name"]` or both if they are already part of the picture |
 | `drive` | `state` is `off`, `on` or `expired`, when people have to sign in again. `folder` and its `id` are missing until it is chosen. `photos` = how many it has, `ready` = how many are already on the frame, `checked` = when Google was asked: they are missing until the frame has read the list. The whole part is missing if the firmware was compiled without a [key](GOOGLE_DRIVE.md#the-key-of-the-app) |
+| `weather` | The forecast of today, as the display would show it, in the chosen unit. `sky` is `clear`, `partly_cloudy`, `cloudy`, `fog`, `rain`, `snow` or `storm`. Missing if no city was chosen, or if the forecast has not arrived |
 | `memory` | Internal memory, in bytes |
 | `settings` | All of them, as in [SETTINGS.md](SETTINGS.md) |

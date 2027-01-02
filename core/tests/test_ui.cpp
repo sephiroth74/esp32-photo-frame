@@ -70,6 +70,8 @@ int main() {
             check(c, Screen::NoPhotos, *panel, rotation);
             c.drive = true;
             check(c, Screen::NoPhotos, *panel, rotation);
+            c.status.usb = false; // without the cable the time when it closes is written
+            check(c, Screen::Connect, *panel, rotation);
             c.until_hour = -1;
             check(c, Screen::Connect, *panel, rotation);
             for (const char *home : {"", "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW", "Casa 🏠"}) {
@@ -93,12 +95,13 @@ int main() {
   for (size_t p = 0; const Panel *panel = panel_at(p); p++)
     for (uint8_t rotation = 0; rotation < 4; rotation++)
       for (const char *name : {"", "Mare", "àèìòùàèìòùàèìòùàèìòùàèìòùàèìòùàèìòùàèìòùàèìòùàèìòùàèìòùàèìòùàèìòùàèìòù"})
-        for (int kind = 0; kind < 5; kind++) // no bar, normal or small, at the top or at the bottom
+        for (int kind = 0; kind < 9; kind++) // no bar, normal or small, at the top or at the bottom; the day, also on a .pfr1 file
           for (const char *locale : {"it", "en"}) {
             PhotoOverlay o;
             o.locale = locale;
-            const bool bar = kind > 0, small = kind == 2 || kind == 4, low = kind > 2;
-            o.bar = bar, o.bar_size = small ? BarSize::Small : BarSize::Normal, o.bar_at_bottom = low;
+            const bool day = kind > 4, bar = kind > 0 && !day, small = kind == 2 || kind == 4, low = day ? kind % 2 == 0 : kind > 2;
+            o.prepared = kind > 6;
+            o.bar = day ? Bar::Day : bar ? Bar::Status : Bar::None, o.bar_size = small ? BarSize::Small : BarSize::Normal, o.bar_at_bottom = low;
             o.status = sample(locale, Link::Home).status;
             for (bool pair : {false, true}) {
               o.pair = pair;
@@ -110,7 +113,8 @@ int main() {
               CHECK(draw_photo_overlay(o, *panel, rotation, frame));
               // Each text in its place, without covering the bar or the icons.
               const Size view = panel->viewer(rotation);
-              const int margin = (panel->ppi * 30 + 127) / 254, bar_height = bar ? (panel->ppi * (small ? 53 : 82) + 127) / 254 : 0;
+              const int margin = (panel->ppi * 30 + 127) / 254, bar_height = bar ? (panel->ppi * (small ? 53 : 82) + 127) / 254 : day ? day_bar_height(*panel) : 0;
+              const Rect whole = day && !o.prepared ? room_beside_day_bar(*panel, rotation, low) : Rect{0, 0, view.w, view.h};
               const auto at = [&](int px, int py) {
                 const Point p = to_native({px, py}, panel->native(), rotation);
                 return frame.get(p.x, p.y);
@@ -119,9 +123,9 @@ int main() {
                 o.place = LabelPlace(place);
                 frame.fill(kBlack);
                 CHECK(draw_photo_overlay(o, *panel, rotation, frame));
-                const int badges = bar ? 0 : draw_badges(o.status.badges, *panel, rotation, frame);
+                const int badges = bar ? 0 : draw_badges(o.status.badges, *panel, rotation, frame, low ? bar_height : 0);
                 for (int i = 0; i <= int(pair); i++) {
-                  Rect area = pair ? pair_slot(view, i, pair_gap(*panel)) : Rect{0, 0, view.w, view.h};
+                  const Rect area = pair ? pair_slot(whole, i, pair_gap(*panel)) : whole;
                   const bool top = place >= 3, last = i == int(pair);
                   // The row in the middle of the box border: from there, its left and right ends are found.
                   const int y = top ? area.y + margin + (!low && area.y == 0 ? bar_height : 0) + 2
@@ -141,6 +145,45 @@ int main() {
               }
             }
           }
+
+  // The bar with the day and the weather, with the widest texts. Nothing goes past its edges, and the photo stays outside.
+  for (size_t p = 0; const Panel *panel = panel_at(p); p++)
+    for (uint8_t rotation = 0; rotation < 4; rotation++)
+      for (const char *locale : {"it", "en"})
+        for (int month = 1; month <= 12; month++)
+          for (int sky = 0; sky <= int(Sky::Storm); sky++)
+            for (bool low : {false, true}) {
+              PhotoOverlay o;
+              o.locale = locale, o.bar = Bar::Day, o.bar_at_bottom = low;
+              o.status.date = {2026, month, 28, (month + sky) % 7};
+              o.weather.sky = Sky(sky), o.weather.high = -28, o.weather.low = -38;
+              Frame frame;
+              CHECK(!o.empty() && frame.create(*panel) == Status::Ok);
+              frame.fill(kBlack);
+              CHECK_MSG(draw_photo_overlay(o, *panel, rotation, frame), "%s %s month %d sky %d", panel->id, locale, month, sky);
+              const Size view = panel->viewer(rotation);
+              const int height = (panel->ppi * 160 + 127) / 254, edge = panel->ppi * 30 / 254;
+              int dirty = 0, inked = 0, lost = 0;
+              for (int y = 0; y < view.h; y++)
+                for (int x = 0; x < view.w; x++) {
+                  const Point n = to_native({x, y}, panel->native(), rotation);
+                  const bool ink = frame.get(n.x, n.y) != kWhite, in_bar = low ? y >= view.h - height : y < height;
+                  const int inside = low ? y - (view.h - height) : y;
+                  lost += !in_bar && !ink;
+                  inked += in_bar && ink;
+                  dirty += in_bar && ink && (x < edge || x >= view.w - edge || inside < 2 || inside >= height - 2);
+                }
+              CHECK_MSG(dirty == 0 && lost == 0 && inked > 200, "%d pixels on the border, %d of the photo, %d in the bar", dirty, lost, inked);
+            }
+
+  { // without the date there would be nothing to write
+    PhotoOverlay o;
+    o.bar = Bar::Day, o.weather = {Sky::Clear, 20, 10};
+    Frame frame;
+    CHECK(frame.create(*panel_at(0)) == Status::Ok);
+    frame.fill(kBlack);
+    CHECK(draw_photo_overlay(o, *panel_at(0), 0, frame) && frame.get(5, 5) == kBlack);
+  }
 
   char qr[160];
   wifi_qr("Casa; di \"Anna\"", "a\\b:c,d", qr, sizeof(qr));

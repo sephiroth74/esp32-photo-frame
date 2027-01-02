@@ -29,7 +29,7 @@ const api = {
     const source = (rest.settings || this.state.settings)?.photos.source;
     if (this.state.settings?.photos.source !== source || (source === "internal" && this.state.card?.present !== rest.card?.present)) this.state.list = null; // they are elsewhere
     else if (rest.settings?.photos.source === "drive" && kept(this.state) !== kept(rest)) this.state.stale = true; // others were downloaded
-    Object.assign(this.state, { next_change: "", picture: "" }, rest, { battery: { measured: !!battery, percent: battery?.percent, cable } });
+    Object.assign(this.state, { next_change: "", picture: "", weather: null }, rest, { battery: { measured: !!battery, percent: battery?.percent, cable } });
     this.state.display = status.display === "connect" || status.display === "no_photos" ? "connect" : "photo";
     return this.state;
   },
@@ -278,6 +278,14 @@ const api = {
       const { status, ...details } = await this.call("GET", "details", null, 30);
       if (status === 200) return details;
       await this.wait(1500);
+    }
+  },
+  // The cities with this name, from the weather service: the frame asks it.
+  async cities(name) {
+    for (;;) {
+      const { status, list } = await this.call("GET", `weather/cities?name=${encodeURIComponent(name)}&language=${locale}`, null, 40);
+      if (status === 503) { await this.wait(1500); continue; }
+      return status === 200 ? { list } : { problem: status === 409 ? "no_wifi" : "unreachable" };
     }
   },
   async done() { await this.call("POST", "done"); },

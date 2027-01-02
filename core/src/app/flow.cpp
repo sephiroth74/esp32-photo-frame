@@ -73,6 +73,14 @@ uint32_t seconds_to_next_photo(const FlowConfig &config, int minute_of_day) {
   return config.interval_s + (config.night_end + kDay - landing) % kDay * 60;
 }
 
+uint32_t seconds_to_new_day(const FlowConfig &config, int minute_of_day, bool drawn) {
+  constexpr int kDay = 24 * 60;
+  if (!config.daily || minute_of_day < 0)
+    return kNever;
+  const int at = in_night(config, 0) ? config.night_end : 2; // not right at midnight: the clock may be a few seconds late
+  return uint32_t(at - minute_of_day + (drawn || at <= minute_of_day ? kDay : 0)) * 60;
+}
+
 // --- Battery ---
 
 BatteryLevel battery_level(const Charge &charge, bool was_empty) {
@@ -103,12 +111,20 @@ bool Flow::next(Command &command) {
 
 void Flow::draw(Screen screen, Command command) {
   drawing_ = screen;
+  left_ = 0;
+  worked_ = true;
   push(command);
 }
 
 void Flow::show_photo(bool next) {
   chosen_ = new_photos_ = false;
   draw(Screen::Photo, next ? Command::ShowNextPhoto : Command::ShowSamePhoto);
+}
+
+// The same photo with the new day. The next one comes when it would have come anyway.
+void Flow::show_new_day(uint32_t photo_left) {
+  show_photo(false);
+  left_ = photo_left ? photo_left : 1;
 }
 
 // Next photo, or Welcome if the frame is not set up yet.
@@ -231,14 +247,21 @@ uint32_t Flow::next_change(uint32_t now_s) const {
   return photo_wait_ == kNever ? kNever : (passed < photo_wait_ ? photo_wait_ - passed : 0);
 }
 
+uint32_t Flow::next_day(uint32_t now_s) const {
+  const uint32_t passed = now_s - day_since_;
+  return state_.shown != Screen::Photo || day_wait_ == kNever ? kNever : (passed < day_wait_ ? day_wait_ - passed : 0);
+}
+
 // --- Events ---
 
 void Flow::boot(Boot cause, BatteryLevel battery, bool usb, uint32_t now_s) {
   battery_ = battery;
   usb_ = usb;
   asleep_ = false;
-  last_activity_ = photo_since_ = retry_join_at_ = now_s;
+  worked_ = same_wait_ = false;
+  last_activity_ = photo_since_ = day_since_ = retry_join_at_ = now_s;
   photo_wait_ = seconds_to_next_photo(config_, minute_of_day_);
+  day_wait_ = seconds_to_new_day(config_, minute_of_day_, false);
   awaiting_gesture_ = cause == Boot::Button; // the gesture is known only when the button is released
   asked_ = false;
   if (cause == Boot::Crash && ++state_.crashes >= kCrashesBeforeProblem) {
@@ -257,6 +280,8 @@ void Flow::boot(Boot cause, BatteryLevel battery, bool usb, uint32_t now_s) {
     show_battery();
   else if (flat() || cause == Boot::Button)
     settle(now_s);
+  else if (cause == Boot::Timer && state_.shown == Screen::Photo && state_.photo_left && config_.daily)
+    show_new_day(state_.photo_left);
   else if (cause == Boot::Timer && (state_.shown == Screen::Photo || state_.shown == Screen::Problem || state_.shown == Screen::NoPhotos))
     change_photo();
   else
@@ -265,8 +290,11 @@ void Flow::boot(Boot cause, BatteryLevel battery, bool usb, uint32_t now_s) {
 
 void Flow::configure(const FlowConfig &config, uint32_t now_s) {
   config_ = config;
-  photo_since_ = now_s;
+  photo_since_ = day_since_ = now_s;
   photo_wait_ = seconds_to_next_photo(config_, minute_of_day_);
+  day_wait_ = seconds_to_new_day(config_, minute_of_day_, false);
+  same_wait_ = false;
+  worked_ = true;
 }
 
 void Flow::gesture(Gesture gesture, uint32_t now_s) {
@@ -335,14 +363,17 @@ void Flow::drawn(uint32_t now_s) {
   state_.crashes = 0;
   asked_ = false;
   drawing_ = Screen::None;
-  photo_since_ = last_activity_ = now_s;
+  photo_since_ = last_activity_ = day_since_ = now_s;
   if (state_.shown == Screen::ConfirmReset)
     queued_ = Gesture::None; // pressed without having read the question
   if (state_.shown != Screen::Problem)
     state_.problem = Problem::None;
   if (state_.shown == Screen::Photo || state_.shown == Screen::NoPhotos)
     state_.has_photo = state_.shown == Screen::Photo;
-  photo_wait_ = state_.shown == Screen::Problem ? kProblemRetrySeconds : seconds_to_next_photo(config_, minute_of_day_);
+  photo_wait_ = left_ ? left_ : (state_.shown == Screen::Problem ? kProblemRetrySeconds : seconds_to_next_photo(config_, minute_of_day_));
+  day_wait_ = seconds_to_new_day(config_, minute_of_day_, true);
+  same_wait_ = left_ > 0;
+  state_.photo_left = left_ = 0;
   proceed(now_s);
 }
 
@@ -488,6 +519,15 @@ void Flow::tick(uint32_t now_s) {
       return;
     }
   }
+  if (usb_ && day_wait_ == kNever && config_.daily) { // the time has just arrived
+    day_since_ = now_s;
+    day_wait_ = seconds_to_new_day(config_, minute_of_day_, false);
+  }
+  if (usb_ && next_day(now_s) == 0 && day_first(0, next_change(now_s))) {
+    asked_ = false;
+    show_new_day(next_change(now_s));
+    return;
+  }
   settle(now_s);
 }
 
@@ -548,7 +588,16 @@ void Flow::settle(uint32_t now_s) {
     return;
   stop_network();
   switch (state_.shown) {
-  case Screen::Photo:
+  case Screen::Photo: {
+    const auto at_least = [](uint32_t seconds) { return seconds ? seconds : 1; };
+    const uint32_t photo = same_wait_ ? at_least(next_change(now_s)) : seconds_to_next_photo(config_, minute_of_day_);
+    const uint32_t day = at_least(next_day(now_s));
+    const bool first = day_first(day, photo);
+    if (worked_)
+      state_.photo_left = !first ? 0 : (photo == kNever ? kNever : photo - day);
+    sleep(first ? day : photo);
+    break;
+  }
   case Screen::NoPhotos: sleep(seconds_to_next_photo(config_, minute_of_day_)); break;
   case Screen::Battery: sleep(kBatteryRetrySeconds); break;
   case Screen::Welcome: sleep(0); break;

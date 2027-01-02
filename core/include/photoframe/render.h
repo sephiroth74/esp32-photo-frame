@@ -13,6 +13,7 @@ constexpr int kConversionVersion = 1;
 struct RenderOptions {
   uint8_t rotation = 0;             // how the frame is viewed, quarter turns
   uint8_t exif = 1;                 // EXIF orientation of the photo, 1..8
+  Rect room;                        // part of the screen left to photos, as seen by the viewer; empty = the whole screen
   Rect dest;                        // area to fill, as seen by the viewer; empty = see photo_area()
   bool whole_if_turned = false;     // without dest, a photo turned the other way from the screen is not cropped
   RectF focus;                      // area not to cut off (faces), on the upright photo; empty = center
@@ -38,7 +39,9 @@ Rect source_crop(Size stored, Size target, const RenderOptions &options);
 // Largest area, centered on the screen, where the whole photo fits.
 Rect contain_rect(Size viewer, Size upright);
 
-// Where the photo goes, as seen by the viewer: options.dest, the whole screen, or a part of it with white borders around.
+// options.room, or the whole screen.
+Rect photo_room(const Panel &panel, const RenderOptions &options);
+// Where the photo goes, as seen by the viewer: options.dest, the whole room, or a part of it with white borders around.
 Rect photo_area(const Panel &panel, Size stored, const RenderOptions &options);
 
 class Renderer {
@@ -67,8 +70,13 @@ private:
 
 // Paired photos: two photos turned the other way from the frame fill half of the screen each.
 bool wants_pair(Size viewer, Size upright);
-// Half number index (0 or 1) of the screen, with gap pixels in between.
-Rect pair_slot(Size viewer, int index, int gap);
+// Half number index (0 or 1) of the room, or of the whole screen, with gap pixels in between.
+Rect pair_slot(const Rect &room, int index, int gap);
+inline Rect pair_slot(Size viewer, int index, int gap) { return pair_slot(Rect{0, 0, viewer.w, viewer.h}, index, gap); }
 int pair_gap(const Panel &panel); // 2 mm
+
+// The bar with the day does not cover the photo, which gets the rest of the screen.
+int day_bar_height(const Panel &panel); // 16 mm
+Rect room_beside_day_bar(const Panel &panel, uint8_t rotation, bool bar_at_bottom);
 
 } // namespace pf

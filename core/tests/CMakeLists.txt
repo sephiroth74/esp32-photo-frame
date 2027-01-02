@@ -1,4 +1,4 @@
-foreach(name engine golden pfr progressive png small label library settings state c_api flow ui web drive drive_photos)
+foreach(name engine golden pfr progressive png small label library settings state c_api flow ui web weather drive drive_photos)
   add_executable(test_${name} test_${name}.cpp)
   target_link_libraries(test_${name} PRIVATE photoframe_core)
   target_compile_definitions(test_${name} PRIVATE TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data"

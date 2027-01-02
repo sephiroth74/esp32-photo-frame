@@ -24,7 +24,4 @@ pf::DriveAnswer sign_out();
 // For DrivePhotos: see DriveHost::get().
 pf::DriveAnswer get(const char *url, bool with_permission, size_t most, pf::Buffer<uint8_t> &data, size_t &length);
 
-// To be called from time to time by who does the work: after a while the connection is closed, because it takes memory.
-void rest(bool now = false);
-
 } // namespace drive

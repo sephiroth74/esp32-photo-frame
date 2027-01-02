@@ -266,6 +266,14 @@ select.chip { padding-right: 30px; background-position: right 6px center; backgr
 :is(input[type=text], input[type=password], input[type=time], select:not(.chip)):focus { outline: 2px solid var(--primary); outline-offset: -2px; }
 input[aria-invalid=true] { border: 2px solid var(--error); }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.field > label > span { display: block; margin-bottom: 6px; font-size: 14px; font-weight: 700; color: var(--quiet); }
+.field p { margin: 12px 0 0; }
+.field .list { margin: 12px 0; }
+.field .list > li { background: var(--high); }
+.city { display: flex; flex-wrap: wrap; align-items: center; column-gap: 20px; }
+.city b { flex: 1 1 100%; font-size: 17px; }
+.city .link { margin: 0 0 0 -14px; }
+.city input { flex: 1; width: 0; }
 .pair select:not(.chip) { padding: 8px 32px 8px 12px; background-position: right 7px center; }
 
 /* A thick line, colored from the middle, where the recommended value is, to the handle */

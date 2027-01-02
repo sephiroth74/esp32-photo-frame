@@ -193,7 +193,9 @@ static void test_status() {
             json.c_str());
 
   s.look--;
-  CHECK(has(status_of(s, settings), "\"outdated\":false"));
+  CHECK(has(status_of(s, settings), "\"outdated\":false") && !has(json, "\"sky\""));
+  s.weather = {Sky::PartlyCloudy, 11, -2};
+  CHECK(has(status_of(s, settings), "\"weather\":{\"sky\":\"partly_cloudy\",\"high\":11,\"low\":-2}"));
 
   CHECK(!has(json, "\"drive\":{"));
   s.drive.state = DriveLink::State::Off;

@@ -72,12 +72,16 @@ struct FlowConfig {
   uint32_t interval_s = 4 * 3600;
   bool night = true;
   uint16_t night_start = 23 * 60, night_end = 7 * 60; // minutes since midnight
+  bool daily = false; // the day is written over the photo: it has to be drawn again even if the photo does not change
   bool operator==(const FlowConfig &) const = default;
 };
 
 constexpr uint32_t kNever = UINT32_MAX;
 // Seconds to the next photo change, or kNever; at night it waits for the morning. minute_of_day < 0 = unknown time.
 uint32_t seconds_to_next_photo(const FlowConfig &config, int minute_of_day);
+// Seconds to when the new day has to be drawn, or kNever: just after midnight, or at the end of the night pause. drawn: what is on
+// the display was drawn now, so it already has the day of today.
+uint32_t seconds_to_new_day(const FlowConfig &config, int minute_of_day, bool drawn);
 
 // What the frame must do. The firmware runs the commands in order and answers with events.
 enum class Command : uint8_t {
@@ -109,6 +113,9 @@ struct FlowState {
   bool has_photo = false;          // there is a current photo to go back to
   Link shown_link = Link::Home; // network shown by the screen on the display
   uint8_t crashes = 0;          // abnormal restarts in a row without managing to draw anything
+  // The frame sleeps until the new day, and this much is left to the next photo; kNever = only with the button. 0 = it sleeps
+  // until the next photo.
+  uint32_t photo_left = 0;
   bool operator==(const FlowState &) const = default;
 };
 
@@ -121,6 +128,7 @@ public:
   static constexpr uint32_t kProblemRetrySeconds = 3600;
   static constexpr uint32_t kBatteryRetrySeconds = 6 * 3600;
   static constexpr uint32_t kJoinRetrySeconds = 5 * 60; // on USB power, if the home WiFi does not answer
+  static constexpr uint32_t kSoonSeconds = 3600; // the new day can wait for a photo that changes so soon
   static constexpr uint8_t kFailuresBeforeBadge = 3;
   static constexpr uint8_t kCrashesBeforeProblem = 3;
 
@@ -168,6 +176,7 @@ private:
   void push(Command command);
   void draw(Screen screen, Command command);
   void show_photo(bool next);
+  void show_new_day(uint32_t photo_left);
   void open_connection(Screen screen);
   void draw_waiting();
   void close_connection();
@@ -182,6 +191,9 @@ private:
   void answer_reset(Gesture gesture, uint32_t now_s);
   void settle(uint32_t now_s);
   void sleep(uint32_t seconds);
+  uint32_t next_day(uint32_t now_s) const;
+  // The new day comes first, and not just before the next photo.
+  static bool day_first(uint32_t day, uint32_t photo) { return day < photo && photo - day > kSoonSeconds; }
   bool flat() const { return battery_ == BatteryLevel::Empty && !usb_; }
   bool occupied() const { return asleep_ || busy() || joining_ || uploading_ || awaiting_gesture_; }
 
@@ -195,6 +207,10 @@ private:
   Link link_ = Link::Home;
   int minute_of_day_ = -1;
   uint32_t last_activity_ = 0, photo_since_ = 0, photo_wait_ = 0, sleep_seconds_ = 0, retry_join_at_ = 0;
+  uint32_t day_since_ = 0, day_wait_ = kNever;
+  uint32_t left_ = 0;       // to the next photo, while the same one is drawn for the new day
+  bool same_wait_ = false;  // what is on the display was drawn for the new day: the next photo does not start waiting again
+  bool worked_ = false;     // something was drawn, or tried, since the start: otherwise it goes back to sleep as it was planned
   bool asleep_ = false;
   bool asked_ = false;      // the last action comes from a gesture: whoever made it expects an answer
   bool new_address_ = false;

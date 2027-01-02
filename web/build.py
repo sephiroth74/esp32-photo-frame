@@ -76,7 +76,7 @@ def engine():
 
 def texts():
     """Texts of the pages, and those that the display uses for the same things."""
-    wanted = ("display/problem.", "display/welcome.title")
+    wanted = ("display/problem.", "display/welcome.title", "display/sky.")
     return {code: {key.split("/", 1)[1]: text for key, text in every.items() if key.startswith(("web/",) + wanted)} for code, every in generate.load().items()}
 
 

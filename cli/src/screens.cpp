@@ -16,6 +16,7 @@ struct Example {
   Problem problem;
   uint8_t badges;
   bool converts = true;
+  bool cable = false;
 };
 
 const Example kExamples[] = {
@@ -25,6 +26,7 @@ const Example kExamples[] = {
     {"2-photo-icon-drive", Screen::Photo, Link::Home, Problem::None, kBadgeDrive},
     {"2-photo-icon-sd", Screen::Photo, Link::Home, Problem::None, kBadgeCard},
     {"3-connect", Screen::Connect, Link::Home, Problem::None, 0},
+    {"3-connect-with-cable", Screen::Connect, Link::Home, Problem::None, 0, true, true},
     {"3-connect-without-home-wifi", Screen::Connect, Link::HotspotHomeLost, Problem::None, 0},
     {"4-no-photos", Screen::NoPhotos, Link::Home, Problem::None, 0},
     {"5-problem-sd-01", Screen::Problem, Link::Home, Problem::CardMissing, 0},
@@ -75,9 +77,10 @@ void draw_scene(const Panel &panel, const RenderOptions &options, Size size, int
   }
 }
 
-void sample_photo(const Panel &panel, uint8_t rotation, Frame &frame) {
+void sample_photo(const Panel &panel, uint8_t rotation, Frame &frame, const Rect &room = {}) {
   RenderOptions options;
   options.rotation = rotation;
+  options.room = room;
   draw_scene(panel, options, panel.viewer(rotation), 0, frame);
 }
 
@@ -129,6 +132,7 @@ int command_screens(const Args &args) {
     content.until_minute = 40;
     StatusBar &status = content.status;
     status.battery = e.screen == Screen::Battery ? 3 : 78;
+    status.usb = e.cable;
     if (e.screen != Screen::Welcome) { // before setup neither the time nor the WiFi is known
       status.date = {2026, 12, 31, 4}, status.hour = 14, status.minute = 30;
       const bool wifi_off = e.screen == Screen::Battery || e.screen == Screen::ConfirmReset;
@@ -162,7 +166,7 @@ int command_screens(const Args &args) {
     sample_photo(*panel, rotation, frame);
     PhotoOverlay overlay;
     overlay.locale = locale.c_str();
-    overlay.bar = true;
+    overlay.bar = Bar::Status;
     overlay.status.date = {2026, 12, 31, 4};
     overlay.status.hour = 14;
     overlay.status.minute = 30;
@@ -181,13 +185,24 @@ int command_screens(const Args &args) {
     if (frame.create(*panel) != Status::Ok)
       return 1;
     sample_other_way(*panel, rotation, Fit::Pair, frame);
-    overlay.bar = false;
+    overlay.bar = Bar::None;
     overlay.status.badges = kBadgeBattery;
     overlay.pair = true;
     overlay.labels.second = label_for(locale == "it" ? "Dopo il temporale.jpg" : "After the storm.jpg", {2025, 9, 2, 0});
     ok &= draw_photo_overlay(overlay, *panel, rotation, frame);
     ok &= write_png(folder / "2-photo-pair-and-text.png", frame, *panel, rotation);
+    if (frame.create(*panel) != Status::Ok)
+      return 1;
+    sample_photo(*panel, rotation, frame, room_beside_day_bar(*panel, rotation, true));
+    overlay = {};
+    overlay.locale = locale.c_str();
+    overlay.bar = Bar::Day;
+    overlay.bar_at_bottom = true;
+    overlay.status.date = {2026, 12, 31, 4};
+    overlay.weather = {Sky::PartlyCloudy, 11, 4};
+    ok &= draw_photo_overlay(overlay, *panel, rotation, frame);
+    ok &= write_png(folder / "2-photo-day-bar.png", frame, *panel, rotation);
   }
-  std::cout << std::size(kExamples) + std::size(fits) + 3 << " screens in " << folder.string() << "\n";
+  std::cout << std::size(kExamples) + std::size(fits) + 4 << " screens in " << folder.string() << "\n";
   return ok ? 0 : 1;
 }

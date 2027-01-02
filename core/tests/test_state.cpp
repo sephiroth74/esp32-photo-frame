@@ -24,6 +24,7 @@ static SavedState example() {
   s.flow.has_photo = true;
   s.flow.shown_link = Link::HotspotHomeLost;
   s.flow.crashes = 2;
+  s.flow.photo_left = 0x89ABCDEF;
   s.position.round = 0xFEDCBA98;
   s.position.partner = 0x0123456789ABCDEF;
   std::strcpy(s.position.path, "vacanze/città/foto 1.jpg");
@@ -88,6 +89,21 @@ static void test_version_4() {
   CHECK(!std::strcmp(read.position.path, "2025/sea.jpg") && !std::strcmp(read.shown.first, "2025/sea.jpg") && !*read.shown.second);
   SavedState again;
   CHECK(save_state(kFile, read) && load_state(kFile, again) && again == read);
+}
+
+// The same, without what is left to the next photo.
+static void test_version_5() {
+  CHECK(save_state(kFile, example()));
+  std::vector<uint8_t> old = read_file(kFile);
+  old.resize(old.size() - 8);
+  old[0] = 5;
+  const uint32_t crc = crc32(old.data(), old.size());
+  for (int i = 0; i < 4; i++)
+    old.push_back(uint8_t(crc >> (8 * i)));
+  write(old);
+  SavedState read, expected = example();
+  expected.flow.photo_left = 0;
+  CHECK(load_state(kFile, read) && read == expected);
 }
 
 static void test_damaged() {
@@ -160,6 +176,7 @@ static void test_photo() {
 int main() {
   test_round_trip();
   test_version_4();
+  test_version_5();
   test_damaged();
   test_photo();
   return test_result();
